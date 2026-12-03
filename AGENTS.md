@@ -7,11 +7,11 @@ Instructions for AI coding agents and human contributors working on **Splittr**.
 | File | Purpose |
 | :--- | :--- |
 | [SPEC.md](SPEC.md) | Confirmed product requirements, architecture, SQLite schema, sync protocol, auth, deployment, and phased roadmap |
-| `DESIGN.md` *(Phase 0)* | Approved visual design system, tokens, and mobile component rules (to be authored in Phase 0) |
+| [DESIGN.md](DESIGN.md) | Approved visual design system ("Inset"): color and type tokens, layout, navigation, and mobile component rules |
 
 ## Ground rules
 
-1. **Work phase by phase.** Follow the phases in [SPEC.md](SPEC.md). Do not build ahead into later phases unless explicitly asked. Wait for `DESIGN.md` (Phase 0) before finalizing visual design tokens and styling.
+1. **Work phase by phase.** Follow the phases in [SPEC.md](SPEC.md). Do not build ahead into later phases unless explicitly asked. Apply [DESIGN.md](DESIGN.md) for all visual design tokens and styling; do not introduce ad-hoc colors, radii, or type sizes.
 2. **Offline-first is an invariant.** Every core read and write (viewing groups, adding/editing/deleting expenses, settlements, summaries, charts, CSV/PNG export) must work offline via Dexie.js + outbox sync. Never introduce a flow that breaks completely without a network connection when it can be queued locally.
 3. **Integer money math only.** Never use floating-point numbers (`float64` / JS `number` decimals) for monetary storage, splits, FX conversion, or balances. Use integer minor units (`*_minor`) and scaled integer FX rates (`fx_rate_micros`).
 4. **Go ↔ TypeScript ledger parity.** Any change to split calculation, penny remainder allocation, or debt simplification must be implemented identically in both `backend/internal/ledger` and `frontend/src/ledger` and verified against `shared/ledger_vectors.json`.
@@ -38,5 +38,5 @@ Run checks proportionate to the change before finishing:
 
 ## Documentation & Collaboration
 
-- Update `SPEC.md` (and `DESIGN.md` once created) whenever a product or architectural decision changes. Docs describe the **current state**—replace outdated text rather than appending dated logs, and leave history to git.
+- Update `SPEC.md` and `DESIGN.md` whenever a product or architectural decision changes. Docs describe the **current state**—replace outdated text rather than appending dated logs, and leave history to git.
 - Keep scope tied to the active request and report clearly what changed, what was verified, and any remaining configuration needed.

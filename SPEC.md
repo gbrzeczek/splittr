@@ -128,7 +128,7 @@ splittr/
 │   └── docker.yml                 # Build/push GHCR image + Tailscale SSH deploy
 ├── Dockerfile                     # Multi-stage: Node build -> Go static build -> slim runtime + OCR CLI
 ├── SPEC.md                        # This document
-├── DESIGN.md                      # Phase 0 design system (upcoming)
+├── DESIGN.md                      # Phase 0 design system ("Inset")
 └── AGENTS.md                      # Agent & contributor rules
 ```
 
