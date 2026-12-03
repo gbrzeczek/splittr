@@ -61,10 +61,10 @@ A mobile-first, offline-capable, easily installable Progressive Web App (PWA) fo
 ### 1.5 Audit Log, Soft Delete & Notifications
 - **Audit log / Activity feed:** Immutable history per group recording creates, edits (with before/after diff), soft deletes, and restores.
 - **Soft delete + Undo:** Deleting an expense or settlement soft-deletes it (`deleted_at`) and shows an immediate Undo toast; deleted items remain visible in the audit log and can be restored.
-- **Web Push notifications (included, opt-in):**
+- **Web Push notifications (included, opt-out):**
   - Supported on Android and installed iOS 16.4+ PWAs via VAPID Web Push.
-  - Opt-in per user/device (and configurable per group), alerting members to new/edited expenses and recorded settlements.
-  - Cleanly disabled if VAPID keys are not configured on the server.
+  - Enabled by default (opt-out) once the browser/OS notification permission is granted—prompted on initial onboarding/first user interaction (respecting iOS/Chrome user-gesture rules)—with easy per-device disable and per-group mute toggles.
+  - Alerts members to new/edited expenses and recorded settlements; cleanly disabled if VAPID keys are not configured on the server.
 - **Installable PWA polish:**
   - Manifest, icons, offline app shell, safe-area inset handling for notched mobile screens.
   - Dismissible **iOS Safari "Add to Home Screen"** install helper banner (since iOS does not fire `beforeinstallprompt`).
@@ -244,7 +244,7 @@ Follows the established server pattern from `HeartfeltMessages` and `sheetsolver
 - Summaries (*Spent by me* hero metric, Total, Paid by me, Net balance, Averages), Trip Intelligence (daily burn rate, day-grouped feed, out-of-range warnings), and private personal budget.
 - Recharts visualizations.
 - Offline client-side CSV export & shareable PNG summary card (Web Share API).
-- Opt-in Web Push notifications (VAPID) for Android & iOS 16.4+ PWAs.
+- Opt-out Web Push notifications (VAPID) for Android & iOS 16.4+ PWAs, with per-device disable and per-group mute controls.
 
 ### Phase 5 — Zero-Python Receipt Scanning & Production Deploy
 - Integrate on-demand native OCR CLI (`RapidOcrOnnx` / `ocrs`) + Go image pre-processing & spatial row parser.
