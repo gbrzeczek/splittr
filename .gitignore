@@ -1,0 +1,37 @@
+# OS & editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Go
+/backend/bin/
+*.exe
+*.test
+*.out
+coverage.out
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# SQLite & local runtime data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+/data/
+/var/
+
+# Test & build outputs
+playwright-report/
+test-results/
