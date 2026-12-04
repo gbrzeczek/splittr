@@ -869,3 +869,114 @@ func TestPullAfterJoiningSendsFullSnapshot(t *testing.T) {
 		}
 	}
 }
+
+func TestKnownGroupUsersAddAndLink(t *testing.T) {
+	e := newEnv(t, opts{})
+	alice, bob, stranger := e.client(), e.client(), e.client()
+	alice.signup("alice")
+	bob.signup("bob")
+	stranger.signup("carol")
+	aliceID := alice.do("GET", "/api/me", nil).body["id"].(string)
+	bobID := bob.do("GET", "/api/me", nil).body["id"].(string)
+	strangerID := stranger.do("GET", "/api/me", nil).body["id"].(string)
+
+	// Alice and Bob share a live group ("Flat"). Carol is a stranger.
+	shared := alice.createGroup("Flat")
+	tok, _ := alice.invite(shared.id, map[string]any{})
+	if r := bob.do("POST", "/api/invites/"+tok+"/accept", nil); r.status != 200 {
+		t.Fatalf("bob join shared: %d %s", r.status, r.raw)
+	}
+	bobCursor := bob.pull(0).Seq
+
+	// 1) Creating a new group and adding Bob directly (from their shared group).
+	trip := alice.createGroup("Lisbon")
+	bobMemID := id7()
+	alice.pushOK(mut{
+		MutationID: id7(), EntityType: "group_member", EntityID: bobMemID, Op: "create",
+		Payload: map[string]any{"group_id": trip.id, "user_id": bobID, "display_name": "Wrong Name"},
+	})
+	// Bob gets a full snapshot of the new group on pull, with his canonical account name.
+	d := bob.pull(bobCursor)
+	if !contains(d.GroupIDs, trip.id) {
+		t.Fatalf("bob should belong to new group: %v", d.GroupIDs)
+	}
+	bm := findMember(d, bobMemID)
+	if bm == nil || bm["user_id"] != bobID || bm["display_name"] != "Bob" {
+		t.Fatalf("added member: %+v", bm)
+	}
+	bobCursor = d.Seq
+
+	// Adding Bob a second time in the same group is rejected.
+	if res := alice.push(mut{
+		MutationID: id7(), EntityType: "group_member", EntityID: id7(), Op: "create",
+		Payload: map[string]any{"group_id": trip.id, "user_id": bobID, "display_name": "bob"},
+	})[0]; res["status"] != "rejected" || res["error"].(map[string]any)["code"] != "already_member" {
+		t.Fatalf("duplicate add: %v", res)
+	}
+
+	// Adding yourself is rejected.
+	if res := alice.push(mut{
+		MutationID: id7(), EntityType: "group_member", EntityID: id7(), Op: "create",
+		Payload: map[string]any{"group_id": trip.id, "user_id": aliceID, "display_name": "alice"},
+	})[0]; res["status"] != "rejected" || res["error"].(map[string]any)["code"] != "already_member" {
+		t.Fatalf("self add: %v", res)
+	}
+
+	// Adding a stranger or nonexistent user_id is forbidden (no enumeration).
+	for _, uid := range []string{strangerID, id7()} {
+		if res := alice.push(mut{
+			MutationID: id7(), EntityType: "group_member", EntityID: id7(), Op: "create",
+			Payload: map[string]any{"group_id": trip.id, "user_id": uid, "display_name": "x"},
+		})[0]; res["status"] != "rejected" || res["error"].(map[string]any)["code"] != "forbidden" {
+			t.Fatalf("stranger add %s: %v", uid, res)
+		}
+	}
+
+	// 2) Linking a placeholder in an existing group to Bob.
+	ski := alice.createGroup("Ski")
+	ghost := alice.addGhost(ski.id, "Bobby")
+	alice.pushOK(mut{
+		MutationID: id7(), EntityType: "group_member", EntityID: ghost, Op: "update",
+		Payload: map[string]any{"user_id": bobID},
+	})
+	d2 := bob.pull(bobCursor)
+	if !contains(d2.GroupIDs, ski.id) {
+		t.Fatalf("bob should belong to linked group: %v", d2.GroupIDs)
+	}
+	gm := findMember(d2, ghost)
+	if gm == nil || gm["user_id"] != bobID || gm["display_name"] != "Bob" {
+		t.Fatalf("linked placeholder: %+v", gm)
+	}
+
+	// Re-linking an already linked member to another account is rejected.
+	// First bring Carol into "Flat" so Alice shares a group with Carol too.
+	tok2, _ := alice.invite(shared.id, map[string]any{})
+	bob.pull(d2.Seq)
+	if r := stranger.do("POST", "/api/invites/"+tok2+"/accept", nil); r.status != 200 {
+		t.Fatalf("carol join shared: %d %s", r.status, r.raw)
+	}
+	if res := alice.push(mut{
+		MutationID: id7(), EntityType: "group_member", EntityID: ghost, Op: "update",
+		Payload: map[string]any{"user_id": strangerID},
+	})[0]; res["status"] != "rejected" || res["error"].(map[string]any)["code"] != "already_claimed" {
+		t.Fatalf("relink claimed member: %v", res)
+	}
+
+	// Linking another placeholder to Bob (already in Ski) is rejected.
+	ghost2 := alice.addGhost(ski.id, "Bob 2")
+	if res := alice.push(mut{
+		MutationID: id7(), EntityType: "group_member", EntityID: ghost2, Op: "update",
+		Payload: map[string]any{"user_id": bobID},
+	})[0]; res["status"] != "rejected" || res["error"].(map[string]any)["code"] != "already_member" {
+		t.Fatalf("link already-member: %v", res)
+	}
+
+	// If the only shared group with Carol is deleted, Alice can no longer link Carol.
+	alice.pushOK(mut{MutationID: id7(), EntityType: "group", EntityID: shared.id, Op: "delete", Payload: map[string]any{}})
+	if res := alice.push(mut{
+		MutationID: id7(), EntityType: "group_member", EntityID: ghost2, Op: "update",
+		Payload: map[string]any{"user_id": strangerID},
+	})[0]; res["status"] != "rejected" || res["error"].(map[string]any)["code"] != "forbidden" {
+		t.Fatalf("link after shared group deleted: %v", res)
+	}
+}

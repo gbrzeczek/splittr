@@ -1,4 +1,4 @@
-import { Bell, Eye, FileInput, FileSpreadsheet, History, Image, ImagePlus, Link2, LogOut, Mail, Repeat, Tags, Trash2, UserPlus, Users } from 'lucide-react'
+import { Bell, Eye, FileInput, FileSpreadsheet, History, Image, ImagePlus, Link2, LogOut, Mail, Repeat, Tags, Trash2, UserCheck, UserPlus, Users } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -19,13 +19,14 @@ import {
   useToast,
 } from '../../components/ui'
 import { useData, useSyncStatus } from '../../db/DataProvider'
-import { addGhost, leaveGroup, removeGhost, renameMember, setGroupDeleted, setGroupMuted, updateGroup, type GroupPatch } from '../../db/mutations'
+import { addGhost, leaveGroup, linkPlaceholder, removeGhost, renameMember, setGroupDeleted, setGroupMuted, updateGroup, type GroupPatch } from '../../db/mutations'
 import type { Member } from '../../db/types'
 import { api, ApiError } from '../../lib/api'
 import { setTheme, useTheme, type ThemeChoice } from '../../lib/theme'
 import { groupLedgers, netsOf, type Net } from './balance'
 import { GroupAvatar } from './GroupBits'
 import { GroupFormFields, validateGroupForm, type GroupFormValue } from './GroupForm'
+import { KnownUsersPicker, useKnownUsers, type KnownUser } from './knownUsers'
 import { LinkSheet } from './LinkSheet'
 import { removeGroupPhoto, uploadGroupPhoto } from './photo'
 import type { GroupDetail } from './queries'
@@ -371,6 +372,7 @@ export function GroupMoreTab({ detail, openActivity = false }: { detail: GroupDe
       <MemberSheet
         member={open?.kind === 'member' ? open.member : null}
         isMe={open?.kind === 'member' && open.member.id === me.id}
+        existingUserIds={detail.members.map((m) => m.user_id).filter((id): id is string => id !== null)}
         onClose={close}
         onInvite={(m) => createInvite({ claim_member_id: m.id })}
         busy={busy}
@@ -598,57 +600,89 @@ function AddGhostSheet({ open, onClose, groupId }: { open: boolean; onClose: () 
   )
 }
 
-function MemberSheet({ member, isMe, onClose, onInvite, busy }: {
+function MemberSheet({ member, isMe, existingUserIds, onClose, onInvite, busy }: {
   member: Member | null
   isMe: boolean
+  existingUserIds: string[]
   onClose: () => void
   onInvite: (m: Member) => void
   busy: string | null
 }) {
   const { db } = useData()
   const toast = useToast()
+  const knownUsers = useKnownUsers(existingUserIds)
   const [name, setName] = useState('')
+  const [picked, setPicked] = useState<KnownUser | null>(null)
   const [confirmRemove, setConfirmRemove] = useState(false)
   useEffect(() => {
     setName(member?.display_name ?? '')
+    setPicked(null)
     setConfirmRemove(false)
   }, [member])
   if (!member) return null
+  const isGhost = !isMe && member.user_id === null
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    if (isGhost && picked) {
+      await linkPlaceholder(db, member, { user_id: picked.user_id, display_name: picked.display_name })
+      toast({ message: `Linked ${member.display_name} to ${picked.display_name}` })
+      onClose()
+      return
+    }
     const n = name.trim()
     if (n && n !== member.display_name) await renameMember(db, member, n)
     onClose()
   }
   return (
-    <Sheet open onClose={onClose} title={isMe ? 'Your name in this group' : member.display_name}>
+    <Sheet
+      open
+      onClose={onClose}
+      title={isMe ? 'Your name in this group' : member.display_name}
+      detent={isGhost && knownUsers.length > 0 ? 'large' : 'medium'}
+    >
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
         <TextField label="Name" name="display-name" autoComplete="off" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
-        {!isMe && (
-          <div className="flex flex-col gap-2">
-            <Button variant="secondary" loading={busy === `invite-${member.id}`} icon={<Link2 size={20} strokeWidth={1.75} aria-hidden />} onClick={() => onInvite(member)}>
-              Invite {member.display_name} to join
-            </Button>
-            {confirmRemove ? (
-              <Button
-                variant="destructive"
-                onClick={async () => {
-                  await removeGhost(db, member)
-                  toast({ message: `${member.display_name} removed` })
-                  onClose()
-                }}
-              >
-                Remove {member.display_name} for everyone
+        {isGhost && (
+          <>
+            <KnownUsersPicker
+              mode="single"
+              title="Link to someone from your other groups"
+              hint="They'll take over this placeholder's expenses and balances right away."
+              users={knownUsers}
+              selected={picked ? [picked.user_id] : []}
+              preferName={member.display_name}
+              onToggle={(u) => setPicked((cur) => (cur?.user_id === u.user_id ? null : u))}
+            />
+            <div className="flex flex-col gap-2">
+              <Button variant="secondary" loading={busy === `invite-${member.id}`} icon={<Link2 size={20} strokeWidth={1.75} aria-hidden />} onClick={() => onInvite(member)}>
+                Invite {member.display_name} to join
               </Button>
-            ) : (
-              <Button variant="ghost" className="text-negative" onClick={() => setConfirmRemove(true)}>
-                Remove from group
-              </Button>
-            )}
-          </div>
+              {confirmRemove ? (
+                <Button
+                  variant="destructive"
+                  onClick={async () => {
+                    await removeGhost(db, member)
+                    toast({ message: `${member.display_name} removed` })
+                    onClose()
+                  }}
+                >
+                  Remove {member.display_name} for everyone
+                </Button>
+              ) : (
+                <Button variant="ghost" className="text-negative" onClick={() => setConfirmRemove(true)}>
+                  Remove from group
+                </Button>
+              )}
+            </div>
+          </>
         )}
-        <Button type="submit" size="lg" disabled={!name.trim()}>
-          Save
+        <Button
+          type="submit"
+          size="lg"
+          icon={isGhost && picked ? <UserCheck size={20} strokeWidth={1.75} aria-hidden /> : undefined}
+          disabled={!picked && !name.trim()}
+        >
+          {isGhost && picked ? `Link to ${picked.display_name}` : 'Save'}
         </Button>
       </form>
     </Sheet>

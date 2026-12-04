@@ -120,7 +120,7 @@ export function applyMutation(current: Entity | undefined, e: OutboxEntry): Enti
     return {
       id: e.entity_id,
       group_id: p.group_id as string,
-      user_id: null,
+      user_id: (p.user_id as string | undefined) ?? null,
       display_name: p.display_name as string,
       role: 'member',
       joined_at: e.created_at,
@@ -169,6 +169,7 @@ export function applyMutation(current: Entity | undefined, e: OutboxEntry): Enti
   }
   const m = { ...(current as Member) }
   if ('display_name' in p) m.display_name = p.display_name as string
+  if ('user_id' in p && typeof p.user_id === 'string' && p.user_id) m.user_id = p.user_id
   if (p.left === true && m.left_at === null) m.left_at = e.created_at
   return m
 }
@@ -202,8 +203,21 @@ export interface NewGroup {
   trip_end_date: string | null
 }
 
-/** Creates a group with the creator as its owner member. Returns its id. */
-export function createGroup(db: SplittrDB, me: { id: string; name: string }, input: NewGroup): Promise<string> {
+export interface KnownMemberInput {
+  user_id: string
+  display_name: string
+}
+
+/**
+ * Creates a group with the creator as its owner member, optionally adding
+ * known co-members from other shared groups in the same local transaction.
+ */
+export function createGroup(
+  db: SplittrDB,
+  me: { id: string; name: string },
+  input: NewGroup,
+  initialMembers: KnownMemberInput[] = [],
+): Promise<string> {
   const id = uuidv7()
   const ownerMemberId = uuidv7()
   return write(db, async () => {
@@ -229,6 +243,18 @@ export function createGroup(db: SplittrDB, me: { id: string; name: string }, inp
     })
     // Remember the creator locally until the server copy arrives.
     await db.groups.update(id, { created_by: me.id })
+    const seen = new Set<string>([me.id])
+    for (const u of initialMembers) {
+      if (!u.user_id || seen.has(u.user_id)) continue
+      seen.add(u.user_id)
+      await queue(db, {
+        entity_type: 'group_member',
+        entity_id: uuidv7(),
+        group_id: id,
+        op: 'create',
+        payload: { group_id: id, user_id: u.user_id, display_name: u.display_name },
+      })
+    }
     return id
   })
 }
@@ -256,6 +282,19 @@ export function addGhost(db: SplittrDB, groupId: string, name: string): Promise<
 export function renameMember(db: SplittrDB, member: Member, name: string): Promise<void> {
   return write(db, () =>
     queue(db, { entity_type: 'group_member', entity_id: member.id, group_id: member.group_id, op: 'update', payload: { display_name: name } }),
+  )
+}
+
+/** Links a placeholder member to a known user from another shared group. */
+export function linkPlaceholder(db: SplittrDB, member: Member, target: KnownMemberInput): Promise<void> {
+  return write(db, () =>
+    queue(db, {
+      entity_type: 'group_member',
+      entity_id: member.id,
+      group_id: member.group_id,
+      op: 'update',
+      payload: { user_id: target.user_id, display_name: target.display_name },
+    }),
   )
 }
 

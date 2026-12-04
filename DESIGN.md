@@ -216,7 +216,7 @@ The tab bar is a floating capsule with five slots: **Expenses · Balances · [ +
 
 ### 6.4 App structure
 
-- **Groups** (root): large title "Groups". Each group is an inset row showing the group photo or initial avatar, its name and kind, and your net balance in that group. Account sits behind the avatar button at top-right. There is no tab bar here; the primary action is a full-width "New group" capsule button at the bottom of the list, plus "Join with link" as a ghost button.
+- **Groups** (root): large title "Groups". Each group is an inset row showing the group photo or initial avatar, its name and kind, and your net balance in that group. Account sits behind the avatar button at top-right. There is no tab bar here; the primary action is a full-width "New group" capsule button at the bottom of the list (the New group sheet also includes a searchable picker for adding people from your other groups), plus "Join with link" as a ghost button.
 - **Group:** tab bar with Expenses, Balances, Charts and More (settings, members, invites, guest link, export, activity log, appearance, notifications).
 
 ---

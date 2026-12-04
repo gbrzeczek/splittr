@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
 )
@@ -451,6 +452,7 @@ func (s *Service) createMember(ctx context.Context, q *dbq.Queries, user dbq.Use
 	var p struct {
 		GroupID     string `json:"group_id"`
 		DisplayName string `json:"display_name"`
+		UserID      string `json:"user_id"`
 	}
 	if err := decodePayload(m.Payload, &p); err != nil {
 		return 0, err
@@ -471,15 +473,41 @@ func (s *Service) createMember(ctx context.Context, q *dbq.Queries, user dbq.Use
 		}
 		return 0, &Error{409, "exists", "This member already exists.", ""}
 	}
-	name, err := cleanName("display_name", p.DisplayName)
-	if err != nil {
-		return 0, err
+	var targetUser sql.NullString
+	var name string
+	p.UserID = strings.TrimSpace(p.UserID)
+	if p.UserID != "" {
+		// Known users from another shared live group can be added directly;
+		// strangers always require an invite link (no user enumeration).
+		if p.UserID == user.ID {
+			return 0, &Error{409, "already_member", "You're already in this group.", "user_id"}
+		}
+		shared, err := q.ShareLiveGroup(ctx, dbq.ShareLiveGroupParams{UserID: optStr(user.ID), UserID_2: optStr(p.UserID)})
+		if err != nil {
+			return 0, err
+		}
+		if !shared {
+			return 0, errForbidden("Choose someone from your other groups.")
+		}
+		if _, err := q.GetMembershipByUser(ctx, dbq.GetMembershipByUserParams{GroupID: g.ID, UserID: optStr(p.UserID)}); err == nil {
+			return 0, &Error{409, "already_member", "This person is already in the group.", "user_id"}
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return 0, err
+		}
+		name, err = q.GetUserName(ctx, p.UserID)
+		if err != nil {
+			return 0, err
+		}
+		targetUser = optStr(p.UserID)
+	} else {
+		name, err = cleanName("display_name", p.DisplayName)
+		if err != nil {
+			return 0, err
+		}
 	}
 	now := s.nowMs()
-	// Members created through sync are always placeholders; accounts join
-	// through invites.
 	if err := q.CreateMember(ctx, dbq.CreateMemberParams{
-		ID: m.EntityID, GroupID: g.ID, DisplayName: name, Role: RoleMember, JoinedAt: now, UpdatedAt: now,
+		ID: m.EntityID, GroupID: g.ID, UserID: targetUser, DisplayName: name, Role: RoleMember, JoinedAt: now, UpdatedAt: now,
 	}); err != nil {
 		return 0, err
 	}
@@ -524,6 +552,7 @@ func (s *Service) updateMember(ctx context.Context, q *dbq.Queries, user dbq.Use
 	var p struct {
 		DisplayName opt[string] `json:"display_name"`
 		Left        opt[bool]   `json:"left"`
+		UserID      opt[string] `json:"user_id"`
 	}
 	if err := decodePayload(m.Payload, &p); err != nil {
 		return 0, nil, err
@@ -531,6 +560,70 @@ func (s *Service) updateMember(ctx context.Context, q *dbq.Queries, user dbq.Use
 	mem, err := memberForWrite(ctx, q, user, m.EntityID)
 	if err != nil {
 		return 0, nil, err
+	}
+	if p.UserID.Set {
+		if p.Left.Set {
+			return 0, nil, fieldErr("user_id", "invalid", "Can't link and leave in the same change.")
+		}
+		targetID := strings.TrimSpace(p.UserID.Val)
+		if targetID == "" {
+			return 0, nil, fieldErr("user_id", "invalid", "Choose someone from your other groups.")
+		}
+		if mem.UserID.Valid {
+			if mem.UserID.String == targetID {
+				return 0, nil, nil // already linked to this account
+			}
+			return 0, nil, &Error{409, "already_claimed", "This member is already linked to an account.", "user_id"}
+		}
+		if targetID == user.ID {
+			return 0, nil, &Error{409, "already_member", "You're already in this group.", "user_id"}
+		}
+		shared, err := q.ShareLiveGroup(ctx, dbq.ShareLiveGroupParams{UserID: optStr(user.ID), UserID_2: optStr(targetID)})
+		if err != nil {
+			return 0, nil, err
+		}
+		if !shared {
+			return 0, nil, errForbidden("Choose someone from your other groups.")
+		}
+		if existing, err := q.GetMembershipByUser(ctx, dbq.GetMembershipByUserParams{GroupID: mem.GroupID, UserID: optStr(targetID)}); err == nil {
+			if existing.LeftAt.Valid {
+				return 0, nil, &Error{409, "already_member", "This person was already in this group. Send them an invite link to rejoin.", "user_id"}
+			}
+			return 0, nil, &Error{409, "already_member", "This person is already in the group.", "user_id"}
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return 0, nil, err
+		}
+		targetName, err := q.GetUserName(ctx, targetID)
+		if err != nil {
+			return 0, nil, err
+		}
+		conflict, err := s.conflictWith(ctx, q, user, m, mem.Version)
+		if err != nil {
+			return 0, nil, err
+		}
+		now := s.nowMs()
+		rows, err := q.ClaimGhostMember(ctx, dbq.ClaimGhostMemberParams{
+			UserID: optStr(targetID), DisplayName: targetName, UpdatedAt: now, ID: mem.ID, GroupID: mem.GroupID,
+		})
+		if err != nil {
+			return 0, nil, err
+		}
+		if rows == 0 {
+			return 0, nil, &Error{409, "already_claimed", "Someone already claimed this member.", "user_id"}
+		}
+		after, err := q.GetMember(ctx, mem.ID)
+		if err != nil {
+			return 0, nil, err
+		}
+		seq, err := record(ctx, q, now, change{
+			groupID: mem.GroupID, entityType: EntityMember, entityID: mem.ID, action: ActionUpdate,
+			actor: user.ID, before: toMember(mem, ""), after: toMember(after, ""), mutationID: m.MutationID,
+		})
+		if err != nil {
+			return 0, nil, err
+		}
+		n.add(mem.GroupID, seq)
+		return seq, conflict, nil
 	}
 	self := mem.UserID.Valid && mem.UserID.String == user.ID
 	var name string
