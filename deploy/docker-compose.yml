@@ -23,15 +23,14 @@ services:
       - "8080"
     environment:
       SPLITTR_ADDR: ":8080"
-      SPLITTR_BASE_URL: "${SPLITTR_BASE_URL:-https://splittr.gbrzeczek.dev}"
       SPLITTR_DB_PATH: "/var/lib/splittr/db/splittr.db"
       SPLITTR_MEDIA_DIR: "/var/lib/splittr/media"
       # Trusted only because no host port is published and all traffic arrives
       # through Cloudflare Tunnel on the `web` network.
       SPLITTR_CLIENT_IP_HEADER: "CF-Connecting-IP"
-      MAIL_DAILY_LIMIT: "${MAIL_DAILY_LIMIT:-90}"
-    # Runtime app secrets written by GitHub Actions from the `production`
-    # environment (RESEND_API_KEY, MAIL_FROM, VAPID_*, optional overrides).
+    # Runtime app settings written by GitHub Actions from the `production`
+    # environment (SPLITTR_BASE_URL, RESEND_API_KEY, MAIL_FROM,
+    # MAIL_DAILY_LIMIT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT).
     env_file:
       - { path: .env.app, required: false }
     volumes:
