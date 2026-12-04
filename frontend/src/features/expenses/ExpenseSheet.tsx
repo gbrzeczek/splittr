@@ -239,7 +239,7 @@ export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
   const photoButton = (
     <>
       <input ref={fileRef} type="file" accept="image/*" multiple className="sr-only" aria-label="Attach receipt photo" onChange={(e) => void onPhoto(e.target.files)} />
-      <Button variant="secondary" size="sm" icon={<ImagePlus size={16} strokeWidth={1.75} aria-hidden />} onClick={() => fileRef.current?.click()}>
+      <Button variant="ghost" size="sm" icon={<ImagePlus size={16} strokeWidth={1.75} aria-hidden />} onClick={() => fileRef.current?.click()}>
         {photos.length ? `${photos.length} photo${photos.length > 1 ? 's' : ''} attached` : 'Attach photo'}
       </Button>
     </>
@@ -531,7 +531,7 @@ export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
 function PanelFrame({ onBack, children }: { onBack: () => void; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-3">
-      <button type="button" className="-ml-2 flex min-h-11 items-center self-start pr-2 text-body text-accent" onClick={onBack}>
+      <button type="button" className="-ml-2 flex min-h-11 items-center self-start pr-2 text-body text-link" onClick={onBack}>
         <ChevronLeft size={24} strokeWidth={1.75} aria-hidden />
         Back
       </button>

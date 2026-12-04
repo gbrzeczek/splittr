@@ -47,8 +47,8 @@ export function HeroCard({ detail, summaries }: { detail: GroupDetail; summaries
   return (
     <section className="mx-gutter flex flex-col gap-2 rounded-lg bg-surface p-4" aria-label="Spent by me">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-label uppercase text-muted">Spent by me</span>
-        {main?.myPerDay != null && <span className="text-label uppercase text-muted">{perDayLabel(main.myPerDay, currency)}</span>}
+        <span className="text-label text-muted">Spent by me</span>
+        {main?.myPerDay != null && <span className="text-label text-muted">{perDayLabel(main.myPerDay, currency)}</span>}
       </div>
       <Amount minor={main?.spentByMe ?? 0} currency={currency} className="text-amount-hero" />
       {others.map((s) => (

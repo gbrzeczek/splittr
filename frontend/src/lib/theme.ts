@@ -24,8 +24,8 @@ function apply(choice: ThemeChoice) {
   const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')
   metas.forEach((m) => {
     const isDarkMeta = m.media.includes('dark')
-    if (choice === 'system') m.content = isDarkMeta ? '#0B0C10' : '#F2F3F7'
-    else m.content = choice === 'dark' ? '#0B0C10' : '#F2F3F7'
+    if (choice === 'system') m.content = isDarkMeta ? '#000000' : '#F2F2F7'
+    else m.content = choice === 'dark' ? '#000000' : '#F2F2F7'
   })
 }
 

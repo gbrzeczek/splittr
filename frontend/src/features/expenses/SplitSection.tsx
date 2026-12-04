@@ -60,7 +60,7 @@ export function SplitSection<M extends SplitMode>({
   const groupLabel = `${title}: ${MODE_LABEL[mode]}`
   return (
     <section className="flex flex-col gap-2" aria-label={title}>
-      <h3 className="text-label uppercase text-muted">{title}</h3>
+      <h3 className="text-label text-muted">{title}</h3>
       <SegmentedControl<M> label={`${title} mode`} value={mode} onChange={onMode} options={modes.map((m) => ({ value: m, label: MODE_LABEL[m] }))} />
       {mode === 'items' && items && onItems ? (
         <ItemsEditor
@@ -360,7 +360,7 @@ function ItemsEditor({
 
       {preview && preview.size > 0 && (
         <div className="flex flex-col gap-1 rounded-lg bg-surface-2 px-3 py-2">
-          <span className="text-label uppercase text-muted">Each person&apos;s share</span>
+          <span className="text-label text-muted">Each person&apos;s share</span>
           {people
             .filter((p) => (preview.get(p.id) ?? 0) > 0)
             .map((p) => (

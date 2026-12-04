@@ -18,6 +18,7 @@
   --color-on-accent: var(--on-accent);
   --color-accent-soft: var(--accent-soft);
   --color-on-accent-soft: var(--on-accent-soft);
+  --color-link: var(--link);
   --color-positive: var(--positive);
   --color-positive-soft: var(--positive-soft);
   --color-negative: var(--negative);
@@ -40,7 +41,9 @@
   --shadow-thumb: 0 1px 3px rgba(0, 0, 0, 0.12);
 
   --font-*: initial;
-  --font-sans: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  /* The UI uses the platform font (SF on Apple, Roboto on Android). Inter is
+     only used for PNG exports, which must render the same everywhere. */
+  --font-sans: -apple-system, BlinkMacSystemFont, system-ui, 'Segoe UI', Roboto, sans-serif;
 
   /* Type scale, DESIGN.md §3 (rem, base 16px). */
   --text-*: initial;
@@ -79,10 +82,9 @@
   --text-caption: 0.75rem;
   --text-caption--line-height: 1rem;
   --text-caption--font-weight: 500;
-  --text-label: 0.6875rem;
-  --text-label--line-height: 0.875rem;
-  --text-label--font-weight: 600;
-  --text-label--letter-spacing: 0.06em;
+  --text-label: 0.8125rem;
+  --text-label--line-height: 1.125rem;
+  --text-label--font-weight: 400;
   --text-tab: 0.625rem;
   --text-tab--line-height: 0.75rem;
   --text-tab--font-weight: 500;
