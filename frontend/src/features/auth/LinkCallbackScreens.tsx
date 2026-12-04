@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Button, TextField } from '../../components/ui'
 import { api, type Me } from '../../lib/api'
+import { returnPath } from '../../lib/returnPath'
 import { AuthLayout } from './AuthLayout'
 import { useAuth } from './AuthProvider'
 import { FormError, useFieldErrors } from './useFieldErrors'
@@ -35,7 +36,7 @@ export function MagicLinkScreen() {
     api<Me>('POST', '/api/auth/magic-link/verify', { token })
       .then((me) => {
         setMe(me)
-        navigate('/', { replace: true })
+        navigate(returnPath(), { replace: true })
       })
       .catch((e: Error) => setError(e.message))
   }, [token, setMe, navigate])
@@ -70,7 +71,7 @@ export function ResetPasswordScreen() {
     setBusy(true)
     try {
       setMe(await api<Me>('POST', '/api/auth/password-reset/confirm', { token, password }))
-      navigate('/', { replace: true })
+      navigate(returnPath(), { replace: true })
     } catch (err) {
       errors.set(err)
     } finally {

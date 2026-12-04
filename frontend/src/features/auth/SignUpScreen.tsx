@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Button, TextField } from '../../components/ui'
 import { api, type Me } from '../../lib/api'
+import { returnPath } from '../../lib/returnPath'
 import { currencyForLocale, userLocale } from '../../lib/locale'
 import { AuthLayout } from './AuthLayout'
 import { useAuth } from './AuthProvider'
@@ -25,7 +26,7 @@ export function SignUpScreen() {
         default_currency: currencyForLocale(userLocale()),
       })
       setMe(me)
-      navigate('/', { replace: true })
+      navigate(returnPath(), { replace: true })
     } catch (err) {
       errors.set(err)
     } finally {

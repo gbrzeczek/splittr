@@ -16,6 +16,7 @@ import {
 import { api, type Me, type Passkey } from '../../lib/api'
 import { COMMON_CURRENCIES, currencyName } from '../../lib/locale'
 import { setTheme, useTheme, type ThemeChoice } from '../../lib/theme'
+import { useOptionalData } from '../../db/DataProvider'
 import { useAuth } from '../auth/AuthProvider'
 import { addPasskey, isCancelled, passkeysSupported } from '../auth/passkeys'
 import { FormError, useFieldErrors } from '../auth/useFieldErrors'
@@ -24,6 +25,7 @@ const dateFmt = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'sho
 
 export function AccountScreen() {
   const { me, setMe, signOut } = useAuth()
+  const data = useOptionalData()
   const navigate = useNavigate()
   const toast = useToast()
   const theme = useTheme()
@@ -64,17 +66,26 @@ export function AccountScreen() {
     }
   }
 
+  /** Gives queued offline changes a moment to sync before local data goes. */
+  const flush = () => (data ? Promise.race([data.engine.syncNow(), new Promise((r) => setTimeout(r, 3000))]) : Promise.resolve())
+
   const onSignOut = async () => {
     setBusy('signout')
-    await signOut().catch(() => {})
-    navigate('/sign-in', { replace: true })
+    await flush()
+    try {
+      await signOut()
+      navigate('/sign-in', { replace: true })
+    } catch (e) {
+      toast({ message: e instanceof Error ? e.message : 'Could not sign out.' })
+      setBusy(null)
+    }
   }
 
   const onSignOutAll = async () => {
     setBusy('signout-all')
+    await flush()
     try {
-      await api('POST', '/api/auth/logout-all')
-      setMe(null)
+      await signOut({ all: true })
       navigate('/sign-in', { replace: true })
     } catch (e) {
       toast({ message: e instanceof Error ? e.message : 'Could not sign out everywhere.' })

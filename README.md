@@ -10,7 +10,7 @@ A mobile-first, local-first PWA for splitting group expenses—built to run with
 
 ## Status
 
-**Phase 1 is complete:** Go backend scaffold (SQLite WAL, goose, sqlc, chi), accounts with password, email magic links, password reset and passkeys, layered brute-force protection, the PWA shell applying the Inset design, and the deterministic ledger engine in Go and TypeScript sharing one set of test vectors. Next: **Phase 2** (groups, members, invites, local-first sync).
+**Phases 1 and 2 are complete:** accounts (password, magic links, passkeys, brute-force protection), the PWA shell in the Inset design, the deterministic ledger in Go and TypeScript, and local-first groups: placeholder members, invite links and email invites with placeholder claiming, soft-leave, a read-only guest view, and offline writes through a Dexie outbox with delta pulls and live SSE nudges. Next: **Phase 3** (expenses, FX, settlements, audit log UI).
 
 ## Development
 

@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Button, TextField } from '../../components/ui'
 import { api, type Me } from '../../lib/api'
+import { returnPath } from '../../lib/returnPath'
 import { AuthLayout } from './AuthLayout'
 import { useAuth } from './AuthProvider'
 import { isCancelled, passkeysSupported, signInWithPasskey } from './passkeys'
@@ -18,7 +19,7 @@ export function SignInScreen() {
 
   const done = (me: Me) => {
     setMe(me)
-    navigate('/', { replace: true })
+    navigate(returnPath(), { replace: true })
   }
 
   const submit = async (e: FormEvent) => {

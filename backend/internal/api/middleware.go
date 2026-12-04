@@ -131,7 +131,8 @@ func securityHeaders(secure bool) func(http.Handler) http.Handler {
 // sameOrigin rejects cross-site state-changing API requests (CSRF defence in
 // depth on top of SameSite=Lax cookies): the Origin header, when present,
 // must match the configured origin; otherwise Sec-Fetch-Site must not be
-// cross-site. Requests with a body must be JSON.
+// cross-site. Requests with a body must be JSON (except the group photo
+// upload, which must be an image).
 func (s *Server) sameOrigin(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
@@ -148,7 +149,7 @@ func (s *Server) sameOrigin(next http.Handler) http.Handler {
 			writeError(w, http.StatusForbidden, "bad_origin", "Cross-site request refused.")
 			return
 		}
-		if r.ContentLength != 0 && !isJSON(r) {
+		if r.ContentLength != 0 && !isJSON(r) && !isPhotoUpload(r) {
 			writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Send JSON.")
 			return
 		}

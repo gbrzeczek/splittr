@@ -8,6 +8,66 @@ import (
 	"database/sql"
 )
 
+type AuditEvent struct {
+	Seq         int64
+	GroupID     string
+	EntityType  string
+	EntityID    string
+	Action      string
+	ActorUserID sql.NullString
+	BeforeJson  sql.NullString
+	AfterJson   sql.NullString
+	CreatedAt   int64
+}
+
+type Group struct {
+	ID                        string
+	Name                      string
+	Kind                      string
+	PhotoPath                 sql.NullString
+	DefaultCurrency           string
+	TripStartDate             sql.NullString
+	TripEndDate               sql.NullString
+	DefaultSplitMemberIdsJson string
+	GuestTokenHash            []byte
+	GuestSharedBy             sql.NullString
+	CreatedBy                 string
+	CreatedAt                 int64
+	Version                   int64
+	UpdatedAt                 int64
+	DeletedAt                 sql.NullInt64
+}
+
+type GroupInvite struct {
+	ID            string
+	GroupID       string
+	TokenHash     []byte
+	Email         sql.NullString
+	ClaimMemberID sql.NullString
+	MaxUses       sql.NullInt64
+	Uses          int64
+	CreatedBy     string
+	CreatedAt     int64
+	ExpiresAt     int64
+	AcceptedBy    sql.NullString
+	AcceptedAt    sql.NullInt64
+	RevokedAt     sql.NullInt64
+}
+
+type GroupMember struct {
+	ID                  string
+	GroupID             string
+	UserID              sql.NullString
+	DisplayName         string
+	Role                string
+	PersonalBudgetMinor sql.NullInt64
+	JoinedAt            int64
+	LeftAt              sql.NullInt64
+	Version             int64
+	UpdatedAt           int64
+	DeletedAt           sql.NullInt64
+}
+
 type LoginThrottle struct {
 	Key         string
 	FailedCount int64
@@ -48,6 +108,16 @@ type Session struct {
 	CreatedAt  int64
 	LastSeenAt int64
 	ExpiresAt  int64
+}
+
+type SyncLog struct {
+	Seq         int64
+	GroupID     string
+	EntityType  string
+	EntityID    string
+	MutationID  sql.NullString
+	ActorUserID sql.NullString
+	CreatedAt   int64
 }
 
 type User struct {

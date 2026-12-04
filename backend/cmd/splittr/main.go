@@ -16,7 +16,9 @@ import (
 	"github.com/gbrzeczek/splittr/backend/internal/config"
 	"github.com/gbrzeczek/splittr/backend/internal/db"
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
+	"github.com/gbrzeczek/splittr/backend/internal/groups"
 	"github.com/gbrzeczek/splittr/backend/internal/mail"
+	"github.com/gbrzeczek/splittr/backend/internal/storage"
 	"github.com/gbrzeczek/splittr/backend/internal/web"
 )
 
@@ -51,6 +53,8 @@ func run(log *slog.Logger) error {
 		return err
 	}
 
+	groupSvc := groups.NewService(sqlDB, cfg, mailer, storage.New(cfg.MediaDir), log)
+
 	var webHandler http.Handler
 	switch fsys, ok := web.Embedded(); {
 	case cfg.WebDir != "":
@@ -61,14 +65,16 @@ func run(log *slog.Logger) error {
 		webHandler = web.Placeholder()
 	}
 
+	handler := api.New(cfg, authSvc, groupSvc, log, webHandler)
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           api.New(cfg, authSvc, log, webHandler),
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       120 * time.Second,
-		// No WriteTimeout: the SSE stream (Phase 2) holds responses open.
+		// No WriteTimeout: the SSE stream (/api/events) holds responses open.
 	}
+	srv.RegisterOnShutdown(handler.CloseStreams)
 
 	go func() {
 		t := time.NewTicker(time.Hour)

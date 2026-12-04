@@ -1,45 +1,81 @@
 import { Users } from 'lucide-react'
+import { useState } from 'react'
 import { Link } from 'react-router'
 import { InstallHelper } from '../../components/InstallHelper'
-import { Avatar, Button, EmptyState, NavBar } from '../../components/ui'
+import { Avatar, Button, EmptyState, ListGroup, ListRow, NavBar } from '../../components/ui'
+import { groupSubtitle } from '../../lib/dates'
+import { userLocale } from '../../lib/locale'
+import { useSyncStatus } from '../../db/DataProvider'
 import { useAuth } from '../auth/AuthProvider'
+import { GroupAvatar, NetBalancePill, SyncIndicator, useMyNet } from './GroupBits'
+import { JoinLinkSheet } from './JoinLinkSheet'
+import { NewGroupSheet } from './NewGroupSheet'
+import { useFirstSyncPending, useMyGroups, type GroupSummary } from './queries'
 
-/**
- * Groups root (DESIGN.md §6.4). Group list, creation and joining arrive in
- * Phase 2; until then this shows the empty state.
- */
+function GroupRow({ s }: { s: GroupSummary }) {
+  const net = useMyNet(s.group.id, s.me.id)
+  const people = s.members.filter((m) => m.left_at === null && m.deleted_at === null).length
+  return (
+    <ListRow
+      to={`/groups/${s.group.id}`}
+      leading={<GroupAvatar group={s.group} />}
+      leadingWidth={40}
+      title={s.group.name}
+      subtitle={`${groupSubtitle(s.group, userLocale())} · ${people} ${people === 1 ? 'person' : 'people'}`}
+      trailing={<NetBalancePill net={net ?? null} currency={s.group.default_currency} />}
+    />
+  )
+}
+
+/** Groups root (DESIGN.md §6.4), read from the local database. */
 export function GroupsScreen() {
   const { me } = useAuth()
+  const groups = useMyGroups()
+  const firstSync = useFirstSyncPending()
+  const { online } = useSyncStatus()
+  const [creating, setCreating] = useState(false)
+  const [joining, setJoining] = useState(false)
   if (!me) return null
+
+  const actions = (
+    <>
+      <Button size="lg" onClick={() => setCreating(true)}>
+        New group
+      </Button>
+      <Button variant="ghost" onClick={() => setJoining(true)}>
+        Join with link
+      </Button>
+    </>
+  )
+
   return (
     <main className="mx-auto min-h-dvh w-full max-w-2xl pb-safe">
       <NavBar
         title="Groups"
         trailing={
-          <Link to="/account" aria-label="Account" className="flex size-11 items-center justify-center rounded-full">
-            <Avatar id={me.id} name={me.name} size={32} />
-          </Link>
-        }
-      />
-      <InstallHelper className="mb-6" />
-      <EmptyState
-        icon={Users}
-        title="Start a group"
-        subtitle="Split a trip, a flat, or anything shared."
-        action={
           <>
-            <Button size="lg" disabled aria-describedby="groups-soon">
-              New group
-            </Button>
-            <Button variant="ghost" disabled aria-describedby="groups-soon">
-              Join with link
-            </Button>
-            <p id="groups-soon" className="text-caption text-muted">
-              Groups are coming in the next update.
-            </p>
+            <SyncIndicator />
+            <Link to="/account" aria-label="Account" className="flex size-11 items-center justify-center rounded-full">
+              <Avatar id={me.id} name={me.name} size={32} />
+            </Link>
           </>
         }
       />
+      <InstallHelper className="mb-6" />
+      {groups === undefined || (groups.length === 0 && firstSync && online) ? null : groups.length === 0 ? (
+        <EmptyState icon={Users} title="Start a group" subtitle="Split a trip, a flat, or anything shared." action={actions} />
+      ) : (
+        <>
+          <ListGroup>
+            {groups.map((s) => (
+              <GroupRow key={s.group.id} s={s} />
+            ))}
+          </ListGroup>
+          <div className="mx-gutter mt-6 flex flex-col gap-2">{actions}</div>
+        </>
+      )}
+      <NewGroupSheet open={creating} onClose={() => setCreating(false)} />
+      <JoinLinkSheet open={joining} onClose={() => setJoining(false)} />
     </main>
   )
 }
