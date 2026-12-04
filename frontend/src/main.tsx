@@ -4,9 +4,11 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { registerSW } from 'virtual:pwa-register'
 import { App } from './App'
+import { installChunkErrorRecovery } from './lib/recovery'
 import { initTheme } from './lib/theme'
 
 initTheme()
+installChunkErrorRecovery()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -15,8 +17,8 @@ createRoot(document.getElementById('root')!).render(
 )
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  // A new version activates in the background (skipWaiting + clientsClaim in
-  // sw.ts) and is picked up on the next launch. Never force a reload: it
-  // would throw away whatever the user is typing.
-  registerSW({ immediate: true, onNeedReload: () => {} })
+  // New versions install in the background and wait until the PWA is closed
+  // and reopened (no unconditional skipWaiting in sw.ts), so an open session
+  // keeps its matching precached chunks and never loses form input.
+  registerSW({ immediate: true })
 }

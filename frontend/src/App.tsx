@@ -1,5 +1,6 @@
 import { lazy, Suspense, useLayoutEffect, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { ToastProvider } from './components/ui'
 import { DataProvider } from './db/DataProvider'
 import { AccountScreen } from './features/account/AccountScreen'
@@ -41,33 +42,41 @@ function ScrollToTop() {
   return null
 }
 
+/** Resets the error boundary whenever the user navigates to another route. */
+function RouteErrorBoundary({ children }: { children: ReactNode }) {
+  const { pathname } = useLocation()
+  return <ErrorBoundary resetKey={pathname}>{children}</ErrorBoundary>
+}
+
 export function App() {
   return (
     <BrowserRouter>
-      <ScrollToTop />
-      <AuthProvider>
-        <ToastProvider>
-          <DataProvider>
-            <Routes>
-              <Route path="/" element={<RequireAuth><GroupsScreen /></RequireAuth>} />
-              <Route path="/groups/:groupId/*" element={<RequireAuth><GroupScreen /></RequireAuth>} />
-              <Route path="/account" element={<RequireAuth><AccountScreen /></RequireAuth>} />
-              <Route path="/invite/:token" element={<InviteScreen />} />
-              <Route path="/g/:token/*" element={<GuestScreen />} />
-              <Route path="/sign-in" element={<PublicOnly><SignInScreen /></PublicOnly>} />
-              <Route path="/sign-up" element={<PublicOnly><SignUpScreen /></PublicOnly>} />
-              <Route path="/email-link" element={<PublicOnly><EmailLinkScreen purpose="login" /></PublicOnly>} />
-              <Route path="/forgot" element={<PublicOnly><EmailLinkScreen purpose="reset" /></PublicOnly>} />
-              <Route path="/auth/magic" element={<MagicLinkScreen />} />
-              <Route path="/auth/reset" element={<ResetPasswordScreen />} />
-              {UiGallery && (
-                <Route path="/dev/ui/*" element={<Suspense><UiGallery /></Suspense>} />
-              )}
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-          </DataProvider>
-        </ToastProvider>
-      </AuthProvider>
+      <RouteErrorBoundary>
+        <ScrollToTop />
+        <AuthProvider>
+          <ToastProvider>
+            <DataProvider>
+              <Routes>
+                <Route path="/" element={<RequireAuth><GroupsScreen /></RequireAuth>} />
+                <Route path="/groups/:groupId/*" element={<RequireAuth><GroupScreen /></RequireAuth>} />
+                <Route path="/account" element={<RequireAuth><AccountScreen /></RequireAuth>} />
+                <Route path="/invite/:token" element={<InviteScreen />} />
+                <Route path="/g/:token/*" element={<GuestScreen />} />
+                <Route path="/sign-in" element={<PublicOnly><SignInScreen /></PublicOnly>} />
+                <Route path="/sign-up" element={<PublicOnly><SignUpScreen /></PublicOnly>} />
+                <Route path="/email-link" element={<PublicOnly><EmailLinkScreen purpose="login" /></PublicOnly>} />
+                <Route path="/forgot" element={<PublicOnly><EmailLinkScreen purpose="reset" /></PublicOnly>} />
+                <Route path="/auth/magic" element={<MagicLinkScreen />} />
+                <Route path="/auth/reset" element={<ResetPasswordScreen />} />
+                {UiGallery && (
+                  <Route path="/dev/ui/*" element={<Suspense><UiGallery /></Suspense>} />
+                )}
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </DataProvider>
+          </ToastProvider>
+        </AuthProvider>
+      </RouteErrorBoundary>
     </BrowserRouter>
   )
 }
