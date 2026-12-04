@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -20,27 +21,62 @@ import (
 	"github.com/gbrzeczek/splittr/backend/internal/fx"
 	"github.com/gbrzeczek/splittr/backend/internal/groups"
 	"github.com/gbrzeczek/splittr/backend/internal/mail"
+	"github.com/gbrzeczek/splittr/backend/internal/ocr"
 	"github.com/gbrzeczek/splittr/backend/internal/push"
 	"github.com/gbrzeczek/splittr/backend/internal/storage"
 	"github.com/gbrzeczek/splittr/backend/internal/web"
 )
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "vapid-keys" {
-		// Prints a new VAPID key pair for VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY.
-		pub, priv, err := push.GenerateKeys()
-		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "vapid-keys":
+			// Prints a new VAPID key pair for VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY.
+			pub, priv, err := push.GenerateKeys()
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			fmt.Printf("VAPID_PUBLIC_KEY=%s\nVAPID_PRIVATE_KEY=%s\n", pub, priv)
+			return
+		case "healthcheck":
+			// Lightweight HTTP probe for container HEALTHCHECK (no curl/wget needed).
+			if err := healthcheck(); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
 		}
-		fmt.Printf("VAPID_PUBLIC_KEY=%s\nVAPID_PRIVATE_KEY=%s\n", pub, priv)
-		return
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	if err := run(log); err != nil {
 		log.Error("fatal", "err", err)
 		os.Exit(1)
 	}
+}
+
+func healthcheck() error {
+	addr := os.Getenv("SPLITTR_ADDR")
+	if addr == "" {
+		addr = ":8080"
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	client := &http.Client{Timeout: 4 * time.Second}
+	resp, err := client.Get("http://" + net.JoinHostPort(host, port) + "/api/health")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("healthcheck status %d", resp.StatusCode)
+	}
+	return nil
 }
 
 func run(log *slog.Logger) error {
@@ -85,7 +121,19 @@ func run(log *slog.Logger) error {
 		log.Warn("VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY not set: Web Push notifications are off")
 	}
 
+	scanner := ocr.New(ocr.Config{
+		Bin:      cfg.OCRBin,
+		Engine:   cfg.OCREngine,
+		ModelDir: cfg.OCRModelDir,
+		Timeout:  cfg.OCRTimeout,
+	}, log)
+	if !scanner.Enabled() {
+		log.Warn("SPLITTR_OCR_BIN not set: receipt scanning is off")
+	}
+
 	handler := api.New(cfg, authSvc, groupSvc, pusher, log, webHandler)
+	handler.SetOCR(scanner)
+	handler.SetHealthPing(sqlDB.PingContext)
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           handler,

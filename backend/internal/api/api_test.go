@@ -24,6 +24,7 @@ import (
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
 	"github.com/gbrzeczek/splittr/backend/internal/groups"
 	"github.com/gbrzeczek/splittr/backend/internal/mail"
+	"github.com/gbrzeczek/splittr/backend/internal/ocr"
 	"github.com/gbrzeczek/splittr/backend/internal/push"
 	"github.com/gbrzeczek/splittr/backend/internal/storage"
 )
@@ -64,6 +65,8 @@ type opts struct {
 	ipHeader  string
 	// push configures VAPID keys and a dispatcher (env.push).
 	push bool
+	// ocrBin enables receipt scanning using the given binary path.
+	ocrBin string
 }
 
 func newEnv(t *testing.T, o opts) *env {
@@ -119,7 +122,12 @@ func newEnv(t *testing.T, o opts) *env {
 		p.Now = a.Now
 		env.push = p
 	}
-	srv.Config.Handler = New(cfg, a, g, p, log, nil)
+	apiSrv := New(cfg, a, g, p, log, nil)
+	apiSrv.SetHealthPing(sqlDB.PingContext)
+	if o.ocrBin != "" {
+		apiSrv.SetOCR(ocr.New(ocr.Config{Bin: o.ocrBin, Engine: "ocrs", Timeout: 5 * time.Second}, log))
+	}
+	srv.Config.Handler = apiSrv
 	srv.Start()
 	t.Cleanup(srv.Close)
 	env.srv, env.db, env.auth, env.cfg, env.groups = srv, sqlDB, a, cfg, g
