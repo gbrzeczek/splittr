@@ -1,0 +1,264 @@
+@import 'tailwindcss';
+@import './tokens.css';
+
+/* Tailwind theme: semantic tokens only (DESIGN.md §11). The default palette,
+   radii, shadows and type scale are removed so they cannot be used ad hoc. */
+@theme {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-fg: var(--text);
+  --color-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-pressed: var(--accent-pressed);
+  --color-on-accent: var(--on-accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent-soft: var(--on-accent-soft);
+  --color-positive: var(--positive);
+  --color-positive-soft: var(--positive-soft);
+  --color-negative: var(--negative);
+  --color-negative-soft: var(--negative-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-scrim: var(--scrim);
+
+  --radius-*: initial;
+  --radius-sm: var(--r-sm);
+  --radius-md: var(--r-md);
+  --radius-lg: var(--r-lg);
+  --radius-xl: var(--r-xl);
+  --radius-full: var(--r-full);
+
+  --shadow-*: initial;
+  --shadow-sheet: 0 -8px 32px rgba(0, 0, 0, 0.18);
+  --shadow-toast: 0 8px 24px -8px rgba(0, 0, 0, 0.35);
+  --shadow-popover: 0 12px 32px -8px rgba(0, 0, 0, 0.25);
+  --shadow-thumb: 0 1px 3px rgba(0, 0, 0, 0.12);
+
+  --font-*: initial;
+  --font-sans: 'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  /* Type scale, DESIGN.md §3 (rem, base 16px). */
+  --text-*: initial;
+  --text-amount-hero: 2.5rem;
+  --text-amount-hero--line-height: 2.75rem;
+  --text-amount-hero--font-weight: 800;
+  --text-amount-hero--letter-spacing: -0.02em;
+  --text-amount-entry: 3rem;
+  --text-amount-entry--line-height: 3.25rem;
+  --text-amount-entry--font-weight: 800;
+  --text-amount-entry--letter-spacing: -0.02em;
+  --text-title-large: 1.875rem;
+  --text-title-large--line-height: 2.25rem;
+  --text-title-large--font-weight: 800;
+  --text-title-large--letter-spacing: -0.02em;
+  --text-title: 1.25rem;
+  --text-title--line-height: 1.625rem;
+  --text-title--font-weight: 700;
+  --text-title--letter-spacing: -0.01em;
+  --text-headline: 1.0625rem;
+  --text-headline--line-height: 1.375rem;
+  --text-headline--font-weight: 600;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.25rem;
+  --text-body--font-weight: 400;
+  --text-body-strong: 0.9375rem;
+  --text-body-strong--line-height: 1.25rem;
+  --text-body-strong--font-weight: 600;
+  --text-subhead: 0.8125rem;
+  --text-subhead--line-height: 1.125rem;
+  --text-subhead--font-weight: 400;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  --text-caption--font-weight: 500;
+  --text-label: 0.6875rem;
+  --text-label--line-height: 0.875rem;
+  --text-label--font-weight: 600;
+  --text-label--letter-spacing: 0.06em;
+  --text-tab: 0.625rem;
+  --text-tab--line-height: 0.75rem;
+  --text-tab--font-weight: 500;
+  /* Button sizes (DESIGN.md §7.1) and 16px inputs (no iOS focus zoom). */
+  --text-button-lg: 1.0625rem;
+  --text-button-lg--font-weight: 600;
+  --text-button-sm: 0.8125rem;
+  --text-button-sm--font-weight: 600;
+  --text-input: 1rem;
+  --text-input--line-height: 1.375rem;
+  --text-chip: 0.8125rem;
+  --text-chip--font-weight: 500;
+  --text-key: 1.5rem;
+  --text-key--font-weight: 500;
+
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-thumb: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-bg text-fg font-sans text-body antialiased;
+    font-variant-numeric: tabular-nums;
+    min-height: 100dvh;
+    overscroll-behavior-y: none;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  button {
+    cursor: pointer;
+  }
+}
+
+/* Gutters honour notches (DESIGN.md §4.1). */
+@utility px-gutter {
+  padding-left: var(--gutter-l);
+  padding-right: var(--gutter-r);
+}
+@utility mx-gutter {
+  margin-left: var(--gutter-l);
+  margin-right: var(--gutter-r);
+}
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top);
+}
+@utility pb-safe-sheet {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 16px);
+}
+/* Content scrolls clear of the floating tab bar (DESIGN.md §4.4). */
+@utility pb-tabbar {
+  padding-bottom: calc(var(--tabbar-h) + var(--tabbar-bottom) + 16px);
+}
+@utility pb-safe {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 24px);
+}
+
+/* Floating glass (DESIGN.md §6.1). */
+@utility glass {
+  position: relative;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface) 45%, transparent),
+    color-mix(in srgb, var(--surface) 70%, transparent)
+  );
+  -webkit-backdrop-filter: blur(16px) saturate(1.8);
+  backdrop-filter: blur(16px) saturate(1.8);
+  box-shadow:
+    inset 0 0 0 1px var(--glass-edge),
+    inset 0 1.5px 0 var(--glass-hi),
+    0 12px 26px -10px var(--glass-shadow),
+    0 2px 6px -2px var(--glass-shadow);
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(
+      115deg,
+      var(--glass-hi) 0%,
+      transparent 26% 72%,
+      color-mix(in srgb, var(--glass-hi) 45%, transparent) 100%
+    );
+    opacity: 0.55;
+    pointer-events: none;
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background: var(--surface);
+    box-shadow:
+      0 0 0 1px var(--border),
+      0 12px 26px -10px var(--glass-shadow),
+      0 2px 6px -2px var(--glass-shadow);
+    &::before {
+      display: none;
+    }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    background: var(--surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow:
+      0 0 0 1px var(--border),
+      0 12px 26px -10px var(--glass-shadow),
+      0 2px 6px -2px var(--glass-shadow);
+    &::before {
+      display: none;
+    }
+  }
+}
+
+/* Same recipe, square-edged with a bottom hairline, for the sticky nav bar. */
+@utility glass-bar {
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.8);
+  backdrop-filter: blur(16px) saturate(1.8);
+  box-shadow: inset 0 -1px 0 var(--border);
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background: var(--bg);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    background: var(--bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* Press feedback (DESIGN.md §7.1, §10): scale only when motion is allowed. */
+@utility press {
+  transition: transform 120ms ease-out, background-color 120ms ease-out;
+  &:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &:active:not(:disabled) {
+      transform: none;
+    }
+  }
+}
+
+@keyframes sheet-in {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes pulse-dot {
+  50% { opacity: 0.35; }
+}
+@utility animate-sheet-in {
+  animation: sheet-in 360ms var(--ease-sheet);
+  @media (prefers-reduced-motion: reduce) {
+    animation: fade-in 150ms ease-out;
+  }
+}
+@utility animate-fade-in {
+  animation: fade-in 200ms ease-out;
+  @media (prefers-reduced-motion: reduce) {
+    animation: fade-in 150ms ease-out;
+  }
+}
+@utility animate-toast-in {
+  animation: toast-in 200ms ease-out;
+  @media (prefers-reduced-motion: reduce) {
+    animation: fade-in 150ms ease-out;
+  }
+}
+@utility animate-pulse-dot {
+  animation: pulse-dot 1.4s ease-in-out infinite;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}

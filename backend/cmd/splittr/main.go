@@ -1,0 +1,104 @@
+// Command splittr runs the Splittr server: the JSON API plus the embedded PWA.
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/gbrzeczek/splittr/backend/internal/api"
+	"github.com/gbrzeczek/splittr/backend/internal/auth"
+	"github.com/gbrzeczek/splittr/backend/internal/config"
+	"github.com/gbrzeczek/splittr/backend/internal/db"
+	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
+	"github.com/gbrzeczek/splittr/backend/internal/mail"
+	"github.com/gbrzeczek/splittr/backend/internal/web"
+)
+
+func main() {
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if err := run(log); err != nil {
+		log.Error("fatal", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(log *slog.Logger) error {
+	cfg, err := config.FromEnv()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	sqlDB, err := db.Open(ctx, cfg.DBPath)
+	if err != nil {
+		return err
+	}
+	defer sqlDB.Close()
+
+	mailer := mail.New(dbq.New(sqlDB), cfg.ResendAPIKey, cfg.MailFrom, cfg.MailDailyLimit, log)
+	if !cfg.MailEnabled() {
+		log.Warn("RESEND_API_KEY or MAIL_FROM not set: emails are printed to stdout instead of sent")
+	}
+	authSvc, err := auth.NewService(sqlDB, cfg, mailer, log)
+	if err != nil {
+		return err
+	}
+
+	var webHandler http.Handler
+	switch fsys, ok := web.Embedded(); {
+	case cfg.WebDir != "":
+		webHandler = web.Handler(os.DirFS(cfg.WebDir))
+	case ok:
+		webHandler = web.Handler(fsys)
+	default:
+		webHandler = web.Placeholder()
+	}
+
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           api.New(cfg, authSvc, log, webHandler),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		// No WriteTimeout: the SSE stream (Phase 2) holds responses open.
+	}
+
+	go func() {
+		t := time.NewTicker(time.Hour)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if err := authSvc.Cleanup(ctx); err != nil {
+					log.Warn("cleanup failed", "err", err)
+				}
+			}
+		}
+	}()
+
+	errc := make(chan error, 1)
+	go func() {
+		log.Info("listening", "addr", cfg.Addr, "base_url", cfg.Origin())
+		errc <- srv.ListenAndServe()
+	}()
+	select {
+	case err := <-errc:
+		if !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+	case <-ctx.Done():
+	}
+	log.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return srv.Shutdown(shutdownCtx)
+}

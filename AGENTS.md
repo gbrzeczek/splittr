@@ -24,14 +24,14 @@ Instructions for AI coding agents and human contributors working on **Splittr**.
 
 ## Implementation conventions
 
-- **Backend:** Go (`CGO_ENABLED=0`), `modernc.org/sqlite` (WAL mode, `busy_timeout`, foreign keys enabled), `goose` migrations, `sqlc` typed queries, `chi` router. Embed `frontend/dist` with `//go:embed` in production builds.
+- **Backend:** Go 1.26 (`CGO_ENABLED=0`), `modernc.org/sqlite` (WAL mode, `busy_timeout`, foreign keys enabled), `goose` migrations, `sqlc` typed queries, `chi` router. Embed `frontend/dist` with `//go:embed` in production builds.
 - **Frontend:** React + TypeScript + Vite + Tailwind CSS + `vite-plugin-pwa` + `Dexie.js`. Client-generated **UUIDv7** IDs for all synced entities.
 - **Deployment:** Single Docker image pushed to `ghcr.io/gbrzeczek/splittr`. Joins the external `web` Docker network behind Cloudflare Tunnel with no published host ports.
 - **Email quota safety:** Resend's free tier is shared per account (100/day, 3,000/month). Guard outgoing mail with `MAIL_DAILY_LIMIT` and keep username+password login and shareable invite links fully functional without sending email.
 
 ## Verification
 
-Run checks proportionate to the change before finishing:
+Run checks proportionate to the change before finishing (`make test` runs both suites; `make build` produces the embedded binary):
 - Backend: `go test ./...` and `go vet ./...` (including `shared/ledger_vectors.json` parity tests).
 - Frontend: TypeScript check, Vitest unit tests (including `shared/ledger_vectors.json`), and production `npm run build`.
 - Prioritize tests for authorization boundaries, brute-force lockouts, ghost-member claiming, offline outbox idempotency/conflict preservation, multi-payer/multi-currency split rounding, debt simplification, and guest-token revocation.
