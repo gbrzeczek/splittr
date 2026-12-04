@@ -19,9 +19,17 @@ type PullResult struct {
 	HasMore bool  `json:"has_more"`
 	// GroupIDs lists every group the user currently belongs to. Clients drop
 	// local data of any other group (the user left or was never a member).
-	GroupIDs []string `json:"group_ids"`
-	Groups   []Group  `json:"groups"`
-	Members  []Member `json:"members"`
+	GroupIDs       []string        `json:"group_ids"`
+	Groups         []Group         `json:"groups"`
+	Members        []Member        `json:"members"`
+	Expenses       []Expense       `json:"expenses"`
+	Settlements    []Settlement    `json:"settlements"`
+	Categories     []Category      `json:"categories"`
+	RecurringRules []RecurringRule `json:"recurring_rules"`
+	Attachments    []Attachment    `json:"attachments"`
+	// FX is the cached exchange-rate table, set by the API layer when the
+	// client's copy is older (see fx.Table).
+	FX any `json:"fx,omitempty"`
 }
 
 // Pull returns changes after since. Groups the user (re)joined after since,
@@ -41,7 +49,12 @@ func (s *Service) Pull(ctx context.Context, userID string, since int64) (PullRes
 	if err != nil {
 		return PullResult{}, err
 	}
-	out := PullResult{Seq: upto, GroupIDs: []string{}, Groups: []Group{}, Members: []Member{}}
+	out := PullResult{
+		Seq: upto, GroupIDs: []string{}, Groups: []Group{}, Members: []Member{},
+		Expenses: []Expense{}, Settlements: []Settlement{}, Categories: []Category{},
+		RecurringRules: []RecurringRule{}, Attachments: []Attachment{},
+	}
+	pay := paymentCache{}
 	var delta []string
 	for _, g := range groups {
 		out.GroupIDs = append(out.GroupIDs, g.ID)
@@ -67,7 +80,14 @@ func (s *Service) Pull(ctx context.Context, userID string, since int64) (PullRes
 			return PullResult{}, err
 		}
 		for _, m := range members {
-			out.Members = append(out.Members, toMember(m, userID))
+			mm := toMember(m, userID)
+			if err := pay.fill(ctx, q, &mm); err != nil {
+				return PullResult{}, err
+			}
+			out.Members = append(out.Members, mm)
+		}
+		if err := s.fullGroupData(ctx, q, g.ID, &out); err != nil {
+			return PullResult{}, err
 		}
 	}
 	if len(delta) == 0 {
@@ -97,8 +117,96 @@ func (s *Service) Pull(ctx context.Context, userID string, since int64) (PullRes
 			if err != nil {
 				return PullResult{}, err
 			}
-			out.Members = append(out.Members, toMember(m, userID))
+			mm := toMember(m, userID)
+			if err := pay.fill(ctx, q, &mm); err != nil {
+				return PullResult{}, err
+			}
+			out.Members = append(out.Members, mm)
+		case EntityExpense:
+			e, err := loadExpense(ctx, q, c.EntityID)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return PullResult{}, err
+			}
+			out.Expenses = append(out.Expenses, e)
+		case EntitySettlement:
+			st, err := q.GetSettlement(ctx, c.EntityID)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return PullResult{}, err
+			}
+			out.Settlements = append(out.Settlements, toSettlement(st))
+		case EntityCategory:
+			cat, err := q.GetCategory(ctx, c.EntityID)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return PullResult{}, err
+			}
+			out.Categories = append(out.Categories, toCategory(cat))
+		case EntityRecurring:
+			r, err := q.GetRecurringRule(ctx, c.EntityID)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return PullResult{}, err
+			}
+			out.RecurringRules = append(out.RecurringRules, toRecurring(r))
+		case EntityAttachment:
+			a, err := q.GetAttachment(ctx, c.EntityID)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return PullResult{}, err
+			}
+			out.Attachments = append(out.Attachments, toAttachment(a))
 		}
 	}
 	return out, nil
+}
+
+// fullGroupData appends every expense, settlement, custom category,
+// recurring rule and attachment of a group (soft-deleted ones included).
+func (s *Service) fullGroupData(ctx context.Context, q *dbq.Queries, groupID string, out *PullResult) error {
+	expenses, err := loadGroupExpenses(ctx, q, groupID)
+	if err != nil {
+		return err
+	}
+	out.Expenses = append(out.Expenses, expenses...)
+	sts, err := q.ListGroupSettlements(ctx, groupID)
+	if err != nil {
+		return err
+	}
+	for _, st := range sts {
+		out.Settlements = append(out.Settlements, toSettlement(st))
+	}
+	cats, err := q.ListGroupCategories(ctx, optStr(groupID))
+	if err != nil {
+		return err
+	}
+	for _, c := range cats {
+		out.Categories = append(out.Categories, toCategory(c))
+	}
+	rules, err := q.ListGroupRecurringRules(ctx, groupID)
+	if err != nil {
+		return err
+	}
+	for _, r := range rules {
+		out.RecurringRules = append(out.RecurringRules, toRecurring(r))
+	}
+	atts, err := q.ListGroupAttachments(ctx, groupID)
+	if err != nil {
+		return err
+	}
+	for _, a := range atts {
+		out.Attachments = append(out.Attachments, toAttachment(a))
+	}
+	return nil
 }

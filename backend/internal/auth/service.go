@@ -469,3 +469,6 @@ func (s *Service) Cleanup(ctx context.Context) error {
 		}),
 	)
 }
+
+// User loads an account by id.
+func (s *Service) User(ctx context.Context, id string) (dbq.User, error) { return s.q.GetUser(ctx, id) }

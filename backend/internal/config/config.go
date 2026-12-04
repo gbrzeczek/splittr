@@ -17,6 +17,7 @@ type Config struct {
 	MediaDir       string
 	ClientIPHeader string // e.g. "CF-Connecting-IP"; empty = use the TCP peer address
 	WebDir         string // serve the SPA from this directory instead of the embedded build
+	FXURL          string // Frankfurter API base URL; "" disables the FX fetcher
 
 	ResendAPIKey   string
 	MailFrom       string
@@ -49,6 +50,7 @@ func Load(getenv func(string) string) (Config, error) {
 		MediaDir:       get("SPLITTR_MEDIA_DIR", "data/media"),
 		ClientIPHeader: get("SPLITTR_CLIENT_IP_HEADER", ""),
 		WebDir:         get("SPLITTR_WEB_DIR", ""),
+		FXURL:          get("SPLITTR_FX_URL", "https://api.frankfurter.dev/v1"),
 		ResendAPIKey:   get("RESEND_API_KEY", ""),
 		MailFrom:       get("MAIL_FROM", ""),
 	}
@@ -59,6 +61,9 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	u.Path = ""
 	c.BaseURL = u
+	if c.FXURL == "off" {
+		c.FXURL = ""
+	}
 
 	limit, err := strconv.Atoi(get("MAIL_DAILY_LIMIT", "90"))
 	if err != nil || limit < 0 {

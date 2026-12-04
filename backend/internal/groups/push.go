@@ -165,6 +165,37 @@ func (s *Service) apply(ctx context.Context, q *dbq.Queries, user dbq.User, m Mu
 		return s.updateMember(ctx, q, user, m, n)
 	case EntityMember + "/delete":
 		return s.deleteMember(ctx, q, user, m, n)
+	case EntityExpense + "/create":
+		seq, err := s.createExpense(ctx, q, user, m, n)
+		return seq, nil, err
+	case EntityExpense + "/update":
+		return s.updateExpense(ctx, q, user, m, n)
+	case EntityExpense + "/delete", EntityExpense + "/restore":
+		return s.deleteExpense(ctx, q, user, m, n)
+	case EntitySettlement + "/create":
+		seq, err := s.createSettlement(ctx, q, user, m, n)
+		return seq, nil, err
+	case EntitySettlement + "/update":
+		return s.updateSettlement(ctx, q, user, m, n)
+	case EntitySettlement + "/delete", EntitySettlement + "/restore":
+		return s.deleteSettlement(ctx, q, user, m, n)
+	case EntityCategory + "/create":
+		seq, err := s.createCategory(ctx, q, user, m, n)
+		return seq, nil, err
+	case EntityCategory + "/update":
+		return s.updateCategory(ctx, q, user, m, n)
+	case EntityCategory + "/delete", EntityCategory + "/restore":
+		return s.deleteCategory(ctx, q, user, m, n)
+	case EntityRecurring + "/create":
+		seq, err := s.createRecurring(ctx, q, user, m, n)
+		return seq, nil, err
+	case EntityRecurring + "/update":
+		return s.updateRecurring(ctx, q, user, m, n)
+	case EntityRecurring + "/delete", EntityRecurring + "/restore":
+		return s.deleteRecurring(ctx, q, user, m, n)
+	case EntityAttachment + "/delete", EntityAttachment + "/restore":
+		// Attachments are created by uploading the image (see AddAttachment).
+		return s.deleteAttachment(ctx, q, user, m, n)
 	}
 	return 0, nil, &Error{400, "unsupported", "Unsupported entity type or operation.", ""}
 }
@@ -337,6 +368,17 @@ func (s *Service) updateGroup(ctx context.Context, q *dbq.Queries, user dbq.User
 	}
 	if err := f.validate(); err != nil {
 		return 0, nil, err
+	}
+	if f.currency != g.DefaultCurrency {
+		// Locked amounts are in the group's currency; changing it would
+		// silently mix currencies in balances.
+		live, err := q.CountLiveGroupMoney(ctx, g.ID)
+		if err != nil {
+			return 0, nil, err
+		}
+		if live > 0 {
+			return 0, nil, fieldErr("default_currency", "locked", "The currency can't change once the group has expenses or payments.")
+		}
 	}
 	if p.DefaultSplitMemberIDs.Set {
 		if err := checkSplitMembers(ctx, q, g.ID, f.defaultSplit); err != nil {
@@ -605,8 +647,15 @@ func (s *Service) deleteMember(ctx context.Context, q *dbq.Queries, user dbq.Use
 	if mem.UserID.Valid {
 		return 0, nil, errForbidden("Only placeholder members can be removed; people leave a group themselves.")
 	}
-	// Phase 3: refuse while the placeholder appears in expenses or
-	// settlements (history must keep its members).
+	// History keeps its members: a placeholder who appears in an expense
+	// (deleted ones too, which can be restored) or a payment stays.
+	used, err := q.MemberHasHistory(ctx, mem.ID)
+	if err != nil {
+		return 0, nil, err
+	}
+	if used.Valid && used.Bool {
+		return 0, nil, &Error{409, "in_use", mem.DisplayName + " appears in expenses or payments, so they can't be removed.", ""}
+	}
 	now := s.nowMs()
 	if err := q.SetMemberDeleted(ctx, dbq.SetMemberDeletedParams{DeletedAt: sql.NullInt64{Int64: now, Valid: true}, UpdatedAt: now, ID: mem.ID}); err != nil {
 		return 0, nil, err
@@ -629,7 +678,15 @@ func (s *Service) deleteMember(ctx context.Context, q *dbq.Queries, user dbq.Use
 // visibleEntity returns the entity as userID may see it, or JSON null.
 func (s *Service) visibleEntity(ctx context.Context, q *dbq.Queries, userID, entityType, entityID string) (json.RawMessage, error) {
 	null := json.RawMessage("null")
+	visible := func(groupID string) (bool, error) {
+		if _, _, err := activeMembership(ctx, q, groupID, userID); err != nil {
+			return false, ignoreDomain(err)
+		}
+		return true, nil
+	}
 	var v any
+	var groupID string
+	var err error
 	switch entityType {
 	case EntityGroup:
 		g, _, err := activeMembership(ctx, q, entityID, userID)
@@ -638,19 +695,55 @@ func (s *Service) visibleEntity(ctx context.Context, q *dbq.Queries, userID, ent
 		}
 		v = toGroup(g)
 	case EntityMember:
-		mem, err := q.GetMember(ctx, entityID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return null, nil
+		var mem dbq.GroupMember
+		if mem, err = q.GetMember(ctx, entityID); err == nil {
+			groupID = mem.GroupID
+			m := toMember(mem, userID)
+			err = paymentCache{}.fill(ctx, q, &m)
+			v = m
 		}
-		if err != nil {
-			return null, err
+	case EntityExpense:
+		var e Expense
+		if e, err = loadExpense(ctx, q, entityID); err == nil {
+			groupID, v = e.GroupID, e
 		}
-		if _, _, err := activeMembership(ctx, q, mem.GroupID, userID); err != nil {
-			return null, ignoreDomain(err)
+	case EntitySettlement:
+		var st dbq.Settlement
+		if st, err = q.GetSettlement(ctx, entityID); err == nil {
+			groupID, v = st.GroupID, toSettlement(st)
 		}
-		v = toMember(mem, userID)
+	case EntityCategory:
+		var c dbq.Category
+		if c, err = q.GetCategory(ctx, entityID); err == nil {
+			if !c.GroupID.Valid {
+				return null, nil
+			}
+			groupID, v = c.GroupID.String, toCategory(c)
+		}
+	case EntityRecurring:
+		var r dbq.RecurringRule
+		if r, err = q.GetRecurringRule(ctx, entityID); err == nil {
+			groupID, v = r.GroupID, toRecurring(r)
+		}
+	case EntityAttachment:
+		var a dbq.Attachment
+		if a, err = q.GetAttachment(ctx, entityID); err == nil {
+			groupID, v = a.GroupID, toAttachment(a)
+		}
 	default:
 		return null, nil
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return null, nil
+	}
+	if err != nil {
+		return null, err
+	}
+	if groupID != "" {
+		ok, err := visible(groupID)
+		if err != nil || !ok {
+			return null, err
+		}
 	}
 	b, err := json.Marshal(v)
 	return b, err

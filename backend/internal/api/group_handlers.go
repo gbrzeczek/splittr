@@ -54,10 +54,20 @@ func (s *Server) handlePull(w http.ResponseWriter, r *http.Request) {
 		}
 		since = n
 	}
+	fxSince := int64(0)
+	if v := r.URL.Query().Get("fx"); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+			fxSince = n
+		}
+	}
 	out, err := s.groups.Pull(r.Context(), current(r).user.ID, since)
 	if err != nil {
 		s.internal(w, err)
 		return
+	}
+	// Cached exchange rates ride along whenever the client's copy is older.
+	if t, err := s.groups.FXTable(r.Context()); err == nil && t.FetchedAt > fxSince {
+		out.FX = t
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -83,12 +93,16 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
 
 // --- Group photo ------------------------------------------------------------
 
-var photoUploadPath = regexp.MustCompile(`^/api/groups/[^/]+/photo$`)
+var (
+	photoUploadPath      = regexp.MustCompile(`^/api/groups/[^/]+/photo$`)
+	attachmentUploadPath = regexp.MustCompile(`^/api/groups/[^/]+/expenses/[^/]+/attachments/[^/]+$`)
+)
 
-// isPhotoUpload lets the one binary upload route through the JSON-only
-// check; the Origin check still applies and the bytes are sniffed.
+// isPhotoUpload lets the binary upload routes (group photo, receipt
+// attachment) through the JSON-only check; the Origin check still applies
+// and the bytes are sniffed.
 func isPhotoUpload(r *http.Request) bool {
-	if r.Method != http.MethodPut || !photoUploadPath.MatchString(r.URL.Path) {
+	if r.Method != http.MethodPut || !(photoUploadPath.MatchString(r.URL.Path) || attachmentUploadPath.MatchString(r.URL.Path)) {
 		return false
 	}
 	switch r.Header.Get("Content-Type") {
@@ -251,4 +265,68 @@ func (s *Server) handleGuestPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	servePhoto(w, r, p)
+}
+
+// --- Attachments ------------------------------------------------------------
+
+func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) {
+	if !isPhotoUpload(r) {
+		writeError(w, http.StatusUnsupportedMediaType, "unsupported_image", "Use a JPEG, PNG or WebP photo.")
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, groups.MaxAttachmentBytes))
+	if err != nil {
+		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "Choose a photo under 2 MB.")
+		return
+	}
+	a, err := s.groups.AddAttachment(r.Context(), current(r).user, chi.URLParam(r, "groupID"), chi.URLParam(r, "expenseID"), chi.URLParam(r, "attachmentID"), data)
+	if err != nil {
+		s.groupFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, a)
+}
+
+func (s *Server) handleGetAttachment(w http.ResponseWriter, r *http.Request) {
+	p, err := s.groups.OpenAttachment(r.Context(), current(r).user, chi.URLParam(r, "groupID"), chi.URLParam(r, "attachmentID"))
+	if err != nil {
+		s.groupFailure(w, err)
+		return
+	}
+	servePhoto(w, r, p)
+}
+
+// --- Activity ---------------------------------------------------------------
+
+func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
+	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	out, err := s.groups.Activity(r.Context(), current(r).user, chi.URLParam(r, "groupID"), before, limit)
+	if err != nil {
+		s.groupFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// --- Payment details ----------------------------------------------------------
+
+func (s *Server) handleSetPaymentInfo(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		PaymentInfo []groups.PaymentHandle `json:"payment_info"`
+	}
+	if decodeJSON(w, r, &in) != nil {
+		return
+	}
+	user := current(r).user
+	if _, err := s.groups.SetPaymentInfo(r.Context(), user.ID, in.PaymentInfo); err != nil {
+		s.groupFailure(w, err)
+		return
+	}
+	u, err := s.auth.User(r.Context(), user.ID)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, toMe(u))
 }

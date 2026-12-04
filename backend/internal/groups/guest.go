@@ -7,6 +7,7 @@ import (
 
 	"github.com/gbrzeczek/splittr/backend/internal/auth"
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
+	"github.com/gbrzeczek/splittr/backend/internal/ledger"
 )
 
 // GuestLink is the one-time view of a new guest link.
@@ -74,9 +75,16 @@ func (s *Service) setGuestToken(ctx context.Context, user dbq.User, groupID stri
 // GuestView is the read-only snapshot behind a guest link. It carries no
 // account ids, private budgets or link details.
 type GuestView struct {
-	SharedBy string        `json:"shared_by"`
-	Group    GuestGroup    `json:"group"`
-	Members  []GuestMember `json:"members"`
+	SharedBy    string        `json:"shared_by"`
+	Group       GuestGroup    `json:"group"`
+	Members     []GuestMember `json:"members"`
+	Expenses    []Expense     `json:"expenses"`    // live ones, without account ids
+	Settlements []Settlement  `json:"settlements"` // live ones, without account ids
+	Categories  []Category    `json:"categories"`  // custom categories (deleted ones still label old expenses)
+	// Balances and Transfers are computed on the server so the guest page
+	// needs no ledger state of its own.
+	Balances  []ledger.Balance  `json:"balances"`
+	Transfers []ledger.Transfer `json:"transfers"`
 }
 
 // GuestGroup is the public part of a group.
@@ -137,13 +145,54 @@ func (s *Service) GuestSnapshot(ctx context.Context, token string) (GuestView, e
 			TripStartDate: nullStr(g.TripStartDate), TripEndDate: nullStr(g.TripEndDate),
 			Photo: photoID(g.PhotoPath), Version: g.Version,
 		},
-		Members: []GuestMember{},
+		Members: []GuestMember{}, Expenses: []Expense{}, Settlements: []Settlement{}, Categories: []Category{},
+		Balances: []ledger.Balance{}, Transfers: []ledger.Transfer{},
 	}
+	ids := []string{}
 	for _, m := range members {
 		if m.DeletedAt.Valid {
 			continue
 		}
+		ids = append(ids, m.ID)
 		v.Members = append(v.Members, GuestMember{ID: m.ID, DisplayName: m.DisplayName, Placeholder: !m.UserID.Valid, Left: m.LeftAt.Valid})
+	}
+	var data PullResult
+	if err := s.fullGroupData(ctx, s.q, g.ID, &data); err != nil {
+		return GuestView{}, err
+	}
+	var effects []ledger.ExpenseResult
+	for _, e := range data.Expenses {
+		if e.DeletedAt != nil {
+			continue
+		}
+		e.CreatedBy = nil
+		v.Expenses = append(v.Expenses, e)
+		r := ledger.ExpenseResult{BaseAmount: e.BaseAmountMinor}
+		for _, p := range e.Payers {
+			r.Payers = append(r.Payers, ledger.Share{MemberID: p.MemberID, Amount: p.AmountMinor})
+		}
+		for _, sh := range e.Shares {
+			r.Shares = append(r.Shares, ledger.Share{MemberID: sh.MemberID, Amount: sh.AmountMinor})
+		}
+		effects = append(effects, r)
+	}
+	var sts []ledger.Settlement
+	for _, st := range data.Settlements {
+		if st.DeletedAt != nil {
+			continue
+		}
+		st.CreatedBy = ""
+		v.Settlements = append(v.Settlements, st)
+		sts = append(sts, ledger.Settlement{From: st.FromMemberID, To: st.ToMemberID, Amount: st.AmountMinor})
+	}
+	v.Categories = data.Categories
+	if bal, err := ledger.Balances(ids, effects, sts); err == nil {
+		v.Balances = append(v.Balances, bal...)
+		if tr, err := ledger.Simplify(bal); err == nil {
+			v.Transfers = append(v.Transfers, tr...)
+		}
+	} else {
+		s.log.Warn("guest balances", "group", g.ID, "err", err)
 	}
 	return v, nil
 }
