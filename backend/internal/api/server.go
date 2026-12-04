@@ -10,20 +10,41 @@ import (
 
 	"github.com/gbrzeczek/splittr/backend/internal/auth"
 	"github.com/gbrzeczek/splittr/backend/internal/config"
+	"github.com/gbrzeczek/splittr/backend/internal/groups"
 )
 
 // Server holds the dependencies of the HTTP handlers.
 type Server struct {
-	cfg  config.Config
-	auth *auth.Service
-	log  *slog.Logger
+	cfg    config.Config
+	auth   *auth.Service
+	groups *groups.Service
+	log    *slog.Logger
+	router http.Handler
+	hub    *hub
 	// authLimiter: 10 requests / 15 min per IP per auth endpoint bucket.
 	authLimiter *rateLimiter
+	// linkLimiter: 60 requests / 15 min per IP for the public guest-view and
+	// invite-link endpoints.
+	linkLimiter *rateLimiter
+	// inviteMailLimiter: 20 email invites / day per account.
+	inviteMailLimiter *rateLimiter
 }
 
+// ServeHTTP implements http.Handler.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.router.ServeHTTP(w, r) }
+
+// CloseStreams ends open SSE streams so a graceful shutdown can finish.
+func (s *Server) CloseStreams() { s.hub.close() }
+
 // New builds the HTTP handler. web serves the PWA for non-API paths (may be nil).
-func New(cfg config.Config, a *auth.Service, log *slog.Logger, web http.Handler) http.Handler {
-	s := &Server{cfg: cfg, auth: a, log: log, authLimiter: newRateLimiter(10, 15*time.Minute)}
+func New(cfg config.Config, a *auth.Service, g *groups.Service, log *slog.Logger, web http.Handler) *Server {
+	s := &Server{
+		cfg: cfg, auth: a, groups: g, log: log, hub: newHub(),
+		authLimiter:       newRateLimiter(10, 15*time.Minute),
+		linkLimiter:       newRateLimiter(60, 15*time.Minute),
+		inviteMailLimiter: newRateLimiter(20, 24*time.Hour),
+	}
+	g.Notify = s.notifyGroup
 
 	r := chi.NewRouter()
 	r.Use(recoverer(log), requestLog(log), securityHeaders(cfg.CookieSecure()), s.clientIP)
@@ -56,10 +77,40 @@ func New(cfg config.Config, a *auth.Service, log *slog.Logger, web http.Handler)
 			})
 		})
 
+		// Public, token-bearing links: rate-limited per IP; tokens are
+		// redacted from logs (logx.RedactURL).
+		r.Route("/guest/{token}", func(r chi.Router) {
+			r.Use(limit(s.linkLimiter, "guest"))
+			r.Get("/", s.handleGuestView)
+			r.Get("/photo", s.handleGuestPhoto)
+		})
+		r.Route("/invites/{token}", func(r chi.Router) {
+			r.Use(limit(s.linkLimiter, "invite"))
+			r.With(s.optionalSession).Get("/", s.handleInvitePreview)
+			r.With(s.requireSession).Post("/accept", s.handleInviteAccept)
+		})
+
 		r.Group(func(r chi.Router) {
 			r.Use(s.requireSession)
 			r.Get("/me", s.handleMe)
 			r.Patch("/me", s.handleUpdateMe)
+
+			r.Get("/sync/pull", s.handlePull)
+			r.Post("/sync/push", s.handlePush)
+			r.Get("/events", s.handleEvents)
+
+			// Group creation and edits go through /sync/push; these are the
+			// online-only actions. Every handler checks active membership.
+			r.Route("/groups/{groupID}", func(r chi.Router) {
+				r.Get("/photo", s.handleGetPhoto)
+				r.Put("/photo", s.handleSetPhoto)
+				r.Delete("/photo", s.handleDeletePhoto)
+				r.Get("/invites", s.handleListInvites)
+				r.Post("/invites", s.handleCreateInvite)
+				r.Delete("/invites/{inviteID}", s.handleRevokeInvite)
+				r.Post("/guest-link", s.handleRotateGuestLink)
+				r.Delete("/guest-link", s.handleRevokeGuestLink)
+			})
 		})
 
 		r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
@@ -73,5 +124,6 @@ func New(cfg config.Config, a *auth.Service, log *slog.Logger, web http.Handler)
 	if web != nil {
 		r.Handle("/*", web)
 	}
-	return r
+	s.router = r
+	return s
 }

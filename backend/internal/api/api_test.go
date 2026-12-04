@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -21,7 +22,9 @@ import (
 	"github.com/gbrzeczek/splittr/backend/internal/config"
 	"github.com/gbrzeczek/splittr/backend/internal/db"
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
+	"github.com/gbrzeczek/splittr/backend/internal/groups"
 	"github.com/gbrzeczek/splittr/backend/internal/mail"
+	"github.com/gbrzeczek/splittr/backend/internal/storage"
 )
 
 type outbox struct {
@@ -43,13 +46,14 @@ func (o *outbox) all() []mail.Message {
 }
 
 type env struct {
-	t     *testing.T
-	srv   *httptest.Server
-	db    *sql.DB
-	auth  *auth.Service
-	mail  *outbox
-	cfg   config.Config
-	clock *time.Time
+	t      *testing.T
+	srv    *httptest.Server
+	db     *sql.DB
+	auth   *auth.Service
+	groups *groups.Service
+	mail   *outbox
+	cfg    config.Config
+	clock  *time.Time
 }
 
 type opts struct {
@@ -87,7 +91,7 @@ func newEnv(t *testing.T, o opts) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { sqlDB.Close() })
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	log := slog.New(slog.NewTextHandler(testLogOut, nil))
 	mailer := mail.New(dbq.New(sqlDB), "", "", cfg.MailDailyLimit, log).WithTransport(env.mail)
 	a, err := auth.NewService(sqlDB, cfg, mailer, log)
 	if err != nil {
@@ -98,10 +102,12 @@ func newEnv(t *testing.T, o opts) *env {
 	a.Now = func() time.Time { return *env.clock }
 	mailer.Now = a.Now
 	a.Go = func(f func()) { f() }
-	srv.Config.Handler = New(cfg, a, log, nil)
+	g := groups.NewService(sqlDB, cfg, mailer, storage.New(filepath.Join(t.TempDir(), "media")), log)
+	g.Now = a.Now
+	srv.Config.Handler = New(cfg, a, g, log, nil)
 	srv.Start()
 	t.Cleanup(srv.Close)
-	env.srv, env.db, env.auth, env.cfg = srv, sqlDB, a, cfg
+	env.srv, env.db, env.auth, env.cfg, env.groups = srv, sqlDB, a, cfg, g
 	return env
 }
 
@@ -553,5 +559,14 @@ func TestUnknownAPIRouteIsJSON404(t *testing.T) {
 	e := newEnv(t, opts{})
 	if r := e.client().do("GET", "/api/nope", nil); r.status != 404 || r.errCode() != "not_found" {
 		t.Fatalf("%d %s", r.status, r.raw)
+	}
+}
+
+// testLogOut receives server logs; set SPLITTR_TEST_LOG=1 to see them.
+var testLogOut io.Writer = io.Discard
+
+func init() {
+	if os.Getenv("SPLITTR_TEST_LOG") != "" {
+		testLogOut = os.Stderr
 	}
 }
