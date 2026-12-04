@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalS
 import { useNavigate } from 'react-router'
 import { useToast } from '../components/ui'
 import { useAuth } from '../features/auth/AuthProvider'
+import { startPush } from '../lib/push'
 import { SplittrDB, dbName } from './database'
 import { SyncEngine, type SyncStatus } from './sync'
 
@@ -48,6 +49,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
       value.db.close()
     }
   }, [value])
+
+  // Web Push: register this device, and ask for permission on the first tap
+  // after signing in (opt-out, SPEC §1.5).
+  useEffect(() => (value ? startPush() : undefined), [value])
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>
 }

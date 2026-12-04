@@ -1,10 +1,12 @@
 /// <reference lib="webworker" />
 // Workbox service worker: precaches the app shell and serves it for every
 // navigation so Splittr opens offline. API requests are never cached here;
-// offline data lives in IndexedDB (Phase 2). Push handling arrives in Phase 4.
+// offline data lives in IndexedDB. Web Push notifications (SPEC §1.5) are
+// shown here: the payload is data, worded on the device.
 import { clientsClaim } from 'workbox-core'
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
+import { notificationText, type PushPayload } from './lib/pushText'
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string | null }> }
 
@@ -14,3 +16,43 @@ cleanupOutdatedCaches()
 precacheAndRoute(self.__WB_MANIFEST)
 
 registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), { denylist: [/^\/api\//] }))
+
+self.addEventListener('push', (event) => {
+  let p: PushPayload | null = null
+  try {
+    p = event.data?.json() as PushPayload
+  } catch {
+    p = null
+  }
+  // iOS requires every push to show a notification.
+  const { title, body } = p ? notificationText(p) : { title: 'Splittr', body: 'Something changed in one of your groups.' }
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      tag: p?.tag,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      data: { url: p?.url ?? '/' },
+    }),
+  )
+})
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const raw = (event.notification.data as { url?: string } | undefined)?.url ?? '/'
+  // Only ever open pages of this app.
+  const url = new URL(raw.startsWith('/') ? raw : '/', self.location.origin).href
+  event.waitUntil(
+    (async () => {
+      const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      for (const w of wins) {
+        if (new URL(w.url).origin === self.location.origin) {
+          await w.focus()
+          if ('navigate' in w) await w.navigate(url).catch(() => undefined)
+          return
+        }
+      }
+      await self.clients.openWindow(url)
+    })(),
+  )
+})

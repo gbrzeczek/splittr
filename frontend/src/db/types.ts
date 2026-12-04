@@ -32,6 +32,10 @@ export interface Member {
   role: 'owner' | 'member'
   /** Private: only ever set on the viewer's own membership. */
   personal_budget_minor: number | null
+  /** Currency of the private budget (own membership only). */
+  personal_budget_currency?: string | null
+  /** Web Push muted for this group (own membership only). */
+  push_muted?: boolean
   joined_at: number
   left_at: number | null
   version: number

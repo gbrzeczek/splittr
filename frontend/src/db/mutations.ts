@@ -159,6 +159,12 @@ export function applyMutation(current: Entity | undefined, e: OutboxEntry): Enti
   const m = { ...(current as Member) }
   if ('display_name' in p) m.display_name = p.display_name as string
   if (p.left === true && m.left_at === null) m.left_at = e.created_at
+  if ('personal_budget' in p) {
+    const b = p.personal_budget as { amount_minor: number; currency: string } | null
+    m.personal_budget_minor = b ? b.amount_minor : null
+    m.personal_budget_currency = b ? b.currency : null
+  }
+  if ('push_muted' in p) m.push_muted = p.push_muted as boolean
   return m
 }
 
@@ -251,6 +257,23 @@ export function renameMember(db: SplittrDB, member: Member, name: string): Promi
 
 export function removeGhost(db: SplittrDB, member: Member): Promise<void> {
   return write(db, () => queue(db, { entity_type: 'group_member', entity_id: member.id, group_id: member.group_id, op: 'delete', payload: {} }))
+}
+
+/**
+ * Sets (or clears, with null) my private budget for a group (SPEC §1.4).
+ * Only my own devices ever see it.
+ */
+export function setBudget(db: SplittrDB, me: Member, budget: { amount_minor: number; currency: string } | null): Promise<void> {
+  return write(db, () =>
+    queue(db, { entity_type: 'group_member', entity_id: me.id, group_id: me.group_id, op: 'update', payload: { personal_budget: budget } }),
+  )
+}
+
+/** Mutes or unmutes a group's notifications for my account (SPEC §1.5). */
+export function setGroupMuted(db: SplittrDB, me: Member, muted: boolean): Promise<void> {
+  return write(db, () =>
+    queue(db, { entity_type: 'group_member', entity_id: me.id, group_id: me.group_id, op: 'update', payload: { push_muted: muted } }),
+  )
 }
 
 /** Soft-leave (SPEC §1.1): the member row stays for history. */
