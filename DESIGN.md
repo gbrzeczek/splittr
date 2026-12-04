@@ -368,9 +368,10 @@ Top to bottom (medium-large detent):
 - **Placement:** a neutral pill in the compact nav bar: `--surface-2` fill, `--text-muted` text, a 6px dot, 12px / 600.
 - **States:**
   - "Offline · 3 queued": the dot is `--text-muted`.
-  - "Syncing…": the dot pulses, or stays static under reduced motion.
+  - "Syncing…": while this device's own writes are being pushed. The dot pulses, or stays static under reduced motion. Background pulls never show it.
   - Hidden when synced and online.
-- **Conflict restored:** when a remote write overwrote a local edit, show a one-time toast "Ana edited this while you were offline · View" that links to the audit entry.
+- **Conflict:** when a write from this device overwrote someone's newer edit, show a one-time toast "Ana edited this while you were offline. Their version is kept in the history." The "View" action linking to the audit entry arrives with the activity log (Phase 3).
+- **Rejected write:** when the server refuses a queued change, the local copy returns to the server's state and a toast says "A change wasn't saved: …".
 
 ### 7.16 iOS "Add to Home Screen" helper
 
@@ -384,10 +385,17 @@ Top to bottom (medium-large detent):
 Guest View uses the same screens with these changes:
 - No add button; the tab bar keeps four tabs and no centre slot.
 - No swipe actions or edit affordances.
-- A neutral banner under the title: "View only · shared by Marek".
+- A neutral banner under the title: an inset `--surface-2` card with the `eye` icon, "View only · shared by Marek".
+- The More tab shows members and Appearance only.
 - Balances read in the third person ("Ola owes Marek €48.20"), since there is no "you".
 
-### 7.18 Empty states
+### 7.18 Secret link sheet (invite and guest links)
+
+- Invite and guest links are stored only as hashes, so a new link is shown **once**, in a sheet: a read-only field labelled "Invite link" / "Guest link" (selects all on focus), a hint saying who can use it and for how long, the caption "Save or send it now: for your security, Splittr can't show this link again.", then "Copy link" (secondary) and "Share" (primary, Web Share API). Without Web Share, "Copy link" is the primary.
+- **Join screen** (`/invite/:token`): the signed-out frame (brand, large title "Join Lisbon", "Alice invited you · Jun 12–18") with one card: who's already in, then "Are you one of these people?" as a radio list on `--surface-2` (ghost avatars, then "I'm not on the list"), and the primary "Join as Ola". Signed out, the card offers "Create account" and "I have an account" and returns here afterwards.
+- **Leave warning:** the leave sheet shows a `--warning-soft` box with `--warning` text when the balance isn't zero ("You still owe $12.00 in this group. Settle up before leaving."), and the destructive button then reads "Leave anyway".
+
+### 7.19 Empty states
 
 - **Layout:** centred in the content area, with a 48px muted Lucide icon, a `title` line, a `subhead` line and one primary or secondary button.
 - **Copy examples:**

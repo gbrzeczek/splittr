@@ -12,12 +12,14 @@ A mobile-first, offline-capable, easily installable Progressive Web App (PWA) fo
 - **Identity & presentation:** Group name and optional group photo.
 - **Default currency:** Defaults to the creator's locale currency at creation time; editable in settings.
 - **Default participants:** Configurable default split participants per group (defaults to all active members).
+- **Editing:** Any active member can edit the group's settings and add, rename or remove placeholder members; members rename only themselves. Only the owner can delete (soft-delete) or restore a group. When the last owner leaves, the longest-standing remaining account becomes owner.
 - **Real users & placeholder ("ghost") friends:**
-  - Groups can contain registered users, accountless placeholder friends, or a mix of both.
-  - Friends can be invited via **shareable invite links** (primary, zero-email friction) or **email invites** (via Resend).
-  - When an invited user joins, they can **claim an existing placeholder member** so all historical expenses seamlessly attach to their account.
-- **Read-only Guest View:** Optional secret shareable URL (`/g/:token`, revocable/rotatable) allowing accountless friends to view expenses, summaries, charts, and who they owe—no account required.
-- **Leaving groups:** Users can leave a group via **soft-leave** (`left_at`). If the user has a non-zero balance, the UI warns them before confirming. Historical splits are always preserved so group ledgers never corrupt.
+  - Groups can contain registered users, accountless placeholder friends, or a mix of both. Placeholders are created offline like any other edit.
+  - Friends can be invited via **shareable invite links** (`/invite/:token`; primary, zero-email friction, multi-use, valid 14 days) or **email invites** (via Resend; single-use). A link can also be made for one placeholder ("Invite Ola"), which is single-use and preselects that placeholder. Links are revocable. Because tokens are stored only as hashes, a link is shown once, when created.
+  - Email invites never block: when `MAIL_DAILY_LIMIT` is reached or sending fails, the inviter gets the link to share instead. Each account can send at most 20 email invites per day.
+  - Opening an invite link shows the group, who invited you, and its unclaimed placeholders (signed-out visitors are sent through sign-up or sign-in and back). When an invited user joins, they can **claim an existing placeholder member**: the placeholder's row becomes theirs, so all historical expenses attach to their account. Someone who left earlier gets their old member row back.
+- **Read-only Guest View:** Optional secret shareable URL (`/g/:token`) allowing accountless friends to view expenses, summaries, charts, and who they owe—no account required. Any member can create it, make a new one (the old one stops working) or turn it off; deleting the group also ends it. Guests see names only (no account ids, private budgets or link details); the last snapshot is cached on the guest's device so it opens offline.
+- **Leaving groups:** Users can leave a group via **soft-leave** (`left_at`). If the user has a non-zero balance (computed from the local ledger), the UI warns them before confirming. Historical splits are always preserved so group ledgers never corrupt. The group disappears from the leaver's devices; rejoining needs an invite link.
 
 ### 1.2 Expenses, Splits & Currencies
 - **2-Tap Quick Add UX:** Primary FAB opens a mobile bottom sheet focused on the numeric keypad with smart defaults (**Paid by me**, **Split evenly among group default participants**, **Group default currency**, **Today**). Advanced controls sit in collapsible chips/tabs so power features never slow down everyday entry.
@@ -110,7 +112,7 @@ splittr/
 │   │   ├── logx/                  # Log helpers (bearer-token redaction)
 │   │   ├── mail/                  # Resend client + persistent daily quota
 │   │   ├── web/                   # SPA file server; embeds frontend/dist with -tags embedui
-│   │   ├── sync/                  # Outbox push, delta pull, audit log writer
+│   │   ├── groups/                # Groups, members, invites, guest links, photos; outbox push, delta pull, audit + sync log
 │   │   ├── fx/                    # Frankfurter cron fetcher & rate cache
 │   │   ├── ocr/                   # Image preprocess + native OCR CLI runner + row parser
 │   │   ├── push/                  # VAPID Web Push dispatcher
@@ -118,7 +120,7 @@ splittr/
 │   └── go.mod
 ├── frontend/
 │   ├── src/
-│   │   ├── db/                    # Dexie.js schema, outbox queue, sync worker
+│   │   ├── db/                    # Dexie.js schema (one database per account), outbox mutations, sync engine
 │   │   ├── ledger/                # TS mirror of integer split math & debt simplification
 │   │   ├── features/              # auth, account, groups, expenses, receipts, summaries, charts, exports
 │   │   ├── components/            # ui/ design-system components, iOS install helper
@@ -163,13 +165,13 @@ splittr/
 
 ### 3.2 Brute-Force & Abuse Protection
 Because the server runs behind Cloudflare Tunnel, real client IPs are read from `CF-Connecting-IP` (only trusted because the container publishes no host ports and is reachable solely through the tunnel).
-- **Per-IP rate limiting:** In-memory sliding-window counters, 10 requests / 15 min per IP for each auth endpoint group (register, login, magic-link request, link verification, passkey login) and, from Phase 2, `/api/guest/*`. Exceeding it returns `429` with `Retry-After`.
+- **Per-IP rate limiting:** In-memory sliding-window counters: 10 requests / 15 min per IP for each auth endpoint group (register, login, magic-link request, link verification, passkey login), and 60 requests / 15 min per IP for the public token endpoints `/api/guest/*` and `/api/invites/*` (a guest view load is two requests; the 256-bit tokens can't be guessed, so this limit is about abuse, not brute force). Exceeding it returns `429` with `Retry-After`.
 - **Per-account progressive backoff & lockout (SQLite-persisted):** Consecutive failures are tracked in `login_throttles`, keyed by user id for existing accounts and by the normalized identifier for unknown ones, so unknown usernames lock out exactly like real ones. Cooldowns: 5 failures → 5 min, 10 → 15 min, 15+ → 60 min. While locked, login returns `429 locked` without checking the password. Success (or a password reset) clears the counter; idle counters are swept after 24 h.
 - **Anti-enumeration & timing equalization:** Login always returns a generic `"Invalid credentials"` error and verifies against a dummy Argon2id hash when the account does not exist or has no password.
 - **Session management:** 256-bit random tokens in `HttpOnly`, `SameSite=Lax` cookies (`__Host-splittr_session` with `Secure` over https); stored as SHA-256 hashes in SQLite with a 30-day sliding expiry (refreshed at most hourly). Sessions rotate on every sign-in; a password change signs out all other sessions and rotates the current one; *"Sign out all devices"* deletes them all.
-- **Cross-site request protection:** On top of `SameSite=Lax`, state-changing `/api` requests must carry a matching `Origin` (or a non-cross-site `Sec-Fetch-Site`) and a JSON body. Responses set a strict CSP (`script-src 'self'`), `X-Frame-Options: DENY`, `nosniff` and, over https, HSTS.
-- **Authorized media serving:** Group photos and receipt attachments are **never** served as public static files; every file request verifies active group membership (or valid guest token) in SQLite.
-- **Bearer token hygiene:** Invite tokens and guest-view tokens use 256-bit cryptographic randomness, are stored hashed (SHA-256), are revocable, and are redacted from server logs.
+- **Cross-site request protection:** On top of `SameSite=Lax`, state-changing `/api` requests must carry a matching `Origin` (or a non-cross-site `Sec-Fetch-Site`) and a JSON body (the one exception is the group photo upload, `PUT /api/groups/:id/photo`, which must be a JPEG, PNG or WebP image; the bytes are sniffed, max 2 MB). Responses set a strict CSP (`script-src 'self'`), `X-Frame-Options: DENY`, `nosniff` and, over https, HSTS.
+- **Authorized media serving:** Group photos and receipt attachments are **never** served as public static files; every file request verifies active group membership (or valid guest token) in SQLite, and is served with a sandboxing CSP. Non-members get the same `404` for a group that exists and one that doesn't, on every group endpoint and in sync.
+- **Bearer token hygiene:** Invite tokens and guest-view tokens use 256-bit cryptographic randomness, are stored hashed (SHA-256), are revocable, and are redacted from server logs (`/api/guest/…`, `/api/invites/…`, `/g/…`, `/invite/…`).
 
 ---
 
@@ -190,9 +192,9 @@ Because the server runs behind Cloudflare Tunnel, real client IPs are read from 
 - **`webauthn_ceremonies`**: `token_hash`, `user_id`, `kind` (`register` | `login`), `session_json`, `expires_at`.
 - **`mail_quota`**: `day` (UTC), `sent` — persistent `MAIL_DAILY_LIMIT` counter.
 - **`push_subscriptions`** *(Phase 4)*.
-- **`groups`**: `id`, `name`, `kind` (`trip` | `household` | `other`), `photo_path`, `default_currency`, `trip_start_date`, `trip_end_date`, `default_split_member_ids_json`, `guest_token_hash`, `created_by`, `version`, `updated_at`, `deleted_at`.
+- **`groups`**: `id`, `name`, `kind` (`trip` | `household` | `other`), `photo_path`, `default_currency`, `trip_start_date`, `trip_end_date` (`YYYY-MM-DD`, trips only), `default_split_member_ids_json` (`[]` = all active members), `guest_token_hash`, `guest_shared_by`, `created_by`, `created_at`, `version`, `updated_at`, `deleted_at`.
 - **`group_members`**: `id`, `group_id`, `user_id` (*NULL for placeholder friends*), `display_name`, `role` (`owner` | `member`), `personal_budget_minor` (*private to `user_id`*), `joined_at`, `left_at` (*soft-leave*), `version`, `updated_at`, `deleted_at`.
-- **`group_invites`**: `id`, `group_id`, `token_hash`, `email` (*optional*), `claim_member_id` (*optional*), `created_by`, `expires_at`, `accepted_by`, `accepted_at`.
+- **`group_invites`**: `id`, `group_id`, `token_hash`, `email` (*optional*), `claim_member_id` (*optional*), `max_uses` (*NULL = unlimited*), `uses`, `created_by`, `created_at`, `expires_at`, `accepted_by` / `accepted_at` (*most recent*), `revoked_at`.
 - **`categories`**: `id`, `group_id` (*NULL for global defaults*), `name`, `icon`, `color`, `version`, `updated_at`, `deleted_at`.
 - **`expenses`**: `id`, `group_id`, `title`, `notes`, `category_id`, `expense_date`, `original_amount_minor`, `original_currency`, `fx_rate_micros`, `base_amount_minor`, `payer_split_mode`, `expense_split_mode`, `created_by`, `version`, `updated_at`, `deleted_at`.
 - **`expense_payers` / `expense_shares`**: `(expense_id, member_id, input_value, amount_minor)`.
@@ -202,19 +204,22 @@ Because the server runs behind Cloudflare Tunnel, real client IPs are read from 
 - **`recurring_rules`**: `id`, `group_id`, `template_json`, `cadence`, `next_run_date`, `active`, `version`, `updated_at`, `deleted_at`.
 - **`fx_rates`**: `(base_currency, quote_currency, rate_micros, fetched_at)`.
 - **`audit_events`**: `seq INTEGER PRIMARY KEY AUTOINCREMENT`, `group_id`, `entity_type`, `entity_id`, `action` (`create` | `update` | `delete` | `restore`), `actor_user_id`, `before_json`, `after_json`, `created_at`.
-- **`sync_log`**: `seq INTEGER PRIMARY KEY AUTOINCREMENT`, `group_id`, `entity_type`, `entity_id`, `mutation_id TEXT UNIQUE`, `created_at`.
+- **`sync_log`**: `seq INTEGER PRIMARY KEY AUTOINCREMENT`, `group_id`, `entity_type`, `entity_id`, `mutation_id TEXT UNIQUE` (*NULL for server-originated changes such as joins and photos*), `actor_user_id`, `created_at`.
 
 ---
 
 ## 5. Local-First Sync & Deterministic Ledger Math
 
 ### 5.1 Sync Protocol
-1. **Local write:** UI writes immediately to Dexie.js and appends `{ mutationId, entityType, entityId, op, baseVersion, payload }` to `outbox`.
-2. **Idempotent push (`POST /api/sync/push`):** Flushes outbox when online. Server validates membership, deduplicates by `mutationId`, writes inside a single SQLite transaction, records `audit_events` + `sync_log`, and returns the new `seq`.
-   - **Conflict resolution:** Entity-level last-write-wins with full before/after snapshots stored in `audit_events` so overwritten edits are never lost and can be restored.
-3. **Delta pull (`GET /api/sync/pull?since=<seq>`):** Returns all updated/soft-deleted records for the user's groups since `seq` plus current `fx_rates`.
-4. **Live nudges (`GET /api/events`):** SSE endpoint pushes `{ groupId, seq }` so connected clients immediately pull updates.
-5. **Offline attachments:** Compressed client-side to WebP (~150–300 KB), stored as blobs in IndexedDB while offline, and uploaded in the background on reconnect.
+1. **Local write:** UI writes immediately to Dexie.js and appends `{ mutationId, entityType, entityId, op, baseVersion, payload }` to `outbox` in the same transaction. Each account has its own IndexedDB database (`splittr-<user id>`); signing out on purpose deletes it (an expired session keeps it, so queued changes survive signing back in).
+   - Synced entities so far: `group` (`create` | `update` | `delete` | `restore`) and `group_member` (`create` = placeholder, `update` = rename or `{ left: true }`, `delete` = remove placeholder). Updates are **partial patches**: only changed fields are sent.
+   - Online-only actions (they need the server to mint or check a secret): invite links, guest links, joining, and group photo upload.
+2. **Idempotent push (`POST /api/sync/push`, ≤ 100 mutations):** Flushes outbox when online. Server validates membership and payload, deduplicates by `mutationId` (a repeated id returns `duplicate`; another account's id is rejected), applies the batch in a single SQLite transaction with a savepoint per mutation (so one rejection doesn't affect the rest), records `audit_events` + `sync_log`, and returns per mutation `applied` | `duplicate` | `rejected` plus the entity's current server state (`null` when gone or not visible), which the client stores.
+   - **Conflict resolution:** Entity-level last-write-wins in server arrival order, with full before/after snapshots stored in `audit_events` so overwritten edits are never lost and can be restored. When `baseVersion` is older than the server's and the newer version came from someone else, the result carries `conflict: { by }` and the client shows a one-time toast.
+   - **Rebase:** whenever a server copy arrives, the client replays the outbox entries still queued for that entity on top, so the screen never jumps back mid-sync.
+3. **Delta pull (`GET /api/sync/pull?since=<seq>`):** Returns the latest state of every entity changed since `seq` in the user's groups (soft-deleted included), the next cursor (`has_more` pages at 1,000 entities), and `group_ids`: every group the user belongs to. Groups the user joined after `since` arrive as full snapshots; local groups not in `group_ids` are purged (except unsynced local creations). FX rates join in Phase 3.
+4. **Live nudges (`GET /api/events`):** SSE endpoint pushes `event: change` with `{ group_id, seq }` (no data) to active members (and to someone who just left) so connected clients immediately pull. Keep-alive every 25 s, session re-checked every 5 min, at most 8 streams per account. Clients also pull on start, reconnect and when the app becomes visible, retrying with backoff (5–60 s) when offline.
+5. **Offline attachments:** Compressed client-side to WebP (~150–300 KB), stored as blobs in IndexedDB while offline, and uploaded in the background on reconnect. Group photos are resized on the device to a 512 px JPEG, uploaded online, and cached as blobs in IndexedDB so they render offline.
 
 ### 5.2 Deterministic Ledger Math
 - **Range:** amounts, weights and inputs are integers within ±(2^53 − 1) (JavaScript's safe range) so both languages agree; intermediate products use 128-bit/BigInt math.
@@ -254,7 +259,7 @@ Follows the established server pattern from `HeartfeltMessages` and `sheetsolver
 - Implement mobile shell + dismissible iOS Safari "Add to Home Screen" helper.
 - Implement deterministic ledger engine in Go & TypeScript passing `shared/ledger_vectors.json`.
 
-### Phase 2 — Groups, Ghost Members, Invites & Local-First Sync
+### Phase 2 — Groups, Ghost Members, Invites & Local-First Sync *(complete)*
 - Group CRUD (kind, trip dates, photo, locale-detected default currency, default split participants).
 - Ghost members, shareable invite links + Resend email invites, ghost-member claiming on join, soft-leave with non-zero balance warning.
 - Dexie.js local store, outbox push, delta pull, SSE live updates, and Read-Only Guest View (`/g/:token`).
