@@ -1,0 +1,97 @@
+# Production deployment for Splittr on the self-hosted server.
+# Runbook: docs/DEPLOY.md.
+#
+# The deploy workflow (.github/workflows/docker.yml) copies this file to
+# /srv/splittr, writes runtime app secrets from the GitHub "production"
+# environment to .env.app (mode 600), and runs `docker compose pull &&
+# docker compose up -d`. Server-only settings (backup R2 credentials,
+# optional overrides) live in .env next to this file (mode 600, never in Git).
+#
+# No host ports are published: cloudflared reaches the app on the external
+# `web` network at http://splittr:8080.
+name: splittr
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+services:
+  splittr:
+    image: ghcr.io/gbrzeczek/splittr:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    expose:
+      - "8080"
+    environment:
+      SPLITTR_ADDR: ":8080"
+      SPLITTR_BASE_URL: "${SPLITTR_BASE_URL:-https://splittr.gbrzeczek.dev}"
+      SPLITTR_DB_PATH: "/var/lib/splittr/db/splittr.db"
+      SPLITTR_MEDIA_DIR: "/var/lib/splittr/media"
+      # Trusted only because no host port is published and all traffic arrives
+      # through Cloudflare Tunnel on the `web` network.
+      SPLITTR_CLIENT_IP_HEADER: "CF-Connecting-IP"
+      MAIL_DAILY_LIMIT: "${MAIL_DAILY_LIMIT:-90}"
+    # Runtime app secrets written by GitHub Actions from the `production`
+    # environment (RESEND_API_KEY, MAIL_FROM, VAPID_*, optional overrides).
+    env_file:
+      - { path: .env.app, required: false }
+    volumes:
+      - splittr-data:/var/lib/splittr
+    networks:
+      web:
+        aliases: [splittr]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/splittr", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    stop_grace_period: 20s
+    # Caps peak memory during on-demand OCR scans so other services on the
+    # 8 GB host are never starved; idle RAM stays ~20-35 MB.
+    mem_limit: 1g
+    logging: *logging
+
+  # Optional nightly encrypted backup (SQLite online VACUUM INTO + media) to
+  # Cloudflare R2 via restic. Enable by setting COMPOSE_PROFILES=backup and
+  # R2/restic credentials in server-only .env (see docs/DEPLOY.md).
+  backup:
+    image: ghcr.io/gbrzeczek/splittr-backup:${IMAGE_TAG:-latest}
+    profiles: ["backup"]
+    restart: unless-stopped
+    init: true
+    user: "10001:10001"
+    environment:
+      BACKUP_AT: "${BACKUP_AT:-02:30}"
+      BACKUP_PING_URL: "${BACKUP_PING_URL:-}"
+      SPLITTR_DB_PATH: "/var/lib/splittr/db/splittr.db"
+      SPLITTR_MEDIA_DIR: "/var/lib/splittr/media"
+      STATE_DIR: "/state"
+      RESTIC_REPOSITORY: "${RESTIC_REPOSITORY:-}"
+      RESTIC_PASSWORD: "${RESTIC_PASSWORD:-}"
+      AWS_ACCESS_KEY_ID: "${R2_ACCESS_KEY_ID:-}"
+      AWS_SECRET_ACCESS_KEY: "${R2_SECRET_ACCESS_KEY:-}"
+    volumes:
+      # Shared with splittr so online VACUUM INTO can read WAL/SHM cleanly
+      # without mutating the live database.
+      - { type: volume, source: splittr-data, target: /var/lib/splittr, volume: { nocopy: true } }
+      - backup-state:/state
+    depends_on:
+      splittr: { condition: service_started }
+    networks: [egress]
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /state/last-success && [ $$(( $$(date +%s) - $$(cat /state/last-success) )) -lt 172800 ]"]
+      interval: 1h
+      timeout: 5s
+      start_period: 48h
+    mem_limit: 512m
+    logging: *logging
+
+networks:
+  web:
+    external: true
+    name: "${TUNNEL_NETWORK:-web}"
+  egress: {}
+
+volumes:
+  splittr-data:
+  backup-state:
