@@ -1,0 +1,72 @@
+import { useId, type InputHTMLAttributes, type ReactNode } from 'react'
+import { cx } from './cx'
+
+export interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
+  label: string
+  hint?: ReactNode
+  error?: string
+}
+
+/** Labelled input (DESIGN.md §7.4): label above, error below, 16px text. */
+export function TextField({ label, hint, error, className, id, ...rest }: TextFieldProps) {
+  const auto = useId()
+  const inputId = id ?? auto
+  const hintId = `${inputId}-hint`
+  const errId = `${inputId}-err`
+  return (
+    <div className={cx('flex flex-col gap-1.5', className)}>
+      <label htmlFor={inputId} className="text-subhead font-semibold">
+        {label}
+      </label>
+      <input
+        id={inputId}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? errId : hint ? hintId : undefined}
+        className={cx(
+          'min-h-11 w-full rounded-md bg-surface-2 px-3 text-input text-fg placeholder:text-muted',
+          'outline-none focus-visible:outline-none focus:ring-2',
+          error ? 'ring-2 ring-negative focus:ring-negative' : 'focus:ring-accent',
+          'disabled:opacity-40',
+        )}
+        {...rest}
+      />
+      {error ? (
+        <p id={errId} className="text-caption text-negative">
+          {error}
+        </p>
+      ) : hint ? (
+        <p id={hintId} className="text-caption text-muted">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+export interface SelectFieldProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
+  label: string
+  options: Array<{ value: string; label: string }>
+}
+
+export function SelectField({ label, options, className, id, ...rest }: SelectFieldProps) {
+  const auto = useId()
+  const selectId = id ?? auto
+  return (
+    <div className={cx('flex flex-col gap-1.5', className)}>
+      <label htmlFor={selectId} className="text-subhead font-semibold">
+        {label}
+      </label>
+      <select
+        id={selectId}
+        className="min-h-11 w-full appearance-none rounded-md bg-surface-2 px-3 text-input text-fg outline-none focus:ring-2 focus:ring-accent focus-visible:outline-none"
+        {...rest}
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+}
