@@ -212,3 +212,73 @@ func greedySettle(members []Balance) []Transfer {
 		bal[d].Net += amt
 	}
 }
+
+// CurrencyExpense is an expense's allocation in its base currency.
+type CurrencyExpense struct {
+	Currency string  `json:"currency"`
+	Payers   []Share `json:"payers"`
+	Shares   []Share `json:"shares"`
+}
+
+// CurrencySettlement is a settlement counted in Currency.
+type CurrencySettlement struct {
+	Currency string `json:"currency"`
+	From     string `json:"from"`
+	To       string `json:"to"`
+	Amount   int64  `json:"amount"`
+}
+
+// CurrencyLedger holds the balances and suggested transfers of one currency.
+type CurrencyLedger struct {
+	Currency  string     `json:"currency"`
+	Balances  []Balance  `json:"balances"`
+	Transfers []Transfer `json:"transfers"`
+}
+
+// SettleUp computes balances and simplified transfers separately for every
+// currency that expenses and settlements are counted in; currencies are
+// never converted into each other. Only currencies with a non-zero balance
+// are returned, sorted by code; each lists every member.
+func SettleUp(members []string, expenses []CurrencyExpense, settlements []CurrencySettlement) ([]CurrencyLedger, error) {
+	exp := map[string][]ExpenseResult{}
+	set := map[string][]Settlement{}
+	for _, e := range expenses {
+		if !ValidCurrency(e.Currency) {
+			return nil, ErrInvalidInput
+		}
+		exp[e.Currency] = append(exp[e.Currency], ExpenseResult{Payers: e.Payers, Shares: e.Shares})
+	}
+	for _, s := range settlements {
+		if !ValidCurrency(s.Currency) {
+			return nil, ErrInvalidInput
+		}
+		set[s.Currency] = append(set[s.Currency], Settlement{From: s.From, To: s.To, Amount: s.Amount})
+	}
+	codes := map[string]bool{}
+	for c := range exp {
+		codes[c] = true
+	}
+	for c := range set {
+		codes[c] = true
+	}
+	sorted := make([]string, 0, len(codes))
+	for c := range codes {
+		sorted = append(sorted, c)
+	}
+	sort.Strings(sorted)
+	out := []CurrencyLedger{}
+	for _, c := range sorted {
+		bal, err := Balances(members, exp[c], set[c])
+		if err != nil {
+			return nil, err
+		}
+		tr, err := Simplify(bal)
+		if err != nil {
+			return nil, err
+		}
+		if len(tr) > 0 {
+			out = append(out, CurrencyLedger{Currency: c, Balances: bal, Transfers: tr})
+		}
+	}
+	return out, nil
+}

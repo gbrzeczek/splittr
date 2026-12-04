@@ -1,0 +1,63 @@
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useEffect, useState } from 'react'
+import { useData } from '../../db/DataProvider'
+import { fxTable } from '../../db/sync'
+import type { Attachment, Expense, FxTable, RecurringRule, Settlement } from '../../db/types'
+
+export interface GroupLedger {
+  expenses: Expense[]
+  settlements: Settlement[]
+  attachments: Attachment[]
+  recurring: RecurringRule[]
+}
+
+/** A group's expenses, settlements, attachments and recurring rules, live. */
+export function useGroupLedger(groupId: string): GroupLedger | undefined {
+  const { db } = useData()
+  return useLiveQuery(async () => {
+    const [expenses, settlements, attachments, recurring] = await Promise.all([
+      db.expenses.where('group_id').equals(groupId).toArray(),
+      db.settlements.where('group_id').equals(groupId).toArray(),
+      db.attachments.where('group_id').equals(groupId).toArray(),
+      db.recurring.where('group_id').equals(groupId).toArray(),
+    ])
+    return { expenses, settlements, attachments, recurring }
+  }, [db, groupId])
+}
+
+/** The cached exchange-rate table (undefined until the first pull with rates). */
+export function useFx(): FxTable | undefined {
+  const { db } = useData()
+  return useLiveQuery(() => fxTable(db), [db])
+}
+
+/** Object URL of an attachment's image (cached on the device), or null. */
+export function useAttachmentUrl(a: Attachment | null): string | null {
+  const { db } = useData()
+  const cached = useLiveQuery(() => (a ? db.blobs.get(a.id) : undefined), [db, a?.id])
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!a || cached || a.version === 0 || !navigator.onLine) return
+    let cancelled = false
+    void fetch(`/api/groups/${a.group_id}/attachments/${a.id}`, { credentials: 'same-origin' })
+      .then(async (res) => {
+        if (!res.ok || cancelled) return
+        const blob = await res.blob()
+        await db.blobs.put({ id: a.id, group_id: a.group_id, expense_id: a.expense_id, blob, pending: false })
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [db, a, cached])
+  useEffect(() => {
+    if (!cached) {
+      setUrl(null)
+      return
+    }
+    const u = URL.createObjectURL(cached.blob)
+    setUrl(u)
+    return () => URL.revokeObjectURL(u)
+  }, [cached])
+  return url
+}

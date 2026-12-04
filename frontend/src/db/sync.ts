@@ -1,7 +1,7 @@
 import { ApiError, api } from '../lib/api'
 import type { SplittrDB } from './database'
-import { applyMutation, outboxEvents } from './mutations'
-import type { EntityType, Group, Member, OutboxEntry } from './types'
+import { applyMutation, outboxEvents, type Entity } from './mutations'
+import type { Attachment, Category, EntityType, Expense, FxTable, Group, Member, OutboxEntry, RecurringRule, Settlement } from './types'
 
 // Sync engine (SPEC §5.1): pushes the outbox, then pulls deltas by seq.
 // Server copies are rebased under still-queued local edits, so the screen
@@ -14,7 +14,7 @@ interface PushResult {
   status: 'applied' | 'duplicate' | 'rejected'
   error?: { code: string; message: string; field?: string }
   conflict?: { by: string }
-  entity: Group | Member | null
+  entity: Entity | null
 }
 
 export interface PullResult {
@@ -23,6 +23,13 @@ export interface PullResult {
   group_ids: string[]
   groups: Group[]
   members: Member[]
+  expenses?: Expense[]
+  settlements?: Settlement[]
+  categories?: Category[]
+  recurring_rules?: RecurringRule[]
+  attachments?: Attachment[]
+  /** Present when the server's exchange-rate table is newer than ours. */
+  fx?: FxTable
 }
 
 export interface SyncStatus {
@@ -31,9 +38,16 @@ export interface SyncStatus {
   syncing: boolean
 }
 
+export interface ConflictInfo {
+  by: string
+  entityType: EntityType
+  entityId: string
+  groupId: string
+}
+
 export interface SyncCallbacks {
   /** A write of ours overwrote someone's newer edit (kept in the audit log). */
-  onConflict?: (by: string, entity: EntityType) => void
+  onConflict?: (c: ConflictInfo) => void
   /** The server refused a queued write; local state was reset to the server's. */
   onRejected?: (message: string) => void
   /** The session is gone (401). */
@@ -52,36 +66,43 @@ function isOffline(e: unknown) {
 /** Removes a group and everything local that belongs to it. */
 export async function purgeGroup(db: SplittrDB, groupId: string) {
   await db.groups.delete(groupId)
-  await db.members.where('group_id').equals(groupId).delete()
-  await db.outbox.where('group_id').equals(groupId).delete()
   await db.photos.delete(groupId)
-  await db.expenses.where('group_id').equals(groupId).delete()
-  await db.settlements.where('group_id').equals(groupId).delete()
+  for (const t of [db.members, db.outbox, db.expenses, db.settlements, db.categories, db.recurring, db.attachments, db.blobs]) {
+    await (t as typeof db.members).where('group_id').equals(groupId).delete()
+  }
 }
 
 /**
  * Stores the server's copy of an entity (null = gone or not visible), then
  * replays the outbox entries still queued for it on top.
  */
-export async function reconcile(db: SplittrDB, type: EntityType, id: string, server: Group | Member | null) {
+export async function reconcile(db: SplittrDB, type: EntityType, id: string, server: Entity | null) {
   const pending: OutboxEntry[] = await db.outbox.where('entity_id').equals(id).sortBy('seq')
+  const table = db.table_(type) as unknown as typeof db.groups
   if (server === null) {
     if (pending.some((e) => e.op === 'create')) return // not pushed yet
     if (type === 'group') await purgeGroup(db, id)
-    else await db.members.delete(id)
+    else {
+      await table.delete(id)
+      if (type === 'attachment') await db.blobs.delete(id)
+    }
     return
   }
-  let v: Group | Member = server
+  let v: Entity = server
   for (const e of pending) v = applyMutation(v, e) ?? v
-  if (type === 'group') await db.groups.put(v as Group)
-  else await db.members.put(v as Member)
+  await table.put(v as never)
 }
 
 /** Applies a pull response. Exported for tests. */
 export async function applyPull(db: SplittrDB, p: PullResult) {
-  await db.transaction('rw', [db.groups, db.members, db.outbox, db.photos, db.expenses, db.settlements, db.meta], async () => {
+  await db.transaction('rw', db.syncTables, async () => {
     for (const g of p.groups) await reconcile(db, 'group', g.id, g)
     for (const m of p.members) await reconcile(db, 'group_member', m.id, m)
+    for (const x of p.categories ?? []) await reconcile(db, 'category', x.id, x)
+    for (const x of p.expenses ?? []) await reconcile(db, 'expense', x.id, x)
+    for (const x of p.settlements ?? []) await reconcile(db, 'settlement', x.id, x)
+    for (const x of p.recurring_rules ?? []) await reconcile(db, 'recurring_rule', x.id, x)
+    for (const x of p.attachments ?? []) await reconcile(db, 'attachment', x.id, x)
     // Groups we no longer belong to (left, or deleted membership) go away,
     // except ones created here that are still waiting to be pushed.
     const keep = new Set(p.group_ids)
@@ -90,8 +111,14 @@ export async function applyPull(db: SplittrDB, p: PullResult) {
       const queuedCreate = await db.outbox.where('entity_id').equals(g.id).filter((e) => e.op === 'create').count()
       if (!queuedCreate) await purgeGroup(db, g.id)
     }
+    if (p.fx) await db.meta.put({ key: 'fx', value: p.fx })
     await db.meta.put({ key: 'seq', value: p.seq })
   })
+}
+
+/** The cached exchange-rate table, if any. */
+export async function fxTable(db: SplittrDB): Promise<FxTable | undefined> {
+  return (await db.meta.get('fx'))?.value as FxTable | undefined
 }
 
 export class SyncEngine {
@@ -203,6 +230,7 @@ export class SyncEngine {
     this.set({ syncing: true })
     try {
       await this.push()
+      await this.upload()
       await this.pull()
       this.retryDelay = RETRY_MIN
       this.set({ online: true })
@@ -239,9 +267,10 @@ export class SyncEngine {
           payload: e.payload,
         })),
       })
+      const groupOf = new Map(batch.map((e) => [e.mutation_id, e.group_id]))
       const conflicts: PushResult[] = []
       const rejected: PushResult[] = []
-      await db.transaction('rw', [db.groups, db.members, db.outbox, db.photos, db.expenses, db.settlements], async () => {
+      await db.transaction('rw', db.syncTables, async () => {
         for (const r of res.results) {
           await db.outbox.where('mutation_id').equals(r.mutation_id).delete()
           await reconcile(db, r.entity_type, r.entity_id, r.entity)
@@ -249,15 +278,59 @@ export class SyncEngine {
           if (r.status === 'rejected') rejected.push(r)
         }
       })
-      for (const r of conflicts) this.cb.onConflict?.(r.conflict!.by, r.entity_type)
+      for (const r of conflicts) {
+        this.cb.onConflict?.({ by: r.conflict!.by, entityType: r.entity_type, entityId: r.entity_id, groupId: groupOf.get(r.mutation_id) ?? '' })
+      }
       for (const r of rejected) this.cb.onRejected?.(r.error?.message ?? 'A change could not be saved.')
+    }
+  }
+
+  /**
+   * Uploads photos attached on this device (SPEC §5.1). Runs after the push,
+   * so the expense they belong to exists on the server.
+   */
+  private async upload() {
+    const db = this.db
+    const queued = await db.blobs.filter((b) => b.pending).toArray()
+    for (const b of queued) {
+      // The expense itself hasn't been pushed (e.g. rejected batch): wait.
+      if (await db.outbox.where('entity_id').equals(b.expense_id).count()) continue
+      let res: Response
+      try {
+        res = await fetch(`/api/groups/${b.group_id}/expenses/${b.expense_id}/attachments/${b.id}`, {
+          method: 'PUT',
+          credentials: 'same-origin',
+          headers: { 'Content-Type': b.blob.type || 'image/webp' },
+          body: b.blob,
+        })
+      } catch {
+        throw new ApiError(0, 'offline', "You're offline.")
+      }
+      if (res.status === 401) throw new ApiError(401, 'unauthorized', 'Signed out.')
+      if (res.status >= 500) throw new ApiError(res.status, 'server', 'Server error.')
+      const data = (await res.json().catch(() => null)) as Attachment | { error?: { message?: string } } | null
+      await db.transaction('rw', db.syncTables, async () => {
+        if (res.ok && data && 'id' in data) {
+          await db.attachments.put(data)
+          await db.blobs.update(b.id, { pending: false })
+        } else {
+          // Refused for good (expense deleted, too many photos…): drop it.
+          await db.attachments.delete(b.id)
+          await db.blobs.delete(b.id)
+        }
+      })
+      if (!res.ok) {
+        const msg = data && 'error' in data ? data.error?.message : undefined
+        this.cb.onRejected?.(msg ?? 'A photo could not be uploaded.')
+      }
     }
   }
 
   private async pull() {
     let since = ((await this.db.meta.get('seq'))?.value as number | undefined) ?? 0
+    const fx = (await fxTable(this.db))?.fetched_at ?? 0
     for (;;) {
-      const p = await api<PullResult>('GET', `/api/sync/pull?since=${since}`)
+      const p = await api<PullResult>('GET', `/api/sync/pull?since=${since}&fx=${fx}`)
       await applyPull(this.db, p)
       if (!p.has_more) return
       since = p.seq

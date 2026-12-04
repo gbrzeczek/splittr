@@ -22,7 +22,7 @@ function GroupRow({ s }: { s: GroupSummary }) {
       leadingWidth={40}
       title={s.group.name}
       subtitle={`${groupSubtitle(s.group, userLocale())} · ${people} ${people === 1 ? 'person' : 'people'}`}
-      trailing={<NetBalancePill net={net ?? null} currency={s.group.default_currency} />}
+      trailing={<NetBalancePill nets={net ?? null} />}
     />
   )
 }

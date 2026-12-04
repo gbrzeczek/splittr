@@ -94,6 +94,7 @@ func New(cfg config.Config, a *auth.Service, g *groups.Service, log *slog.Logger
 			r.Use(s.requireSession)
 			r.Get("/me", s.handleMe)
 			r.Patch("/me", s.handleUpdateMe)
+			r.Put("/me/payment-info", s.handleSetPaymentInfo)
 
 			r.Get("/sync/pull", s.handlePull)
 			r.Post("/sync/push", s.handlePush)
@@ -110,6 +111,9 @@ func New(cfg config.Config, a *auth.Service, g *groups.Service, log *slog.Logger
 				r.Delete("/invites/{inviteID}", s.handleRevokeInvite)
 				r.Post("/guest-link", s.handleRotateGuestLink)
 				r.Delete("/guest-link", s.handleRevokeGuestLink)
+				r.Get("/activity", s.handleActivity)
+				r.Put("/expenses/{expenseID}/attachments/{attachmentID}", s.handleUploadAttachment)
+				r.Get("/attachments/{attachmentID}", s.handleGetAttachment)
 			})
 		})
 

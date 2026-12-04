@@ -6,7 +6,9 @@ import {
   balances,
   computeExpense,
   convert,
+  crossRate,
   minorUnits,
+  settleUp,
   simplify,
   split,
   splitItems,
@@ -38,6 +40,9 @@ describe('shared/ledger_vectors.json', () => {
   it('convert', () => {
     for (const v of vectors.convert) check(v, () => convert(v.amount, v.from, v.to, v.rate_micros))
   })
+  it('cross_rate', () => {
+    for (const v of vectors.cross_rate) check(v, () => crossRate(v.from, v.to))
+  })
   it('allocate', () => {
     for (const v of vectors.allocate) check(v, () => allocate(v.total, v.parts, v.seed))
   })
@@ -52,6 +57,9 @@ describe('shared/ledger_vectors.json', () => {
   })
   it('balances', () => {
     for (const v of vectors.balances) check(v, () => balances(v.members, v.expenses, v.settlements))
+  })
+  it('settle up', () => {
+    for (const v of vectors.settle_up) check(v, () => settleUp(v.members, v.expenses, v.settlements))
   })
   it('simplify', () => {
     for (const v of vectors.simplify) check(v, () => simplify(v.balances))

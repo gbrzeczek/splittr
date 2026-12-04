@@ -76,3 +76,19 @@ func divRoundHalfAway(num, den *big.Int) *big.Int {
 	}
 	return q
 }
+
+// CrossRate derives the rate from one currency to another out of two rates
+// quoted against a common base (1 base = fromMicros/1e6 "from" and
+// toMicros/1e6 "to"): 1 "from" = result/1e6 "to", rounded half away from
+// zero. Used to fill in exchange rates from the cached ECB table.
+func CrossRate(fromMicros, toMicros int64) (int64, error) {
+	if fromMicros <= 0 || toMicros <= 0 || fromMicros > MaxSafe || toMicros > MaxSafe {
+		return 0, ErrInvalidInput
+	}
+	num := new(big.Int).Mul(big.NewInt(toMicros), big.NewInt(RateScale))
+	res := divRoundHalfAway(num, big.NewInt(fromMicros))
+	if !res.IsInt64() || res.Int64() <= 0 || res.Int64() > MaxSafe {
+		return 0, ErrInvalidInput
+	}
+	return res.Int64(), nil
+}

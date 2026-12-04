@@ -22,6 +22,13 @@ type vectors struct {
 		Expected   int64  `json:"expected"`
 		Error      string `json:"error"`
 	} `json:"convert"`
+	CrossRate []struct {
+		Name     string `json:"name"`
+		From     int64  `json:"from"`
+		To       int64  `json:"to"`
+		Expected int64  `json:"expected"`
+		Error    string `json:"error"`
+	} `json:"cross_rate"`
 	Allocate []struct {
 		Name  string `json:"name"`
 		Total int64  `json:"total"`
@@ -64,6 +71,14 @@ type vectors struct {
 		Expected    []Balance       `json:"expected"`
 		Error       string          `json:"error"`
 	} `json:"balances"`
+	SettleUp []struct {
+		Name        string               `json:"name"`
+		Members     []string             `json:"members"`
+		Expenses    []CurrencyExpense    `json:"expenses"`
+		Settlements []CurrencySettlement `json:"settlements"`
+		Expected    []CurrencyLedger     `json:"expected"`
+		Error       string               `json:"error"`
+	} `json:"settle_up"`
 	Simplify []struct {
 		Name     string     `json:"name"`
 		Balances []Balance  `json:"balances"`
@@ -113,6 +128,10 @@ func TestVectors(t *testing.T) {
 		got, err := Convert(c.Amount, c.From, c.To, c.RateMicros)
 		check(t, "convert/"+c.Name, got, err, c.Expected, c.Error)
 	}
+	for _, c := range v.CrossRate {
+		got, err := CrossRate(c.From, c.To)
+		check(t, "cross_rate/"+c.Name, got, err, c.Expected, c.Error)
+	}
 	for _, c := range v.Allocate {
 		parts := make([]Part, len(c.Parts))
 		for i, p := range c.Parts {
@@ -136,6 +155,10 @@ func TestVectors(t *testing.T) {
 	for _, c := range v.Balances {
 		got, err := Balances(c.Members, c.Expenses, c.Settlements)
 		check(t, "balances/"+c.Name, got, err, c.Expected, c.Error)
+	}
+	for _, c := range v.SettleUp {
+		got, err := SettleUp(c.Members, c.Expenses, c.Settlements)
+		check(t, "settle_up/"+c.Name, got, err, c.Expected, c.Error)
 	}
 	for _, c := range v.Simplify {
 		got, err := Simplify(c.Balances)

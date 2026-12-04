@@ -11,6 +11,7 @@ import (
 
 	"github.com/gbrzeczek/splittr/backend/internal/auth"
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
+	"github.com/gbrzeczek/splittr/backend/internal/groups"
 )
 
 const (
@@ -113,12 +114,16 @@ type meResponse struct {
 	DefaultCurrency string  `json:"default_currency"`
 	HasPassword     bool    `json:"has_password"`
 	CreatedAt       int64   `json:"created_at"`
+	// PaymentInfo is shown to members of the account's groups next to
+	// settlement suggestions.
+	PaymentInfo []groups.PaymentHandle `json:"payment_info"`
 }
 
 func toMe(u dbq.User) meResponse {
 	m := meResponse{
 		ID: u.ID, Username: u.Username, Name: u.Name, DefaultCurrency: u.DefaultCurrency,
 		HasPassword: u.PasswordHash.Valid, CreatedAt: u.CreatedAt,
+		PaymentInfo: groups.ParsePaymentInfo(u.PaymentInfoJson),
 	}
 	if u.Email.Valid {
 		e := u.Email.String

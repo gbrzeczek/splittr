@@ -1,0 +1,576 @@
+import { ChevronLeft, ImagePlus, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Button, Chip, ChipRow, SegmentedControl, Sheet, TextField, cx, useToast } from '../../components/ui'
+import { useData } from '../../db/DataProvider'
+import { computeAmounts, templateOf } from '../../db/expense'
+import { addAttachment, createExpense, createRecurring, updateExpense } from '../../db/mutations'
+import type { Cadence, Expense, ExpenseTemplate } from '../../db/types'
+import { uuidv7 } from '../../db/uuid'
+import { minorUnits } from '../../ledger'
+import { todayISO } from '../../lib/dates'
+import { COMMON_CURRENCIES, currencyName, userLocale } from '../../lib/locale'
+import { decimalSeparator, formatAmount, parseAmount, rateInput } from '../../lib/money'
+import { useAuth } from '../auth/AuthProvider'
+import type { GroupDetail } from '../groups/queries'
+import { CategoryTile, findCategory, useCategories } from './categories'
+import { buildTemplate, draftFromExpense, evenHint, fxRate, keypadInput, newDraft, type Draft, type DraftErrors } from './draft'
+import { Keypad } from './Keypad'
+import { compressImage } from './photos'
+import { useFx } from './queries'
+import { occurrence } from './recurring'
+import type { Person } from './rows'
+import { SplitSection } from './SplitSection'
+
+type Panel = 'main' | 'payer' | 'people' | 'currency' | 'date' | 'category'
+
+const SPLIT_KEYS = ['original_amount_minor', 'original_currency', 'fx_rate_micros', 'payer_split_mode', 'payers', 'expense_split_mode', 'shares', 'items'] as const
+
+const dateFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })
+function dateChip(d: string): string {
+  const today = todayISO()
+  if (d === today) return 'Today'
+  const y = new Date()
+  y.setDate(y.getDate() - 1)
+  if (d === todayISO(y)) return 'Yesterday'
+  const [yy, mm, dd] = d.split('-').map(Number)
+  return dateFmt.format(Date.UTC(yy, mm - 1, dd))
+}
+
+/**
+ * Quick Add (DESIGN.md §7.13) and the full split editor in one sheet. New
+ * expenses start on the keypad; "More options" (or editing) shows the full
+ * form. Saving writes to Dexie and the outbox at once and closes.
+ */
+export function ExpenseSheet({ open, onClose, detail, editing }: {
+  open: boolean
+  onClose: () => void
+  detail: GroupDetail
+  editing?: Expense | null
+}) {
+  const { db } = useData()
+  const { me: account } = useAuth()
+  const toast = useToast()
+  const fx = useFx()
+  const categories = useCategories(detail.group.id)
+  const { group, me, active, members } = detail
+  // New expenses count in the group's currency; an edited one keeps its own.
+  const base = editing?.base_currency ?? group.default_currency
+  const locale = userLocale()
+
+  // Rows: active members, plus anyone an edited expense already involves.
+  const people: Person[] = useMemo(() => {
+    const ids = new Set(active.map((m) => m.id))
+    if (editing) for (const e of [...editing.payers, ...editing.shares]) ids.add(e.member_id)
+    return members.filter((m) => ids.has(m.id) && m.deleted_at === null).map((m) => ({ id: m.id, name: m.id === me.id ? `${m.display_name} (you)` : m.display_name, ghost: m.user_id === null }))
+  }, [active, members, editing, me.id])
+  const order = people.map((p) => p.id)
+
+  const fresh = (): Draft => {
+    if (editing) return draftFromExpense(editing, order, locale)
+    const defaults = group.default_split_member_ids.filter((id) => active.some((m) => m.id === id))
+    return newDraft({ memberIds: order, me: me.id, participants: defaults.length ? defaults : order, currency: base, date: todayISO() })
+  }
+  const [d, setD] = useState<Draft>(fresh)
+  const [panel, setPanel] = useState<Panel>('main')
+  const [full, setFull] = useState(!!editing)
+  const [tried, setTried] = useState(false)
+  const [photos, setPhotos] = useState<Blob[]>([])
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [initial, setInitial] = useState('')
+
+  useEffect(() => {
+    if (!open) return
+    const f = fresh()
+    setD(f)
+    setInitial(JSON.stringify(f))
+    setPanel('main')
+    setFull(!!editing)
+    setTried(false)
+    setPhotos([])
+  }, [open, editing?.id]) // fresh() reads the current props
+
+  // Auto-fill the exchange rate from the cached ECB table until edited.
+  useEffect(() => {
+    if (d.currency === base || d.rateEdited) return
+    const r = fxRate(fx, d.currency, base)
+    const text = r ? rateInput(r, locale) : ''
+    if (text !== d.rate) setD((cur) => ({ ...cur, rate: text }))
+  }, [d.currency, d.rateEdited, fx, base]) // d.rate compared inside
+
+  const cat = findCategory(categories, d.categoryId)
+  const { template, errors } = buildTemplate(d, order, base, cat.name, locale)
+  const shown: DraftErrors = tried ? errors : {}
+  const total = parseAmount(d.amount, d.currency, locale)
+  const dirty = JSON.stringify(d) !== initial || photos.length > 0
+
+  // Per-member amounts in the original currency for the row previews.
+  const preview = useMemo(() => {
+    if (!template) return { payers: null, shares: null }
+    try {
+      const r = computeAmounts({ ...template, id: editing?.id ?? 'preview', base_currency: template.original_currency })
+      return { payers: new Map(r.payers.map((p) => [p.member_id, p.amount_minor])), shares: new Map(r.shares.map((s) => [s.member_id, s.amount_minor])) }
+    } catch {
+      return { payers: null, shares: null }
+    }
+  }, [template ? JSON.stringify(template) : '', editing?.id]) // template is rebuilt every render
+
+  const set = (patch: Partial<Draft>) => setD((cur) => ({ ...cur, ...patch }))
+  const onKey = (k: string) => set({ amount: k === 'clear' ? '' : keypadInput(d.amount, k, d.currency) })
+
+  const save = async () => {
+    setTried(true)
+    if (!template) return
+    if (editing) {
+      const before = templateOf(editing)
+      const patch: Partial<ExpenseTemplate> = {}
+      for (const k of Object.keys(template) as Array<keyof ExpenseTemplate>) {
+        if (JSON.stringify(template[k]) !== JSON.stringify(before[k])) (patch as Record<string, unknown>)[k] = template[k]
+      }
+      // Split fields travel together so the server never merges halves.
+      if (SPLIT_KEYS.some((k) => k in patch)) for (const k of SPLIT_KEYS) (patch as Record<string, unknown>)[k] = template[k]
+      if (Object.keys(patch).length) await updateExpense(db, editing, patch)
+      for (const p of photos) await addAttachment(db, editing, p)
+      onClose()
+      return
+    }
+    const id = uuidv7()
+    await createExpense(db, group.id, base, template, account?.id ?? '', id)
+    for (const p of photos) await addAttachment(db, { id, group_id: group.id }, p)
+    if (d.repeat !== 'never') {
+      await createRecurring(db, group.id, base, { cadence: d.repeat, start_date: occurrence(d.date, d.repeat, 1), template })
+      toast({ message: `${template.title} repeats ${d.repeat === 'weekly' ? 'every week' : d.repeat === 'monthly' ? 'every month' : 'every year'}` })
+    }
+    onClose()
+  }
+
+  const onPhoto = async (files: FileList | null) => {
+    if (!files?.length) return
+    try {
+      const out: Blob[] = []
+      for (const f of Array.from(files)) out.push(await compressImage(f))
+      setPhotos((cur) => [...cur, ...out].slice(0, 10))
+    } catch (e) {
+      toast({ message: e instanceof Error ? e.message : 'Could not use that photo.' })
+    } finally {
+      if (fileRef.current) fileRef.current.value = ''
+    }
+  }
+
+  // Keyboard entry on the keypad view (desktop, hardware keyboards).
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (full || panel !== 'main' || (e.target as HTMLElement).tagName === 'INPUT') return
+    if (/^\d$/.test(e.key)) onKey(e.key)
+    else if (e.key === '.' || e.key === ',') onKey('.')
+    else if (e.key === 'Backspace') onKey('back')
+    else return
+    e.preventDefault()
+  }
+
+  const payersOn = order.filter((id) => d.payers[id]?.on)
+  const sharesOn = order.filter((id) => d.shares[id]?.on)
+  const payerChip =
+    d.payerMode !== 'even' || payersOn.length > 1
+      ? `Paid by ${payersOn.length} people`
+      : payersOn[0] === me.id
+        ? 'Paid by me'
+        : `Paid by ${people.find((p) => p.id === payersOn[0])?.name ?? 'nobody'}`
+  const splitChip = d.shareMode === 'even' ? `Evenly · ${sharesOn.length}` : { exact: 'Exact amounts', percent: 'By percent', shares: 'By shares', items: 'By items' }[d.shareMode]
+
+  const title = editing ? 'Edit expense' : 'New expense'
+  const photoButton = (
+    <>
+      <input ref={fileRef} type="file" accept="image/*" multiple className="sr-only" aria-label="Attach receipt photo" onChange={(e) => void onPhoto(e.target.files)} />
+      <Button variant="secondary" size="sm" icon={<ImagePlus size={16} strokeWidth={1.75} aria-hidden />} onClick={() => fileRef.current?.click()}>
+        {photos.length ? `${photos.length} photo${photos.length > 1 ? 's' : ''} attached` : 'Attach photo'}
+      </Button>
+    </>
+  )
+
+  let body: ReactNode
+  if (panel !== 'main') {
+    body = (
+      <PanelFrame onBack={() => setPanel('main')}>
+        {panel === 'payer' && (
+          <ChoiceList
+            label="Who paid?"
+            options={people.map((p) => ({ value: p.id, label: p.name }))}
+            value={payersOn.length === 1 && d.payerMode === 'even' ? payersOn[0] : null}
+            onChange={(id) => {
+              const payers = Object.fromEntries(order.map((m) => [m, { on: m === id, text: '' }]))
+              set({ payers, payerMode: 'even' })
+              setPanel('main')
+            }}
+            footer={
+              <Button variant="ghost" onClick={() => { setFull(true); setPanel('main') }}>
+                Several people paid
+              </Button>
+            }
+          />
+        )}
+        {panel === 'people' && (
+          <div className="flex flex-col gap-3">
+            <p className="text-subhead text-muted">Split evenly between</p>
+            <div className="overflow-hidden rounded-lg bg-surface-2">
+              {people.map((p) => (
+                <label key={p.id} className="flex min-h-11 cursor-pointer items-center gap-3 px-4 py-2">
+                  <input
+                    type="checkbox"
+                    className="size-5 accent-[var(--accent)]"
+                    checked={!!d.shares[p.id]?.on}
+                    onChange={(e) => set({ shareMode: 'even', shares: { ...d.shares, [p.id]: { on: e.target.checked, text: '' } } })}
+                  />
+                  <span className="text-body">{p.name}</span>
+                </label>
+              ))}
+            </div>
+            <Button variant="ghost" onClick={() => { setFull(true); setPanel('main') }}>
+              Split unevenly
+            </Button>
+            <Button size="lg" onClick={() => setPanel('main')} disabled={sharesOn.length === 0}>
+              Done
+            </Button>
+          </div>
+        )}
+        {panel === 'currency' && (
+          <CurrencyPanel
+            d={d}
+            base={base}
+            fxDate={fx?.date}
+            known={fx ? Object.keys(fx.rates) : []}
+            onChange={(patch) => set(patch)}
+            onDone={() => setPanel('main')}
+            rateError={shown.rate}
+            template={template}
+          />
+        )}
+        {panel === 'date' && (
+          <div className="flex flex-col gap-4">
+            <TextField label="Date" type="date" value={d.date} onChange={(e) => e.target.value && set({ date: e.target.value })} />
+            <div className="flex gap-2">
+              <Chip active={d.date === todayISO()} onClick={() => { set({ date: todayISO() }); setPanel('main') }}>
+                Today
+              </Chip>
+              <Chip
+                onClick={() => {
+                  const y = new Date()
+                  y.setDate(y.getDate() - 1)
+                  set({ date: todayISO(y) })
+                  setPanel('main')
+                }}
+              >
+                Yesterday
+              </Chip>
+            </div>
+            <Button size="lg" onClick={() => setPanel('main')}>
+              Done
+            </Button>
+          </div>
+        )}
+        {panel === 'category' && (
+          <CategoryGrid
+            categories={categories.filter((c) => !c.deleted || c.id === d.categoryId)}
+            value={d.categoryId}
+            onChange={(id) => {
+              set({ categoryId: id })
+              setPanel('main')
+            }}
+          />
+        )}
+      </PanelFrame>
+    )
+  } else if (!full) {
+    const sym = formatAmount(0, d.currency, { locale }).parts
+    const symFirst = sym[0]?.type === 'symbol'
+    const symbol = sym.find((p) => p.type === 'symbol')?.value ?? d.currency
+    const typed = (d.amount || '0').replace('.', decimalSeparator(locale))
+    body = (
+      <div className="flex flex-col gap-3" onKeyDown={onKeyDown}>
+        <input
+          className="h-11 w-full rounded-md bg-surface-2 px-3 text-input text-fg outline-none placeholder:text-muted focus:ring-2 focus:ring-accent"
+          placeholder="What was it for?"
+          aria-label="What was it for?"
+          value={d.title}
+          maxLength={120}
+          onChange={(e) => set({ title: e.target.value })}
+        />
+        <p className="text-center text-amount-entry tabular-nums" aria-live="polite" aria-label={`Amount ${total ? formatAmount(total, d.currency, { locale }).spoken : 'zero'}`}>
+          {symFirst && <span className="text-[0.6em] opacity-75">{symbol}</span>}
+          <span>{typed}</span>
+          {!symFirst && <span className="ml-1 text-[0.6em] opacity-75">{symbol}</span>}
+        </p>
+        <p className="-mt-2 text-center text-caption text-muted">
+          {d.shareMode === 'even' ? evenHint(total, sharesOn.length, d.currency, locale) : splitChip}
+          {d.currency !== base && template && ` · ${formatAmount(computeAmounts({ ...template, id: 'p', base_currency: base }).base_amount_minor, base, { locale }).text}`}
+        </p>
+        {(shown.payers || shown.shares || shown.rate) && (
+          <p className="text-center text-caption text-negative" role="alert">
+            {shown.rate ?? shown.payers ?? shown.shares}
+          </p>
+        )}
+        <ChipRow>
+          <Chip active onClick={() => setPanel('payer')}>
+            {payerChip}
+          </Chip>
+          <Chip active onClick={() => (d.shareMode === 'even' ? setPanel('people') : setFull(true))}>
+            {splitChip}
+          </Chip>
+          <Chip active onClick={() => setPanel('currency')} aria-label={`Currency ${d.currency}`}>
+            {d.currency}
+          </Chip>
+          <Chip active onClick={() => setPanel('date')} aria-label={`Date ${dateChip(d.date)}`}>
+            {dateChip(d.date)}
+          </Chip>
+          <Chip active={d.categoryId !== null} onClick={() => setPanel('category')} aria-label={`Category ${d.categoryId ? cat.name : 'none'}`}>
+            {d.categoryId ? cat.name : 'Category'}
+          </Chip>
+        </ChipRow>
+        <div className="flex items-center justify-between">
+          <Button variant="ghost" size="sm" onClick={() => setFull(true)}>
+            More options
+          </Button>
+          {photoButton}
+        </div>
+        <Keypad currency={d.currency} onKey={onKey} />
+        <Button size="lg" onClick={save} disabled={!total || total <= 0}>
+          Add expense
+        </Button>
+      </div>
+    )
+  } else {
+    body = (
+      <form
+        className="flex flex-col gap-5"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault()
+          void save()
+        }}
+      >
+        <TextField label="Title" placeholder={cat.name} value={d.title} maxLength={120} onChange={(e) => set({ title: e.target.value })} />
+        <div className="flex items-end gap-2">
+          <TextField
+            className="flex-1"
+            label={`Amount (${d.currency})`}
+            inputMode={minorUnits(d.currency) ? 'decimal' : 'numeric'}
+            value={d.amount}
+            error={shown.amount}
+            onChange={(e) => set({ amount: e.target.value })}
+          />
+          <Button variant="secondary" className="mb-0.5" onClick={() => setPanel('currency')} aria-label={`Currency ${d.currency}, change`}>
+            {d.currency}
+          </Button>
+        </div>
+        {d.currency !== base && <RateField d={d} base={base} fxDate={fx?.date} onChange={set} error={shown.rate} template={template} />}
+        <div className="grid grid-cols-2 gap-3">
+          <TextField label="Date" type="date" value={d.date} onChange={(e) => e.target.value && set({ date: e.target.value })} />
+          <div className="flex flex-col gap-1.5">
+            <span className="text-subhead font-semibold">Category</span>
+            <button type="button" className="flex min-h-11 items-center gap-2 rounded-md bg-surface-2 px-2 text-left text-input" onClick={() => setPanel('category')}>
+              <CategoryTile category={cat} size={32} />
+              <span className="truncate">{d.categoryId ? cat.name : 'None'}</span>
+            </button>
+          </div>
+        </div>
+        <SplitSection
+          title="Paid by"
+          modes={['even', 'exact', 'percent', 'shares']}
+          mode={d.payerMode}
+          onMode={(payerMode) => set({ payerMode })}
+          lines={d.payers}
+          onLines={(payers) => set({ payers })}
+          people={people}
+          currency={d.currency}
+          total={total}
+          preview={preview.payers}
+          error={shown.payers}
+        />
+        <SplitSection
+          title="Split"
+          modes={['even', 'exact', 'percent', 'shares', 'items']}
+          mode={d.shareMode}
+          onMode={(shareMode) => set({ shareMode })}
+          lines={d.shares}
+          onLines={(shares) => set({ shares })}
+          people={people}
+          currency={d.currency}
+          total={total}
+          preview={preview.shares}
+          error={shown.shares ?? shown.items}
+          items={d.items}
+          onItems={(items) => set({ items })}
+        />
+        <TextField label="Notes" value={d.notes} maxLength={1000} onChange={(e) => set({ notes: e.target.value })} />
+        {!editing && (
+          <div className="flex flex-col gap-2">
+            <span className="text-subhead font-semibold">Repeat</span>
+            <SegmentedControl<Cadence | 'never'>
+              label="Repeat"
+              value={d.repeat}
+              onChange={(repeat) => set({ repeat })}
+              options={[
+                { value: 'never', label: 'Never' },
+                { value: 'weekly', label: 'Weekly' },
+                { value: 'monthly', label: 'Monthly' },
+                { value: 'yearly', label: 'Yearly' },
+              ]}
+            />
+            {d.repeat !== 'never' && <p className="text-caption text-muted">Next one is added on {dateChip(occurrence(d.date, d.repeat, 1))}.</p>}
+          </div>
+        )}
+        <div className="flex items-center gap-2">
+          {photoButton}
+          {photos.length > 0 && (
+            <Button variant="ghost" size="sm" icon={<X size={16} strokeWidth={1.75} aria-hidden />} onClick={() => setPhotos([])}>
+              Remove
+            </Button>
+          )}
+        </div>
+        <Button type="submit" size="lg">
+          {editing ? 'Save' : 'Add expense'}
+        </Button>
+      </form>
+    )
+  }
+
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title={panel === 'main' ? title : { payer: 'Paid by', people: 'Split between', currency: 'Currency', date: 'Date', category: 'Category' }[panel]}
+      detent="large"
+      confirmDiscard={dirty ? (editing ? 'Discard changes?' : 'Discard expense?') : false}
+    >
+      {body}
+    </Sheet>
+  )
+}
+
+function PanelFrame({ onBack, children }: { onBack: () => void; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <button type="button" className="-ml-2 flex min-h-11 items-center self-start pr-2 text-body text-accent" onClick={onBack}>
+        <ChevronLeft size={24} strokeWidth={1.75} aria-hidden />
+        Back
+      </button>
+      {children}
+    </div>
+  )
+}
+
+function ChoiceList({ label, options, value, onChange, footer }: {
+  label: string
+  options: Array<{ value: string; label: string }>
+  value: string | null
+  onChange: (v: string) => void
+  footer?: ReactNode
+}) {
+  return (
+    <div className="flex flex-col gap-3">
+      <div role="radiogroup" aria-label={label} className="overflow-hidden rounded-lg bg-surface-2">
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={o.value === value}
+            className={cx('flex min-h-11 w-full items-center px-4 text-left text-body', o.value === value && 'font-semibold text-accent')}
+            onClick={() => onChange(o.value)}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+      {footer}
+    </div>
+  )
+}
+
+function RateField({ d, base, fxDate, onChange, error, template }: {
+  d: Draft
+  base: string
+  fxDate?: string
+  onChange: (p: Partial<Draft>) => void
+  error?: string
+  template?: ExpenseTemplate
+}) {
+  const locale = userLocale()
+  let converted: string | null = null
+  if (template) {
+    try {
+      converted = formatAmount(computeAmounts({ ...template, id: 'p', base_currency: base }).base_amount_minor, base, { locale }).text
+    } catch {
+      converted = null
+    }
+  }
+  return (
+    <TextField
+      label={`Exchange rate: 1 ${d.currency} in ${base}`}
+      inputMode="decimal"
+      value={d.rate}
+      error={error}
+      onChange={(e) => onChange({ rate: e.target.value, rateEdited: true })}
+      hint={
+        <>
+          {converted ? `${converted}, locked on the expense. ` : ''}
+          {d.rateEdited ? 'Your rate.' : fxDate ? `ECB rate of ${fxDate}.` : 'No cached rate yet: enter it.'}
+        </>
+      }
+    />
+  )
+}
+
+function CurrencyPanel({ d, base, fxDate, known, onChange, onDone, rateError, template }: {
+  d: Draft
+  base: string
+  fxDate?: string
+  known: string[]
+  onChange: (p: Partial<Draft>) => void
+  onDone: () => void
+  rateError?: string
+  template?: ExpenseTemplate
+}) {
+  const list = [...new Set([base, ...COMMON_CURRENCIES, ...known.sort()])]
+  return (
+    <div className="flex flex-col gap-3">
+      {d.currency !== base && <RateField d={d} base={base} fxDate={fxDate} onChange={onChange} error={rateError} template={template} />}
+      <Button size="lg" onClick={onDone}>
+        Done
+      </Button>
+      <div role="radiogroup" aria-label="Currency" className="overflow-hidden rounded-lg bg-surface-2">
+        {list.map((c) => (
+          <button
+            key={c}
+            type="button"
+            role="radio"
+            aria-checked={c === d.currency}
+            className={cx('flex min-h-11 w-full items-center gap-3 px-4 text-left text-body', c === d.currency && 'font-semibold text-accent')}
+            onClick={() => onChange({ currency: c, rate: c === d.currency ? d.rate : '', rateEdited: c === d.currency && d.rateEdited, amount: parseAmount(d.amount, c) !== null ? d.amount : '' })}
+          >
+            <span className="w-12 font-semibold">{c}</span>
+            <span className="truncate text-muted">{currencyName(c)}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function CategoryGrid({ categories, value, onChange }: { categories: ReturnType<typeof useCategories>; value: string | null; onChange: (id: string | null) => void }) {
+  return (
+    <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Category">
+      {categories.map((c) => (
+        <button
+          key={c.id}
+          type="button"
+          role="radio"
+          aria-checked={c.id === value}
+          onClick={() => onChange(c.id === value ? null : c.id)}
+          className={cx('flex flex-col items-center gap-1 rounded-lg p-2 text-caption', c.id === value ? 'bg-accent-soft text-on-accent-soft' : 'bg-surface-2')}
+        >
+          <CategoryTile category={c} />
+          <span className="w-full truncate text-center">{c.name}</span>
+        </button>
+      ))}
+    </div>
+  )
+}

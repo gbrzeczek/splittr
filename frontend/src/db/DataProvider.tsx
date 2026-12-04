@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import { useNavigate } from 'react-router'
 import { useToast } from '../components/ui'
 import { useAuth } from '../features/auth/AuthProvider'
 import { SplittrDB, dbName } from './database'
@@ -20,11 +21,19 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const { me, setMe } = useAuth()
   const toast = useToast()
   const userId = me?.id
+  // The engine outlives renders; keep the latest navigate in a ref.
+  const navigate = useNavigate()
+  const nav = useRef(navigate)
+  nav.current = navigate
   const value = useMemo<DataValue | null>(() => {
     if (!userId) return null
     const db = new SplittrDB(dbName(userId))
     const engine = new SyncEngine(db, {
-      onConflict: (by) => toast({ message: `${by} edited this while you were offline. Their version is kept in the history.` }),
+      onConflict: (c) =>
+        toast({
+          message: `${c.by} edited this while you were offline. Their version is kept in the history.`,
+          action: c.groupId ? { label: 'View', onClick: () => nav.current(`/groups/${c.groupId}/activity?entity=${c.entityId}`) } : undefined,
+        }),
       onRejected: (message) => toast({ message: `A change wasn't saved: ${message}` }),
       onSignedOut: () => setMe(null),
     })

@@ -290,6 +290,10 @@ Used for mutually exclusive modes: **Evenly / Exact / Percent / Shares / Items**
 - **Outside trip window:** add a 6px `--warning` dot plus "Outside trip dates" in the secondary line.
 - **Pending sync:** a 14px `clock` icon in `--text-muted` after the title. Accessible label: "Waiting to sync".
 - **Has attachment:** a 14px `paperclip` icon, also muted.
+- **Recurring:** a 14px `repeat` icon, also muted, on expenses a recurring rule created.
+- **Settlement rows** sit in the same feed: an `arrow-left-right` icon on a `--surface-2` tile, "Ola paid you", the note (or "Payment") as the secondary line (plus "· settles €3.00" when paid in another currency), and the paid amount in `body-strong` without a sign (payments are never spending).
+- **Feed grouping:** rows are grouped under date section headers ("FRI, DEC 4"), newest first. Trip-day headers and day totals arrive with Trip Intelligence (Phase 4).
+- **Detail:** tapping a row opens a sheet with the amount, category and date, the rate line for foreign currencies ("1 USD = 0.921042 EUR · €88.42 locked on this expense"), *Paid by* and *Split* lists, items, notes, photos (3-column square thumbnails with a remove button, *Add photo*), then *History* (ghost), *Delete expense* (destructive) and *Edit* (primary).
 - **Swipe left** reveals Delete (destructive). Delete immediately soft-deletes and shows the Undo toast; there's no confirm dialog.
 
 ### 7.7 *Spent by me* hero card
@@ -318,6 +322,22 @@ Used for mutually exclusive modes: **Evenly / Exact / Percent / Shares / Items**
 - **Payment details:** the payee's handle (IBAN, Revolut tag, BLIK phone) shows in `subhead` with a 32px ghost copy button. On copy, the toast says "Copied IBAN".
 - **Record payment:** an `sm` secondary button that opens a prefilled settlement sheet.
 
+### 7.9a Balances tab
+
+Balances are per currency (SPEC §1.2). Top to bottom: a `--surface` card with `label` "NET BALANCE", my balance in `headline` with words (one line per currency), and an `sm` secondary "Settle up" (prefills my first suggested payment; disabled when settled); the **Settle up** list of suggestion rows (§7.9; "Everyone is settled up" when empty) with the footer "The fewest payments that settle everyone…" ("…per currency. A payment can be made in another currency at an exchange rate." with several currencies); then **Balances**, one row per member with their pill (stacked, one per currency) (people who left show while their balance isn't zero, subtitled "Left the group"), ending with an accent "Record a payment" row. The settlement sheet (large detent) has From/To selects, Amount with a "Paid in" currency select beside it, "Settles balance in", the exchange-rate field when they differ ("Exchange rate: 1 USD in EUR", hint "Settles €3.00, locked on the payment. ECB rate of …" or "Your rate."), Date, Note and the caption "Payments settle balances. They never count as spending."; editing adds a destructive "Delete payment" (Undo toast).
+
+### 7.9b Activity log
+
+Reached from **More → Expenses → Activity** (and *History* on an expense, or the conflict toast's View, which filter it to one entity with a ghost "Show all activity"). A "‹ More" link, a `title` "Activity", then one inset group of entries: **actor** in `body` 600 followed by what happened ("added “Dinner” · €48.10", "recorded a payment: Ola → Ana €12.00"), `subhead` muted before → after lines for edits ("Amount: €10.00 → €12.00"), and a `caption` timestamp. Deleted items that are still deleted get an `sm` secondary "Restore"; overwritten expense/settlement versions get a ghost "Restore this version". Changes by Splittr itself (recurring expenses) show "Splittr" as the actor. Offline, the last loaded page shows with a muted note.
+
+### 7.9c More tab additions
+
+An **Expenses** group above Members: Categories (sheet listing this group's categories, then the built-ins; the category form has a name, a 5-column icon grid and the 8 color swatches as 44px circles), Recurring expenses (sheet with each rule's title, amount, "Every month · next on SAT, JAN 31", and Pause/Resume + Stop) and Activity.
+
+### 7.9d Payment details (Account)
+
+A **Payment details** group on Account lists my handles (`wallet` icon, label, value) and an accent row "Add IBAN, Revolut, BLIK…". The sheet edits up to five label/value pairs (labels suggest IBAN, Revolut, BLIK, PayPal), with the footer "Optional. Shown next to what people owe you, with one-tap copy: to your groups and on their guest links." Blank rows are dropped, so saving none is fine.
+
 ### 7.10 Avatars
 
 - **Sizes:** 24 (stacks), 32 (chips), 40 (rows), 64 (profile). Circles with initials at 40% of the size, weight 700.
@@ -344,17 +364,20 @@ Used for mutually exclusive modes: **Evenly / Exact / Percent / Shares / Items**
 
 Top to bottom (medium-large detent):
 
-1. **Header row:** the `headline` "New expense" on the left; a ghost "Scan receipt" link on the right.
+1. **Header row:** the `headline` "New expense" on the left; a ghost "Scan receipt" link on the right (added with receipt scanning in Phase 5).
 2. **Title field:** placeholder "What was it for?". It's optional, defaults to the category name, and never auto-focuses, so the system keyboard stays closed.
 3. **Amount:** in `amount-entry`, centred. It shows the group currency symbol and live-updates from the keypad.
 4. **Split hint:** a `caption` muted line showing the exact penny allocation, e.g. "4 people · €16.12–€16.13 each".
-5. **Defaults chips:** "Paid by me", "Evenly · 4", the currency code, and "Today". Below them, a ghost "More options" opens the full split editor with segmented controls.
+5. **Defaults chips:** "Paid by me", "Evenly · 4", the currency code, "Today", and "Category" (scrolls into view). Each opens a picker panel inside the same sheet with a "‹ Back" link (payer list with "Several people paid", participant checkboxes with "Split unevenly", currency list with the rate field on top, date with Today/Yesterday, a 3-column category grid). Below the chips, a ghost "More options" switches the sheet to the full split editor, and a secondary `sm` "Attach photo" adds receipt photos.
 6. **Keypad:** 4×3 grid of 52px keys with 8px gaps, `--surface-2`, `--r-md`, 24px / 500 digits.
    - The decimal key follows the locale separator.
    - The decimal key is hidden for 0-decimal currencies, and entry allows 3 decimals for 3-decimal currencies, following the ISO-4217 minor-unit table.
    - Backspace: long-press clears the amount.
    - Each key press gives haptic feedback (`navigator.vibrate(5)`) where it's supported.
 7. **Commit:** an `lg` primary "Add expense", disabled until the amount is > 0. On tap, the sheet closes immediately and the new row animates into the feed.
+8. **Detent:** Quick Add opens at the large detent so the keypad and commit button are fully visible on phones.
+
+**Full split editor** (same sheet, large detent; also used for editing): Title (placeholder = category name), Amount with a secondary currency button, the exchange-rate field for foreign currencies ("Exchange rate: 1 USD in EUR", hint "€88.42, locked on the expense. ECB rate of 2026-12-03." or "Your rate."), Date and Category side by side, then **Paid by** and **Split** sections: a `label` header, the segmented control (Evenly/Exact/Percent/Shares, plus Items for Split) and a `--surface-2` group with a row per member: checkbox, 32px avatar, name (with the computed amount below it for Percent/Shares, trailing for Evenly) and an 80px right-aligned input for Exact/Percent/Shares. Below each section, a `caption` says what's left ("€3.00 left to assign", "5% too much") or, after a save attempt, the error in `--negative`. Items mode shows item cards (name, amount, receipt avatar chips per §7.11, remove) with "Add item", then Tax / Tip / Discount fields under "Distributed proportionally". Then Notes, **Repeat** (Never/Weekly/Monthly/Yearly, new expenses only, with "Next one is added on …"), photos, and the `lg` commit.
 
 ### 7.14 Toasts
 
@@ -370,7 +393,7 @@ Top to bottom (medium-large detent):
   - "Offline · 3 queued": the dot is `--text-muted`.
   - "Syncing…": while this device's own writes are being pushed. The dot pulses, or stays static under reduced motion. Background pulls never show it.
   - Hidden when synced and online.
-- **Conflict:** when a write from this device overwrote someone's newer edit, show a one-time toast "Ana edited this while you were offline. Their version is kept in the history." The "View" action linking to the audit entry arrives with the activity log (Phase 3).
+- **Conflict:** when a write from this device overwrote someone's newer edit, show a one-time toast "Ana edited this while you were offline. Their version is kept in the history." with a "View" action that opens that entity's history in the activity log.
 - **Rejected write:** when the server refuses a queued change, the local copy returns to the server's state and a toast says "A change wasn't saved: …".
 
 ### 7.16 iOS "Add to Home Screen" helper
@@ -387,7 +410,7 @@ Guest View uses the same screens with these changes:
 - No swipe actions or edit affordances.
 - A neutral banner under the title: an inset `--surface-2` card with the `eye` icon, "View only · shared by Marek".
 - The More tab shows members and Appearance only.
-- Balances read in the third person ("Ola owes Marek €48.20"), since there is no "you".
+- Balances read in the third person ("Ola owes Marek €48.20"), since there is no "you": a **Settle up** list of the simplified transfers per currency, each with the payee's payment details (if they added any) and a copy button ("Copy IBAN of Ana"), then each member's pills ("is owed" / "owes"). Expense rows show the expense's total in place of "you lent / you owe", and there are no photos.
 
 ### 7.18 Secret link sheet (invite and guest links)
 

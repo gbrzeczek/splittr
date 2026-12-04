@@ -10,9 +10,14 @@ import (
 
 // Entity types in the journal and the sync protocol.
 const (
-	EntityGroup  = "group"
-	EntityMember = "group_member"
-	EntityInvite = "group_invite"
+	EntityGroup      = "group"
+	EntityMember     = "group_member"
+	EntityInvite     = "group_invite"
+	EntityExpense    = "expense"
+	EntitySettlement = "settlement"
+	EntityCategory   = "category"
+	EntityRecurring  = "recurring_rule"
+	EntityAttachment = "attachment"
 )
 
 // Audit actions.
@@ -37,6 +42,9 @@ type change struct {
 	// noSync records only the audit event (entities clients do not sync,
 	// e.g. invites).
 	noSync bool
+	// noAudit records only the sync entry: changes that are not group
+	// edits (a recurring rule advancing, a member's profile payment details).
+	noAudit bool
 }
 
 func snapshot(v any) sql.NullString {
@@ -55,6 +63,12 @@ func optStr(s string) sql.NullString { return sql.NullString{String: s, Valid: s
 // record writes a change inside the caller's transaction and returns its
 // sync sequence number (0 when noSync).
 func record(ctx context.Context, q *dbq.Queries, now int64, c change) (int64, error) {
+	if c.noAudit {
+		return q.InsertSyncLog(ctx, dbq.InsertSyncLogParams{
+			GroupID: c.groupID, EntityType: c.entityType, EntityID: c.entityID,
+			MutationID: optStr(c.mutationID), ActorUserID: optStr(c.actor), CreatedAt: now,
+		})
+	}
 	if err := q.InsertAuditEvent(ctx, dbq.InsertAuditEventParams{
 		GroupID: c.groupID, EntityType: c.entityType, EntityID: c.entityID, Action: c.action,
 		ActorUserID: optStr(c.actor), BeforeJson: snapshot(c.before), AfterJson: snapshot(c.after),

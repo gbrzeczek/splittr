@@ -47,6 +47,8 @@ export interface Me {
   default_currency: string
   has_password: boolean
   created_at: number
+  /** Shown to members of my groups next to settle-up suggestions. */
+  payment_info?: Array<{ label: string; value: string }>
 }
 
 export interface Passkey {

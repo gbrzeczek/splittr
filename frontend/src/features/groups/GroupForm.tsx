@@ -24,10 +24,13 @@ export function currencyOptions(current: string) {
 }
 
 /** Fields shared by "New group" and group settings. */
-export function GroupFormFields({ value, onChange, errors }: {
+export function GroupFormFields({ value, onChange, errors, currencyNote }: {
   value: GroupFormValue
   onChange: (v: GroupFormValue) => void
   errors: Record<string, string>
+  /** Amounts are locked in the group's currency once it has expenses or payments. */
+  /** Shown under the currency picker. */
+  currencyNote?: string
 }) {
   const set = <K extends keyof GroupFormValue>(k: K, v: GroupFormValue[K]) => onChange({ ...value, [k]: v })
   return (
@@ -62,6 +65,7 @@ export function GroupFormFields({ value, onChange, errors }: {
         onChange={(e) => set('currency', e.target.value)}
         options={currencyOptions(value.currency)}
       />
+      {currencyNote && <p className="-mt-2 text-caption text-muted">{currencyNote}</p>}
       {value.kind === 'trip' && (
         <div className="grid grid-cols-2 gap-3">
           <TextField label="Start date" type="date" value={value.start} onChange={(e) => set('start', e.target.value)} error={errors.start} />

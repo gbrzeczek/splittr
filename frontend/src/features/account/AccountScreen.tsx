@@ -1,4 +1,4 @@
-import { Fingerprint, KeyRound, LogOut, MonitorSmartphone, Trash2 } from 'lucide-react'
+import { Fingerprint, KeyRound, LogOut, MonitorSmartphone, Plus, Trash2, Wallet, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import {
@@ -31,6 +31,7 @@ export function AccountScreen() {
   const theme = useTheme()
   const [passkeys, setPasskeys] = useState<Passkey[] | null>(null)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [payOpen, setPayOpen] = useState(false)
   const [passwordOpen, setPasswordOpen] = useState(false)
   const [confirmAll, setConfirmAll] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
@@ -115,6 +116,13 @@ export function AccountScreen() {
           />
         </ListGroup>
 
+        <ListGroup header="Payment details" footer="Optional. Shown next to what people owe you, with one-tap copy: to your groups and on their guest links.">
+          {(me.payment_info ?? []).map((h) => (
+            <ListRow key={h.label + h.value} leading={<Wallet size={20} strokeWidth={1.75} className="text-muted" aria-hidden />} leadingWidth={20} title={h.label} subtitle={h.value} onClick={() => setPayOpen(true)} />
+          ))}
+          <ListRow title={<span className="text-accent">{me.payment_info?.length ? 'Edit payment details' : 'Add IBAN, Revolut, BLIK…'}</span>} onClick={() => setPayOpen(true)} />
+        </ListGroup>
+
         <ListGroup header="Sign-in" footer="Passkeys use Face ID, a fingerprint or your screen lock. Your password keeps working alongside them.">
           <ListRow
             leading={<KeyRound size={20} strokeWidth={1.75} className="text-muted" aria-hidden />}
@@ -191,6 +199,7 @@ export function AccountScreen() {
       </div>
 
       <ProfileSheet open={profileOpen} onClose={() => setProfileOpen(false)} me={me} onSaved={(m) => { setMe(m); toast({ message: 'Profile saved' }) }} />
+      <PaymentSheet open={payOpen} onClose={() => setPayOpen(false)} me={me} onSaved={(m) => { setMe(m); toast({ message: 'Payment details saved' }) }} />
       <PasswordSheet open={passwordOpen} onClose={() => setPasswordOpen(false)} me={me} onSaved={() => { setMe({ ...me, has_password: true }); toast({ message: 'Password saved' }) }} />
     </main>
   )
@@ -297,6 +306,67 @@ function PasswordSheet({ open, onClose, me, onSaved }: { open: boolean; onClose:
         />
         <Button type="submit" size="lg" loading={busy} disabled={!next || (me.has_password && !current)}>
           Save password
+        </Button>
+      </form>
+    </Sheet>
+  )
+}
+
+type Handle = { label: string; value: string }
+const SUGGESTED = ['IBAN', 'Revolut', 'BLIK', 'PayPal']
+
+/** Payment handles on the profile (online, like other profile edits). */
+function PaymentSheet({ open, onClose, me, onSaved }: { open: boolean; onClose: () => void; me: Me; onSaved: (m: Me) => void }) {
+  const [rows, setRows] = useState<Handle[]>([])
+  const [busy, setBusy] = useState(false)
+  const errors = useFieldErrors()
+  const initial = () => (me.payment_info?.length ? me.payment_info : [{ label: 'IBAN', value: '' }])
+  useEffect(() => {
+    if (open) {
+      setRows(initial())
+      errors.clear()
+    }
+  }, [open])
+  const set = (i: number, patch: Partial<Handle>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)))
+  const dirty = JSON.stringify(rows) !== JSON.stringify(initial())
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    try {
+      const payment_info = rows.filter((r) => r.label.trim() || r.value.trim())
+      onSaved(await api<Me>('PUT', '/api/me/payment-info', { payment_info }))
+      onClose()
+    } catch (err) {
+      errors.set(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Sheet open={open} onClose={onClose} title="Payment details" detent="large" confirmDiscard={dirty && 'Discard your changes?'}>
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        <FormError message={errors.form ?? errors.fields.payment_info} />
+        {rows.map((r, i) => (
+          <div key={i} className="flex items-end gap-2">
+            <TextField className="w-28 shrink-0" label="Name" list="payment-labels" value={r.label} maxLength={32} onChange={(e) => set(i, { label: e.target.value })} />
+            <TextField className="min-w-0 flex-1" label="Details" autoComplete="off" value={r.value} maxLength={80} onChange={(e) => set(i, { value: e.target.value })} />
+            <button type="button" className="mb-0.5 flex size-11 shrink-0 items-center justify-center text-muted" aria-label={`Remove ${r.label || 'payment detail'}`} onClick={() => setRows(rows.filter((_, j) => j !== i))}>
+              <X size={20} strokeWidth={1.75} aria-hidden />
+            </button>
+          </div>
+        ))}
+        <datalist id="payment-labels">
+          {SUGGESTED.map((s) => (
+            <option key={s} value={s} />
+          ))}
+        </datalist>
+        {rows.length < 5 && (
+          <Button variant="secondary" icon={<Plus size={20} strokeWidth={1.75} aria-hidden />} onClick={() => setRows([...rows, { label: SUGGESTED.find((s) => !rows.some((r) => r.label === s)) ?? '', value: '' }])}>
+            Add another
+          </Button>
+        )}
+        <Button type="submit" size="lg" loading={busy} disabled={!dirty}>
+          Save
         </Button>
       </form>
     </Sheet>

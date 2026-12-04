@@ -8,6 +8,20 @@ import (
 	"database/sql"
 )
 
+type Attachment struct {
+	ID          string
+	GroupID     string
+	ExpenseID   string
+	StoragePath string
+	MimeType    string
+	SizeBytes   int64
+	UploadedBy  string
+	CreatedAt   int64
+	Version     int64
+	UpdatedAt   int64
+	DeletedAt   sql.NullInt64
+}
+
 type AuditEvent struct {
 	Seq         int64
 	GroupID     string
@@ -18,6 +32,74 @@ type AuditEvent struct {
 	BeforeJson  sql.NullString
 	AfterJson   sql.NullString
 	CreatedAt   int64
+}
+
+type Category struct {
+	ID        string
+	GroupID   sql.NullString
+	Name      string
+	Icon      string
+	Color     string
+	CreatedBy sql.NullString
+	Version   int64
+	UpdatedAt int64
+	DeletedAt sql.NullInt64
+}
+
+type Expense struct {
+	ID                  string
+	GroupID             string
+	Title               string
+	Notes               string
+	CategoryID          sql.NullString
+	ExpenseDate         string
+	OriginalAmountMinor int64
+	OriginalCurrency    string
+	FxRateMicros        int64
+	BaseCurrency        string
+	BaseAmountMinor     int64
+	PayerSplitMode      string
+	ExpenseSplitMode    string
+	RecurringRuleID     sql.NullString
+	CreatedBy           sql.NullString
+	CreatedAt           int64
+	Version             int64
+	UpdatedAt           int64
+	DeletedAt           sql.NullInt64
+}
+
+type ExpensePayer struct {
+	ExpenseID   string
+	MemberID    string
+	Position    int64
+	InputValue  int64
+	AmountMinor int64
+}
+
+type ExpenseReceiptItem struct {
+	ID                string
+	ExpenseID         string
+	Position          int64
+	Name              string
+	AmountMinor       int64
+	ItemType          string
+	MemberWeightsJson string
+}
+
+type ExpenseShare struct {
+	ExpenseID   string
+	MemberID    string
+	Position    int64
+	InputValue  int64
+	AmountMinor int64
+}
+
+type FxRate struct {
+	BaseCurrency  string
+	QuoteCurrency string
+	RateMicros    int64
+	RateDate      string
+	FetchedAt     int64
 }
 
 type Group struct {
@@ -100,6 +182,22 @@ type Passkey struct {
 	LastUsedAt     sql.NullInt64
 }
 
+type RecurringRule struct {
+	ID           string
+	GroupID      string
+	TemplateJson string
+	Cadence      string
+	StartDate    string
+	Occurrences  int64
+	NextRunDate  string
+	Active       int64
+	CreatedBy    string
+	CreatedAt    int64
+	Version      int64
+	UpdatedAt    int64
+	DeletedAt    sql.NullInt64
+}
+
 type Session struct {
 	ID         string
 	TokenHash  []byte
@@ -108,6 +206,25 @@ type Session struct {
 	CreatedAt  int64
 	LastSeenAt int64
 	ExpiresAt  int64
+}
+
+type Settlement struct {
+	ID                  string
+	GroupID             string
+	FromMemberID        string
+	ToMemberID          string
+	OriginalAmountMinor int64
+	OriginalCurrency    string
+	FxRateMicros        int64
+	BaseCurrency        string
+	BaseAmountMinor     int64
+	Note                string
+	SettledAt           string
+	CreatedBy           string
+	CreatedAt           int64
+	Version             int64
+	UpdatedAt           int64
+	DeletedAt           sql.NullInt64
 }
 
 type SyncLog struct {

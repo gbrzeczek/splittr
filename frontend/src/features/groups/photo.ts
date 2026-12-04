@@ -98,7 +98,7 @@ async function photoRequest(method: 'PUT' | 'DELETE', groupId: string, body?: Bl
 export async function uploadGroupPhoto(db: SplittrDB, groupId: string, file: Blob): Promise<void> {
   const blob = await resizePhoto(file)
   const group = await photoRequest('PUT', groupId, blob)
-  await db.transaction('rw', [db.groups, db.members, db.outbox, db.photos, db.expenses, db.settlements], async () => {
+  await db.transaction('rw', db.syncTables, async () => {
     await reconcile(db, 'group', groupId, group)
     if (group.photo) await db.photos.put({ group_id: groupId, photo: group.photo, blob })
   })
@@ -106,7 +106,7 @@ export async function uploadGroupPhoto(db: SplittrDB, groupId: string, file: Blo
 
 export async function removeGroupPhoto(db: SplittrDB, groupId: string): Promise<void> {
   const group = await photoRequest('DELETE', groupId)
-  await db.transaction('rw', [db.groups, db.members, db.outbox, db.photos, db.expenses, db.settlements], async () => {
+  await db.transaction('rw', db.syncTables, async () => {
     await reconcile(db, 'group', groupId, group)
     await db.photos.delete(groupId)
   })

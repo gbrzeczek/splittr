@@ -46,3 +46,17 @@ export function convert(amount: number, from: string, to: string, rateMicros: nu
   if (res > BigInt(MAX_SAFE) || res < -BigInt(MAX_SAFE)) throw new LedgerError('invalid_input')
   return Number(res)
 }
+
+/**
+ * Mirrors ledger.CrossRate in Go: the rate from one currency to another out
+ * of two rates against a common base (1 base = fromMicros/1e6 "from"),
+ * rounded half away from zero.
+ */
+export function crossRate(fromMicros: number, toMicros: number): number {
+  if (!Number.isSafeInteger(fromMicros) || !Number.isSafeInteger(toMicros) || fromMicros <= 0 || toMicros <= 0) {
+    throw new LedgerError('invalid_input')
+  }
+  const res = divRoundHalfAway(BigInt(toMicros) * RATE_SCALE, BigInt(fromMicros))
+  if (res <= 0n || res > BigInt(MAX_SAFE)) throw new LedgerError('invalid_input')
+  return Number(res)
+}

@@ -22,6 +22,15 @@
     { "name": "zero rate", "amount": 100, "from": "EUR", "to": "USD", "rate_micros": 0, "error": "invalid_input" },
     { "name": "malformed currency", "amount": 100, "from": "eur", "to": "USD", "rate_micros": 1000000, "error": "invalid_input" }
   ],
+  "cross_rate": [
+    { "name": "same quote is 1.0", "from": 1083400, "to": 1083400, "expected": 1000000 },
+    { "name": "base to quote is the quote", "from": 1000000, "to": 162600000, "expected": 162600000 },
+    { "name": "USD to PLN rounds down", "from": 1083400, "to": 4321500, "expected": 3988831 },
+    { "name": "PLN to USD rounds up", "from": 4321500, "to": 1083400, "expected": 250700 },
+    { "name": "JPY to EUR", "from": 162600000, "to": 1000000, "expected": 6150 },
+    { "name": "exact half rounds away from zero", "from": 2000000, "to": 1, "expected": 1 },
+    { "name": "zero rate", "from": 0, "to": 1000000, "error": "invalid_input" }
+  ],
   "allocate": [
     { "name": "even, no remainder", "total": 900, "seed": "s1", "parts": [{ "id": "a", "weight": 1 }, { "id": "b", "weight": 1 }, { "id": "c", "weight": 1 }], "expected": [300, 300, 300] },
     { "name": "weighted, exact", "total": 1000, "seed": "s1", "parts": [{ "id": "a", "weight": 1 }, { "id": "b", "weight": 3 }], "expected": [250, 750] },
@@ -113,6 +122,22 @@
     { "name": "self settlement",
       "members": ["a"], "expenses": [], "settlements": [{ "from": "a", "to": "a", "amount": 5 }],
       "error": "invalid_input" }
+  ],
+  "settle_up": [
+    { "name": "currencies kept apart, settled one dropped",
+      "members": ["a", "b"],
+      "expenses": [
+        { "currency": "PLN", "payers": [{ "member_id": "a", "amount": 1000 }], "shares": [{ "member_id": "a", "amount": 500 }, { "member_id": "b", "amount": 500 }] },
+        { "currency": "EUR", "payers": [{ "member_id": "b", "amount": 400 }], "shares": [{ "member_id": "a", "amount": 200 }, { "member_id": "b", "amount": 200 }] },
+        { "currency": "USD", "payers": [{ "member_id": "a", "amount": 300 }], "shares": [{ "member_id": "b", "amount": 300 }] }
+      ],
+      "settlements": [{ "currency": "USD", "from": "b", "to": "a", "amount": 300 }],
+      "expected": [
+        { "currency": "EUR", "balances": [{ "member_id": "a", "net": -200 }, { "member_id": "b", "net": 200 }], "transfers": [{ "from": "a", "to": "b", "amount": 200 }] },
+        { "currency": "PLN", "balances": [{ "member_id": "a", "net": 500 }, { "member_id": "b", "net": -500 }], "transfers": [{ "from": "b", "to": "a", "amount": 500 }] }
+      ] },
+    { "name": "nothing recorded", "members": ["a"], "expenses": [], "settlements": [], "expected": [] },
+    { "name": "bad currency", "members": ["a", "b"], "expenses": [], "settlements": [{ "currency": "eur", "from": "a", "to": "b", "amount": 1 }], "error": "invalid_input" }
   ],
   "simplify": [
     { "name": "nothing to settle", "balances": [{ "member_id": "a", "net": 0 }], "expected": [] },

@@ -1,6 +1,8 @@
-import { Eye, ImagePlus, Link2, LogOut, Mail, Trash2, UserPlus, Users } from 'lucide-react'
+import { Eye, History, ImagePlus, Link2, LogOut, Mail, Repeat, Tags, Trash2, UserPlus, Users } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { CategoriesSheet, RecurringSheet } from '../expenses/ManageSheets'
 import {
   Amount,
   Avatar,
@@ -17,7 +19,7 @@ import { addGhost, leaveGroup, removeGhost, renameMember, setGroupDeleted, updat
 import type { Member } from '../../db/types'
 import { api, ApiError } from '../../lib/api'
 import { setTheme, useTheme, type ThemeChoice } from '../../lib/theme'
-import { groupBalances } from './balance'
+import { groupLedgers, netsOf, type Net } from './balance'
 import { GroupAvatar } from './GroupBits'
 import { GroupFormFields, validateGroupForm, type GroupFormValue } from './GroupForm'
 import { LinkSheet } from './LinkSheet'
@@ -55,6 +57,8 @@ type Open =
   | { kind: 'leave' }
   | { kind: 'delete' }
   | { kind: 'rotate-guest' }
+  | { kind: 'categories' }
+  | { kind: 'recurring' }
   | null
 
 /** More tab (DESIGN.md §6.4): settings, members, invites, guest link. */
@@ -70,6 +74,14 @@ export function GroupMoreTab({ detail }: { detail: GroupDetail }) {
   const [busy, setBusy] = useState<string | null>(null)
   const close = () => setOpen(null)
   const synced = group.version > 0
+  const counts = useLiveQuery(
+    async () => ({
+      categories: (await db.categories.where('group_id').equals(group.id).toArray()).filter((c) => c.deleted_at === null).length,
+      recurring: (await db.recurring.where('group_id').equals(group.id).toArray()).filter((r) => r.deleted_at === null && r.active).length,
+    }),
+    [db, group.id],
+    { categories: 0, recurring: 0 },
+  )
 
   const loadInvites = () =>
     api<Invite[]>('GET', `/api/groups/${group.id}/invites`)
@@ -178,6 +190,26 @@ export function GroupMoreTab({ detail }: { detail: GroupDetail }) {
         />
       </ListGroup>
 
+      <ListGroup header="Expenses">
+        <ListRow
+          leading={icon(Tags)}
+          leadingWidth={20}
+          title="Categories"
+          subtitle={counts.categories ? `8 built in · ${counts.categories} custom` : '8 built in'}
+          onClick={() => setOpen({ kind: 'categories' })}
+          chevron
+        />
+        <ListRow
+          leading={icon(Repeat)}
+          leadingWidth={20}
+          title="Recurring expenses"
+          subtitle={counts.recurring ? `${counts.recurring} active` : 'None'}
+          onClick={() => setOpen({ kind: 'recurring' })}
+          chevron
+        />
+        <ListRow leading={icon(History)} leadingWidth={20} title="Activity" subtitle="Who added, changed or deleted what" to={`/groups/${group.id}/activity`} chevron />
+      </ListGroup>
+
       <ListGroup header="Members" footer="Placeholders stand in for friends without an account. When they join with an invite link, they take over their placeholder.">
         {active.map((m) => (
           <ListRow
@@ -269,6 +301,8 @@ export function GroupMoreTab({ detail }: { detail: GroupDetail }) {
         )}
       </div>
 
+      <CategoriesSheet open={open?.kind === 'categories'} onClose={close} groupId={group.id} />
+      <RecurringSheet open={open?.kind === 'recurring'} onClose={close} detail={detail} />
       <SettingsSheet open={open?.kind === 'settings'} onClose={close} detail={detail} onError={fail} />
       <SplitSheet open={open?.kind === 'split'} onClose={close} detail={detail} />
       <AddGhostSheet open={open?.kind === 'add-ghost'} onClose={close} groupId={group.id} />
@@ -333,6 +367,14 @@ function SettingsSheet({ open, onClose, detail, onError }: { open: boolean; onCl
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [photoBusy, setPhotoBusy] = useState(false)
   const file = useRef<HTMLInputElement>(null)
+  const hasMoney = useLiveQuery(
+    async () =>
+      (await db.expenses.where('group_id').equals(group.id).filter((x) => x.deleted_at === null).count()) +
+        (await db.settlements.where('group_id').equals(group.id).filter((x) => x.deleted_at === null).count()) >
+      0,
+    [db, group.id],
+    false,
+  )
   useEffect(() => {
     if (open) {
       setValue(initial())
@@ -404,7 +446,11 @@ function SettingsSheet({ open, onClose, detail, onError }: { open: boolean; onCl
             )}
           </div>
         </div>
-        <GroupFormFields value={value} onChange={setValue} errors={errors} />
+        <GroupFormFields value={value} onChange={setValue} errors={errors} currencyNote={
+            hasMoney && value.currency !== group.default_currency
+              ? `New expenses will be in ${value.currency}. Existing expenses and payments keep their currency, so balances are shown per currency.`
+              : undefined
+          } />
         <Button type="submit" size="lg">
           Save
         </Button>
@@ -583,28 +629,34 @@ function EmailInviteSheet({ open, onClose, onSend, busy }: { open: boolean; onCl
 /** Soft-leave with a warning when the balance isn't zero (SPEC §1.1). */
 function LeaveSheet({ open, onClose, detail, onLeft }: { open: boolean; onClose: () => void; detail: GroupDetail; onLeft: () => void }) {
   const { db } = useData()
-  const [net, setNet] = useState<number | null | undefined>(undefined)
+  const [nets, setNets] = useState<Net[] | null | undefined>(undefined)
   useEffect(() => {
     if (!open) return
-    setNet(undefined)
-    void groupBalances(db, detail.group.id).then((b) => setNet(b ? (b.get(detail.me.id) ?? 0) : null))
+    setNets(undefined)
+    void groupLedgers(db, detail.group.id).then((l) => setNets(l ? netsOf(l, detail.me.id) : null))
   }, [open, db, detail.group.id, detail.me.id])
-  const unsettled = net !== 0 && net !== undefined
-  const currency = detail.group.default_currency
+  const unsettled = nets === null || (nets !== undefined && nets.length > 0)
+  const owed = (nets ?? []).filter((n) => n.net > 0)
+  const owe = (nets ?? []).filter((n) => n.net < 0)
+  const list = (ns: Net[], sign: number) =>
+    ns.map((n, i) => (
+      <span key={n.currency}>
+        {i > 0 && (i === ns.length - 1 ? ' and ' : ', ')}
+        <Amount minor={sign * n.net} currency={n.currency} />
+      </span>
+    ))
   return (
     <Sheet open={open} onClose={onClose} title={`Leave ${detail.group.name}?`}>
       <div className="flex flex-col gap-4">
         {unsettled && (
           <div role="alert" className="rounded-md bg-warning-soft px-3 py-2 text-subhead text-warning">
-            {net === null ? (
+            {nets === null ? (
               "Your balance in this group couldn't be worked out. Check Balances before leaving."
-            ) : net > 0 ? (
-              <>
-                You're still owed <Amount minor={net} currency={currency} /> in this group. Settle up before leaving so nobody forgets.
-              </>
             ) : (
               <>
-                You still owe <Amount minor={-net} currency={currency} /> in this group. Settle up before leaving.
+                {owe.length > 0 && <>You still owe {list(owe, -1)} in this group. </>}
+                {owed.length > 0 && <>You're still owed {list(owed, 1)} in this group. </>}
+                Settle up before leaving{owe.length === 0 ? ' so nobody forgets' : ''}.
               </>
             )}
           </div>
@@ -615,7 +667,7 @@ function LeaveSheet({ open, onClose, detail, onLeft }: { open: boolean; onClose:
         <Button
           variant="destructive"
           size="lg"
-          disabled={net === undefined}
+          disabled={nets === undefined}
           onClick={async () => {
             await leaveGroup(db, detail.me)
             onClose()

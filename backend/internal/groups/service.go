@@ -17,6 +17,7 @@ import (
 
 	"github.com/gbrzeczek/splittr/backend/internal/config"
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
+	"github.com/gbrzeczek/splittr/backend/internal/fx"
 	"github.com/gbrzeczek/splittr/backend/internal/mail"
 	"github.com/gbrzeczek/splittr/backend/internal/storage"
 )
@@ -121,6 +122,9 @@ type Member struct {
 	Version             int64   `json:"version"`
 	UpdatedAt           int64   `json:"updated_at"`
 	DeletedAt           *int64  `json:"deleted_at"`
+	// PaymentInfo is the account's payment details (registered members
+	// only; never in audit snapshots or the guest view).
+	PaymentInfo []PaymentHandle `json:"payment_info,omitempty"`
 }
 
 func nullStr(n sql.NullString) *string {
@@ -236,3 +240,6 @@ func validClientID(id string) bool {
 	u, err := uuid.Parse(id)
 	return err == nil && u.Version() == 7 && u.String() == id
 }
+
+// FXTable returns the cached exchange-rate table.
+func (s *Service) FXTable(ctx context.Context) (fx.Table, error) { return fx.Load(ctx, s.q) }

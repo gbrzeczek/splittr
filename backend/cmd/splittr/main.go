@@ -16,6 +16,7 @@ import (
 	"github.com/gbrzeczek/splittr/backend/internal/config"
 	"github.com/gbrzeczek/splittr/backend/internal/db"
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
+	"github.com/gbrzeczek/splittr/backend/internal/fx"
 	"github.com/gbrzeczek/splittr/backend/internal/groups"
 	"github.com/gbrzeczek/splittr/backend/internal/mail"
 	"github.com/gbrzeczek/splittr/backend/internal/storage"
@@ -76,7 +77,17 @@ func run(log *slog.Logger) error {
 	}
 	srv.RegisterOnShutdown(handler.CloseStreams)
 
+	if cfg.FXURL != "" {
+		go fx.NewFetcher(sqlDB, cfg.FXURL, log).Run(ctx)
+	} else {
+		log.Warn("SPLITTR_FX_URL=off: exchange rates are not fetched; members enter rates by hand")
+	}
+
+	// Hourly housekeeping: expired auth rows and due recurring expenses.
 	go func() {
+		if err := groupSvc.RunRecurring(ctx); err != nil {
+			log.Warn("recurring expenses failed", "err", err)
+		}
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()
 		for {
@@ -86,6 +97,9 @@ func run(log *slog.Logger) error {
 			case <-t.C:
 				if err := authSvc.Cleanup(ctx); err != nil {
 					log.Warn("cleanup failed", "err", err)
+				}
+				if err := groupSvc.RunRecurring(ctx); err != nil {
+					log.Warn("recurring expenses failed", "err", err)
 				}
 			}
 		}
