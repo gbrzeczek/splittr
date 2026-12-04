@@ -10,10 +10,19 @@ import { notificationText, type PushPayload } from './lib/pushText'
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string | null }> }
 
-self.skipWaiting()
+// Do not call self.skipWaiting() unconditionally: activating a new worker while
+// an older page is still running purges the previous precache and breaks lazy
+// chunks (such as Charts) until reload. Instead, wait until all windows close
+// (next-launch update) or until a page explicitly requests SKIP_WAITING.
 clientsClaim()
 cleanupOutdatedCaches()
 precacheAndRoute(self.__WB_MANIFEST)
+
+self.addEventListener('message', (event) => {
+  if ((event.data as { type?: string } | null)?.type === 'SKIP_WAITING') {
+    void self.skipWaiting()
+  }
+})
 
 registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), { denylist: [/^\/api\//] }))
 
