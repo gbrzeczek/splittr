@@ -104,6 +104,7 @@ Category colors are decorative. Category names are always shown as text next to 
 | :--- | :--- | :--- | :--- | :--- |
 | `amount-hero` | 40 / 44 | 800 | −0.02em | *Spent by me* hero |
 | `amount-entry` | 48 / 52 | 800 | −0.02em | Quick Add amount |
+| `amount-chart` | 28 / 32 | 800 | −0.02em | Total in the centre of the category donut |
 | `title-large` | 30 / 36 | 800 | −0.02em | Large screen titles (group name, "Groups") |
 | `title` | 20 / 26 | 700 | −0.01em | Section and sheet titles |
 | `headline` | 17 / 22 | 600 | 0 | Inline nav title, sheet header |
@@ -292,18 +293,21 @@ Used for mutually exclusive modes: **Evenly / Exact / Percent / Shares / Items**
 - **Has attachment:** a 14px `paperclip` icon, also muted.
 - **Recurring:** a 14px `repeat` icon, also muted, on expenses a recurring rule created.
 - **Settlement rows** sit in the same feed: an `arrow-left-right` icon on a `--surface-2` tile, "Ola paid you", the note (or "Payment") as the secondary line (plus "· settles €3.00" when paid in another currency), and the paid amount in `body-strong` without a sign (payments are never spending).
-- **Feed grouping:** rows are grouped under date section headers ("FRI, DEC 4"), newest first. Trip-day headers and day totals arrive with Trip Intelligence (Phase 4).
+- **Feed grouping:** rows are grouped under date section headers, newest first. Inside a trip's dates the header reads "DAY 3 · FRI, DEC 4", otherwise "FRI, DEC 4"; the day's expense total sits right-aligned in `label` muted with amount anatomy (several currencies are joined with " + "; payments don't count). The guest view uses the same headers.
 - **Detail:** tapping a row opens a sheet with the amount, category and date, the rate line for foreign currencies ("1 USD = 0.921042 EUR · €88.42 locked on this expense"), *Paid by* and *Split* lists, items, notes, photos (3-column square thumbnails with a remove button, *Add photo*), then *History* (ghost), *Delete expense* (destructive) and *Edit* (primary).
 - **Swipe left** reveals Delete (destructive). Delete immediately soft-deletes and shows the Undo toast; there's no confirm dialog.
 
 ### 7.7 *Spent by me* hero card
 
+- **Placement:** top of the Expenses tab, above the feed.
 - **Card:** `--surface`, `--r-lg`, padding 16px.
-- **Row 1:** `label` "SPENT BY ME" on the left; on the right, a burn-rate `label` ("€58.97 / DAY") on trips with dates.
-- **Row 2:** the amount in `amount-hero`.
+- **Row 1:** `label` "SPENT BY ME" on the left; on the right, my burn-rate `label` ("€58.97 / DAY") on trips under way.
+- **Row 2:** the amount in `amount-hero`, in the group's current currency. Spending in other currencies follows as `subhead` muted lines ("+ $120.00 in USD"); they are never added together.
 - **Row 3 (only if a private budget is set):** a progress bar, 6px tall, capsule, `--surface-2` track.
   - Fill is `--accent` below 90%, `--warning` from 90–100%, and `--negative` over 100%.
   - The caption below it reads "69% of your private €600 budget", "€42.10 over your budget", and so on.
+- **No budget:** a ghost `sm` "Set a private budget" in place of Row 3.
+- **Budget sheet** (tap the bar or the ghost button): `title` "Private budget", one amount field "Budget in EUR" with the hint "Only you can see this…", a destructive "Remove budget" when one is set, and the `lg` primary "Save budget".
 - **Privacy:** the budget is never shown to other members, so the word "private" stays in the caption.
 
 ### 7.8 Balance display
@@ -333,6 +337,8 @@ Reached from **More → Expenses → Activity** (and *History* on an expense, or
 ### 7.9c More tab additions
 
 An **Expenses** group above Members: Categories (sheet listing this group's categories, then the built-ins; the category form has a name, a 5-column icon grid and the 8 color swatches as 44px circles), Recurring expenses (sheet with each rule's title, amount, "Every month · next on SAT, JAN 31", and Pause/Resume + Stop) and Activity.
+
+Below Expenses: an **Export** group ("Summary card" with `image`, opening the card preview sheet; "Spreadsheet (CSV)" with `file-spreadsheet`, which shares or downloads at once; footer "Made on this phone, so export works offline too.") and a **Notifications** group with one row, "Notify me about this group" (`bell`) and a trailing Switch (§7.20). The **summary card sheet** (large detent) shows the image at 4:5 on `--surface-2` ("Making the card…" while drawing), a caption saying what's in it, a secondary "Save image" and the `lg` primary "Share" (just "Save image" without Web Share).
 
 ### 7.9d Payment details (Account)
 
@@ -427,13 +433,20 @@ Guest View uses the same screens with these changes:
 
 ---
 
+### 7.20 Switch
+
+For on/off settings (notifications). A 51×31 capsule: `--accent` track when on, `--surface-2` when off, with a 27px `--surface` thumb and the thumb shadow; the thumb slides 200ms (no motion under reduced motion). It is a `role="switch"` button labelled like its row, with the hit area padded to 44px. Disabled: 40% opacity. **Account → Notifications** has "Notifications on this device" with a footer explaining the state (on; off on this device; blocked in settings; iPhone needs Add to Home Screen; not set up on this server).
+
 ## 8. Charts (Recharts)
+
+The Charts tab, top to bottom: a currency SegmentedControl when the group has several currencies (with a caption that they're never added together); **Summary** (Total spent with the expense count, Spent by me, Paid by me, Net balance with words); **Averages** (per expense, per person "Among 3 people in the splits", per day on trips "Day 3 of 7 · you €16.67 / day"; footer "Payments between members never count as spending."); then three chart cards: **By category**, **Spend per day** (or per month beyond 92 days) and **By person**. Each card has its `label` header and a ghost `sm` "Show as table" / "Show chart" toggle; under each chart a legend list gives names and values as text. The guest view shows the same without the "me" rows and series.
 
 - **Colors:** series use the category colors in §2.4. Members use avatar colors.
 - **Gridlines and axes:** horizontal gridlines only, 1px `--border`. Axis text is `caption` in `--text-muted`, with no axis lines.
-- **Bars:** top corners 4px radius, 60% band width.
-- **Donut:** 2px `--surface` stroke between slices, with the total in the centre in `amount-hero` at 28px.
-- **Daily burn line:** 2px `--accent` line, a 12%-opacity area fill, and an emphasized endpoint dot. The personal *spent by me* series is a dashed `--text-muted` line.
+- **Bars:** By person is a horizontal bar per person in their avatar color, end corners 4px radius, 60% band width; names on the left in `caption` muted.
+- **Donut:** 2px `--surface` stroke between slices, starting at 12 o'clock, with a "TOTAL" `label` and the total in `amount-chart` in the centre.
+- **Daily burn line:** 2px `--accent` monotone line, a 12%-opacity area fill, and an emphasized 5px endpoint dot (with a 2px `--surface` ring) on the last point. The personal *spent by me* series is a dashed `--text-muted` line. Y-axis ticks are compact currency ("$1.2K"); days without spend are plotted as zero. A caption names the biggest day.
+- **Motion:** charts animate in briefly; under `prefers-reduced-motion` they don't animate.
 - **Tooltips:** `--surface`, `--r-md`, popover shadow, tabular figures.
 - **Accessibility:** every chart has a visible legend with names and values. A "Show as table" toggle switches to a plain list, so color is never the only key.
 - **Settlements** are never plotted as spend (SPEC §1.3).
@@ -442,13 +455,14 @@ Guest View uses the same screens with these changes:
 
 ## 9. PNG summary card
 
-- **Format:** 1080 × 1350 px (4:5), which displays fully in WhatsApp, Signal and iMessage previews. It's rendered with `html-to-image` from an off-screen node built at fixed pixel sizes.
-- **Theme:** always light, independent of the device theme, so shared images look consistent.
+- **Format:** 1080 × 1350 px (4:5), which displays fully in WhatsApp, Signal and iMessage previews. It's drawn on the device with the Canvas 2D API at fixed pixel sizes (`frontend/src/features/exports/card.ts`).
+- **Theme:** always light, independent of the device theme, so shared images look consistent. Colors are read from the tokens under the `.theme-light` class in `tokens.css`, never hard-coded.
+- **Names:** real display names, never "You": the image is for other people.
 - **Layout:**
   1. Cobalt (`--accent`) header band, 280px tall. It holds the group photo (128px circle with a 6px white ring), the group name (64px / 800, white), and the trip dates (28px / 500, white at 80%).
-  2. Two stat blocks side by side on `--surface` cards: **Total spent** and **Spent by me**, each with a `label` and the amount at 72px / 800.
+  2. Two stat blocks side by side on `--surface` cards: **Total spent** and **Spent by me**, each with a `label` and the amount at 72px / 800 (shrunk to fit), in the group's current currency; other currencies follow as "+ $120.00" lines at 28px muted.
   3. **Settle up:** up to 5 simplified transfers ("Ola → Marek €48.20") at 32px, with avatars. If there are more, "+2 more in Splittr".
-  4. **By category:** a single horizontal stacked bar (48px tall, `--r-full`) with a legend of the top 4 categories plus "Other".
+  4. **By category:** a single horizontal stacked bar (48px tall, `--r-full`, 3px `--surface` gaps) with a two-column legend of the top 4 categories plus "Other" and their percentages (main currency; the header adds the code when there are several).
   5. Footer: the Splittr wordmark and the export date, in muted 24px text.
 - **Background:** `--bg`, with 48px outer padding.
 - **Fonts:** Inter must be loaded from the precached self-hosted files before capture, so the card renders correctly offline.
@@ -480,6 +494,6 @@ Guest View uses the same screens with these changes:
    ```
 2. Expose them to Tailwind as theme colors and radii (e.g. `bg-surface`, `text-muted`, `bg-accent-soft`, `rounded-lg` → `--r-lg`). Components never use Tailwind's default palette (`blue-600`, `gray-100`, …).
 3. Ship type styles as component classes or utilities (`text-amount-hero`, `text-label`, …) matching §3.
-4. Build shared components in `frontend/src/components/ui/`: `Button`, `Chip`, `SegmentedControl`, `Sheet`, `TabBar`, `AddButton`, `Avatar`, `AvatarStack`, `Amount`, `BalancePill`, `Toast`, `SyncPill`, `ListGroup`, `ListRow`, `ProgressBar`. Screens compose these and never restyle them ad hoc.
+4. Build shared components in `frontend/src/components/ui/`: `Button`, `Chip`, `SegmentedControl`, `Sheet`, `TabBar`, `AddButton`, `Avatar`, `AvatarStack`, `Amount`, `BalancePill`, `Toast`, `SyncPill`, `ListGroup`, `ListRow`, `ProgressBar`, `Switch`. Screens compose these and never restyle them ad hoc.
 5. **`Amount` component:** it takes `minor: bigint | number` (an integer), `currency`, and an optional `signed` / `effect`. It builds the display string from integer minor units with string operations and gets the separators and symbol position from `Intl.NumberFormat(locale, { style: 'currency', currency }).formatToParts`. It must **never** divide by 100 into a float (see AGENTS.md rule 3). It renders the major part, minor part and symbol as separate spans for the §3 amount anatomy, and gives a full accessible label ("owed to you, 86 euros 40 cents").
 6. **Mockups:** the approved reference mockups live in the Phase 0 design-directions page (Direction A, "Inset"). Where a mockup and this document disagree, this document wins.
