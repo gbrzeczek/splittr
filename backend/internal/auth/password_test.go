@@ -1,6 +1,8 @@
 package auth
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -38,5 +40,25 @@ func TestNewTokenIsRandomAndHashed(t *testing.T) {
 	}
 	if string(HashToken(a)) != string(ha) {
 		t.Fatal("hash mismatch")
+	}
+}
+
+func TestHashPasswordContextHonorsCancellation(t *testing.T) {
+	// Fill all global Argon2id slots so the next caller must wait.
+	for i := 0; i < cap(hashSlots); i++ {
+		hashSlots <- struct{}{}
+	}
+	defer func() {
+		for i := 0; i < cap(hashSlots); i++ {
+			<-hashSlots
+		}
+	}()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := HashPasswordContext(ctx, "correct horse"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("HashPasswordContext err = %v, want context.Canceled", err)
+	}
+	if _, err := VerifyPasswordContext(ctx, "correct horse", dummyHash); !errors.Is(err, context.Canceled) {
+		t.Fatalf("VerifyPasswordContext err = %v, want context.Canceled", err)
 	}
 }

@@ -1,21 +1,38 @@
 import { Fingerprint } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Button, TextField } from '../../components/ui'
 import { api, type Me } from '../../lib/api'
-import { returnPath } from '../../lib/returnPath'
+import { inviteTokenFromReturnPath, returnPath } from '../../lib/returnPath'
 import { AuthLayout } from './AuthLayout'
 import { useAuth } from './AuthProvider'
 import { isCancelled, passkeysSupported, signInWithPasskey } from './passkeys'
 import { FormError, useFieldErrors } from './useFieldErrors'
 
+type RegistrationMode = 'open' | 'invite_only' | 'closed'
+
 export function SignInScreen() {
   const { setMe } = useAuth()
   const navigate = useNavigate()
+  const hasInvite = inviteTokenFromReturnPath() !== null
+  const [regMode, setRegMode] = useState<RegistrationMode | null>(null)
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState<'password' | 'passkey' | null>(null)
   const errors = useFieldErrors()
+
+  useEffect(() => {
+    let cancelled = false
+    api<{ registration_mode?: RegistrationMode; invite_only?: boolean }>('GET', '/api/auth/config')
+      .then((cfg) => {
+        if (cancelled) return
+        setRegMode(cfg.registration_mode ?? (cfg.invite_only ? 'invite_only' : 'open'))
+      })
+      .catch(() => !cancelled && setRegMode('open'))
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const done = (me: Me) => {
     setMe(me)
@@ -59,12 +76,21 @@ export function SignInScreen() {
           <Link to="/forgot" className="flex min-h-11 items-center text-body-strong text-accent">
             Forgot password?
           </Link>
-          <p className="mt-2 text-subhead text-muted">
-            New here?{' '}
-            <Link to="/sign-up" className="font-semibold text-accent">
-              Create an account
-            </Link>
-          </p>
+          {regMode === 'closed' ? null : regMode === 'invite_only' && !hasInvite ? (
+            <p className="mt-2 text-subhead text-muted">
+              New here?{' '}
+              <Link to="/sign-up" className="font-semibold text-accent">
+                Join with an invite link
+              </Link>
+            </p>
+          ) : (
+            <p className="mt-2 text-subhead text-muted">
+              New here?{' '}
+              <Link to="/sign-up" className="font-semibold text-accent">
+                Create an account
+              </Link>
+            </p>
+          )}
         </>
       }
     >

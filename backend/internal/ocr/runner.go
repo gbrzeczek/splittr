@@ -90,19 +90,24 @@ func (s *Scanner) Scan(ctx context.Context, imgData []byte, hintCurrency string)
 		return Receipt{}, ErrDisabled
 	}
 
-	// Pre-process before taking the OCR slot so invalid images fail fast
-	// without blocking a running scan.
-	pngBytes, _, _, err := Preprocess(imgData)
-	if err != nil {
+	// Cheap header-only check before taking the OCR slot so invalid or
+	// oversized-dimension uploads fail fast without allocating pixel buffers.
+	if _, err := validateHeader(imgData); err != nil {
 		return Receipt{}, err
 	}
 
-	// Enforce concurrency = 1 across the entire server.
+	// Enforce concurrency = 1 across both full image decoding/pre-processing
+	// and the OCR subprocess so concurrent uploads cannot OOM a small host.
 	select {
 	case s.sem <- struct{}{}:
 		defer func() { <-s.sem }()
 	case <-ctx.Done():
 		return Receipt{}, ErrBusy
+	}
+
+	pngBytes, _, _, err := Preprocess(imgData)
+	if err != nil {
+		return Receipt{}, err
 	}
 
 	tmp, err := os.CreateTemp("", "splittr-ocr-*.png")

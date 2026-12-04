@@ -24,16 +24,20 @@ import (
 // Lifetimes.
 const (
 	// SessionTTL is 1 year (safely below browsers' 400-day cookie Max-Age cap).
-	SessionTTL       = 365 * 24 * time.Hour
-	sessionTouchStep = time.Hour // refresh sliding expiry & cookie at most this often
-	MagicLinkTTL     = 15 * time.Minute
-	ceremonyTTL      = 5 * time.Minute
+	SessionTTL        = 365 * 24 * time.Hour
+	sessionTouchStep  = time.Hour // refresh sliding expiry & cookie at most this often
+	MagicLinkTTL      = 15 * time.Minute
+	MagicLinkCooldown = 60 * time.Second // minimum interval between emailed links per account
+	maxLinksPerWindow = 3                // max emailed links per account within MagicLinkTTL
+	ceremonyTTL       = 5 * time.Minute
 )
 
 // Errors returned to API handlers.
 var (
 	ErrInvalidCredentials = errors.New("auth: invalid credentials")
 	ErrInvalidToken       = errors.New("auth: invalid or expired link")
+	ErrInviteRequired     = errors.New("auth: valid invite required")
+	ErrRegistrationClosed = errors.New("auth: registration closed")
 	ErrNoSession          = errors.New("auth: no session")
 	ErrLastSignInMethod   = errors.New("auth: cannot remove the last sign-in method")
 	ErrNotFound           = errors.New("auth: not found")
@@ -87,10 +91,68 @@ type RegisterInput struct {
 	Email           string // optional
 	Name            string // optional, defaults to the username
 	DefaultCurrency string // optional, defaults to EUR
+	InviteToken     string // required once at least one account exists
 }
 
-// Register creates an account with a password.
+// EffectiveRegistrationMode returns the active registration policy for new
+// sign-ups: "open", "invite_only", or "closed". In invite_only mode, an empty
+// database reports "open" so the first account can bootstrap the server.
+func (s *Service) EffectiveRegistrationMode(ctx context.Context) (string, error) {
+	switch s.cfg.RegistrationMode {
+	case config.RegistrationOpen:
+		return config.RegistrationOpen, nil
+	case config.RegistrationClosed:
+		return config.RegistrationClosed, nil
+	default:
+		hasUsers, err := s.q.UsersExist(ctx)
+		if err != nil {
+			return "", err
+		}
+		if !hasUsers {
+			return config.RegistrationOpen, nil
+		}
+		return config.RegistrationInviteOnly, nil
+	}
+}
+
+func (s *Service) checkInvite(ctx context.Context, q *dbq.Queries, token string, now int64) error {
+	switch s.cfg.RegistrationMode {
+	case config.RegistrationOpen:
+		return nil
+	case config.RegistrationClosed:
+		return ErrRegistrationClosed
+	}
+	hasUsers, err := q.UsersExist(ctx)
+	if err != nil {
+		return err
+	}
+	if !hasUsers {
+		return nil // first account bootstraps a fresh instance
+	}
+	token = strings.TrimSpace(token)
+	if token == "" || len(token) > 128 {
+		return ErrInviteRequired
+	}
+	ok, err := q.HasValidGroupInvite(ctx, dbq.HasValidGroupInviteParams{TokenHash: HashToken(token), ExpiresAt: now})
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrInviteRequired
+	}
+	return nil
+}
+
+// Register creates an account with a password. Once at least one account
+// exists, a valid group invite token is required; existing accounts are
+// unaffected.
 func (s *Service) Register(ctx context.Context, in RegisterInput) (dbq.User, error) {
+	// Gate on the invite before validating uniqueness or spending Argon2id CPU
+	// so uninvited callers cannot enumerate usernames/emails or starve logins.
+	if err := s.checkInvite(ctx, s.q, in.InviteToken, s.nowMs()); err != nil {
+		return dbq.User{}, err
+	}
+
 	username := NormalizeUsername(in.Username)
 	if err := validateUsername(username); err != nil {
 		return dbq.User{}, err
@@ -133,7 +195,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (dbq.User, err
 		}
 	}
 
-	hash, err := HashPassword(in.Password)
+	hash, err := HashPasswordContext(ctx, in.Password)
 	if err != nil {
 		return dbq.User{}, err
 	}
@@ -143,7 +205,18 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (dbq.User, err
 	}
 	now := s.nowMs()
 	id := uuid.Must(uuid.NewV7()).String()
-	err = s.q.CreateUser(ctx, dbq.CreateUserParams{
+	// Re-check invite/bootstrap atomically in a write transaction so two
+	// concurrent requests on an empty DB cannot both bypass invite-only.
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return dbq.User{}, err
+	}
+	defer tx.Rollback()
+	q := s.q.WithTx(tx)
+	if err := s.checkInvite(ctx, q, in.InviteToken, now); err != nil {
+		return dbq.User{}, err
+	}
+	err = q.CreateUser(ctx, dbq.CreateUserParams{
 		ID: id, Username: username, Email: email,
 		PasswordHash:    sql.NullString{String: hash, Valid: true},
 		Name:            name,
@@ -155,6 +228,9 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (dbq.User, err
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return dbq.User{}, &FieldError{"username", "taken", "That username or email is taken."}
 		}
+		return dbq.User{}, err
+	}
+	if err := tx.Commit(); err != nil {
 		return dbq.User{}, err
 	}
 	return s.q.GetUser(ctx, id)
@@ -222,7 +298,7 @@ func (s *Service) Login(ctx context.Context, identifier, password string) (dbq.U
 	if user.ID != "" && user.PasswordHash.Valid {
 		hash = user.PasswordHash.String
 	}
-	ok, err := VerifyPassword(password, hash)
+	ok, err := VerifyPasswordContext(ctx, password, hash)
 	if err != nil {
 		return dbq.User{}, err
 	}
@@ -320,7 +396,7 @@ func (s *Service) LogoutAll(ctx context.Context, userID string) error {
 // the account has one. All other sessions are signed out.
 func (s *Service) ChangePassword(ctx context.Context, user dbq.User, sessionID, current, next string) error {
 	if user.PasswordHash.Valid {
-		ok, err := VerifyPassword(current, user.PasswordHash.String)
+		ok, err := VerifyPasswordContext(ctx, current, user.PasswordHash.String)
 		if err != nil {
 			return err
 		}
@@ -331,7 +407,7 @@ func (s *Service) ChangePassword(ctx context.Context, user dbq.User, sessionID, 
 	if err := validatePassword(next); err != nil {
 		return err
 	}
-	hash, err := HashPassword(next)
+	hash, err := HashPasswordContext(ctx, next)
 	if err != nil {
 		return err
 	}
@@ -393,8 +469,25 @@ func (s *Service) sendEmailLink(ctx context.Context, email, purpose string) erro
 	if err != nil {
 		return err
 	}
-	token, hash := NewToken()
 	now := s.nowMs()
+	// Per-account cooldown + window cap so knowing an email cannot flood a
+	// user's inbox or drain MAIL_DAILY_LIMIT. Silently skip to preserve
+	// uniform 202 anti-enumeration responses.
+	if n, err := s.q.CountRecentMagicLinks(ctx, dbq.CountRecentMagicLinksParams{
+		UserID: user.ID, CreatedAt: now - MagicLinkCooldown.Milliseconds(),
+	}); err != nil {
+		return err
+	} else if n > 0 {
+		return nil
+	}
+	if n, err := s.q.CountRecentMagicLinks(ctx, dbq.CountRecentMagicLinksParams{
+		UserID: user.ID, CreatedAt: now - MagicLinkTTL.Milliseconds(),
+	}); err != nil {
+		return err
+	} else if n >= maxLinksPerWindow {
+		return nil
+	}
+	token, hash := NewToken()
 	if err := s.q.CreateMagicLink(ctx, dbq.CreateMagicLinkParams{
 		ID: uuid.Must(uuid.NewV7()).String(), TokenHash: hash, UserID: user.ID,
 		Purpose: purpose, CreatedAt: now, ExpiresAt: now + MagicLinkTTL.Milliseconds(),
@@ -443,7 +536,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, password string) (db
 	if err != nil {
 		return dbq.User{}, err
 	}
-	hash, err := HashPassword(password)
+	hash, err := HashPasswordContext(ctx, password)
 	if err != nil {
 		return dbq.User{}, err
 	}

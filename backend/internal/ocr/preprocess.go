@@ -19,9 +19,9 @@ import (
 const (
 	// MaxImageBytes caps a receipt image upload for OCR.
 	MaxImageBytes = 4 << 20
-	// maxPixels guards against decompression bombs.
-	maxDim    = 12000
-	maxPixels = 40_000_000
+	// maxPixels guards against decompression bombs (clients compress receipts to ≤1600px).
+	maxDim    = 8000
+	maxPixels = 20_000_000
 	// maxSide is the longest edge kept after resizing before OCR.
 	maxSide = 1800
 )
@@ -31,24 +31,33 @@ var (
 	ErrInvalidImage = errors.New("invalid image")
 )
 
-// Preprocess validates an uploaded receipt photo (JPEG, PNG, or WebP), applies
-// JPEG EXIF orientation, downscales to at most 1800 px on the longest side,
-// converts to contrast-normalized grayscale, and returns PNG bytes along with
-// the output dimensions.
-func Preprocess(data []byte) ([]byte, int, int, error) {
+// validateHeader checks size, sniffed MIME type, and image header dimensions
+// without allocating pixel buffers. Safe to call before taking the OCR slot.
+func validateHeader(data []byte) (string, error) {
 	if len(data) == 0 || len(data) > MaxImageBytes {
-		return nil, 0, 0, ErrInvalidImage
+		return "", ErrInvalidImage
 	}
 	mime := http.DetectContentType(data)
 	switch mime {
 	case "image/jpeg", "image/png", "image/webp":
 	default:
-		return nil, 0, 0, ErrInvalidImage
+		return "", ErrInvalidImage
 	}
-
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxDim || cfg.Height > maxDim || int64(cfg.Width)*int64(cfg.Height) > maxPixels {
-		return nil, 0, 0, ErrInvalidImage
+		return "", ErrInvalidImage
+	}
+	return mime, nil
+}
+
+// Preprocess validates an uploaded receipt photo (JPEG, PNG, or WebP), applies
+// JPEG EXIF orientation, downscales to at most 1800 px on the longest side,
+// converts to contrast-normalized grayscale, and returns PNG bytes along with
+// the output dimensions.
+func Preprocess(data []byte) ([]byte, int, int, error) {
+	mime, err := validateHeader(data)
+	if err != nil {
+		return nil, 0, 0, err
 	}
 
 	img, _, err := image.Decode(bytes.NewReader(data))

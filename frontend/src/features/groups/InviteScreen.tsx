@@ -38,8 +38,20 @@ export function InviteScreen() {
   const [preview, setPreview] = useState<Preview | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
   const [claim, setClaim] = useState(NEW)
+  const [regClosed, setRegClosed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [joinError, setJoinError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (me) return
+    let cancelled = false
+    api<{ registration_mode?: string }>('GET', '/api/auth/config')
+      .then((cfg) => !cancelled && setRegClosed(cfg.registration_mode === 'closed'))
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [me])
 
   // Arrived signed in: the post-sign-in detour (if any) is done.
   useEffect(() => {
@@ -103,15 +115,24 @@ export function InviteScreen() {
       <div className="flex flex-col gap-4">
         {people && <p className="text-subhead text-muted">Already in: {people}</p>}
         {!me ? (
-          <>
-            <p className="text-body">Create a free account (no email needed) or sign in to join.</p>
-            <Button size="lg" onClick={() => (setReturnPath(`/invite/${token}`), navigate('/sign-up'))}>
-              Create account
-            </Button>
-            <Button variant="ghost" onClick={() => (setReturnPath(`/invite/${token}`), navigate('/sign-in'))}>
-              I have an account
-            </Button>
-          </>
+          regClosed ? (
+            <>
+              <p className="text-body">Sign in with your account to join this group.</p>
+              <Button size="lg" onClick={() => (setReturnPath(`/invite/${token}`), navigate('/sign-in'))}>
+                Sign in
+              </Button>
+            </>
+          ) : (
+            <>
+              <p className="text-body">Create a free account (no email needed) or sign in to join.</p>
+              <Button size="lg" onClick={() => (setReturnPath(`/invite/${token}`), navigate('/sign-up'))}>
+                Create account
+              </Button>
+              <Button variant="ghost" onClick={() => (setReturnPath(`/invite/${token}`), navigate('/sign-in'))}>
+                I have an account
+              </Button>
+            </>
+          )
         ) : preview.already_member && preview.group_id ? (
           <>
             <p className="text-body">You're already in this group.</p>

@@ -31,3 +31,9 @@ export function clearReturnPath() {
     // storage unavailable
   }
 }
+
+/** If the pending post-sign-in return path is an invite link, returns its token. */
+export function inviteTokenFromReturnPath(): string | null {
+  const m = /^\/invite\/([A-Za-z0-9_-]{1,128})$/.exec(returnPath())
+  return m ? m[1] : null
+}

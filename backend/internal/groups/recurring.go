@@ -21,7 +21,12 @@ const (
 
 // maxCatchUp caps how many missed occurrences of one rule are created in a
 // single run (e.g. after the server was down for a long time).
-const maxCatchUp = 24
+const (
+	maxCatchUp                = 24
+	maxRecurringRulesPerGroup = 100
+	maxRecurringBatches       = 20
+	recurringBatchSize        = 100
+)
 
 // RecurringRule is a template that creates an expense every week, month or
 // year. Occurrence n falls on StartDate + n periods (months and years clamp
@@ -81,10 +86,39 @@ func Occurrence(start, cadence string, n int64) string {
 	return start
 }
 
-// firstFrom returns the index of the first occurrence on or after today.
+// firstFrom returns the index of the first occurrence on or after today in O(1)
+// time, avoiding per-period iteration inside a SQLite write transaction.
 func firstFrom(start, cadence, today string) int64 {
+	if start >= today {
+		return 0
+	}
+	s, err1 := time.Parse(time.DateOnly, start)
+	t, err2 := time.Parse(time.DateOnly, today)
+	if err1 != nil || err2 != nil {
+		return 0
+	}
 	var n int64
-	for n < 100_000 && Occurrence(start, cadence, n) < today {
+	switch cadence {
+	case CadenceWeekly:
+		days := int64(t.Sub(s) / (24 * time.Hour))
+		n = (days + 6) / 7
+	case CadenceMonthly:
+		months := int64((t.Year()-s.Year())*12 + int(t.Month()-s.Month()))
+		if months > 0 {
+			n = months - 1
+		}
+	case CadenceYearly:
+		years := int64(t.Year() - s.Year())
+		if years > 0 {
+			n = years - 1
+		}
+	default:
+		return 0
+	}
+	for n > 0 && Occurrence(start, cadence, n-1) >= today {
+		n--
+	}
+	for Occurrence(start, cadence, n) < today {
 		n++
 	}
 	return n
@@ -114,6 +148,19 @@ func (s *Service) createRecurring(ctx context.Context, q *dbq.Queries, user dbq.
 		return 0, &Error{409, "exists", "This recurring expense already exists.", ""}
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return 0, err
+	}
+	existing, err := q.ListGroupRecurringRules(ctx, g.ID)
+	if err != nil {
+		return 0, err
+	}
+	liveCount := 0
+	for _, r := range existing {
+		if !r.DeletedAt.Valid {
+			liveCount++
+		}
+	}
+	if liveCount >= maxRecurringRulesPerGroup {
+		return 0, &Error{409, "too_many", "A group can have at most 100 recurring expenses.", ""}
 	}
 	if !validCadence(p.Cadence) {
 		return 0, fieldErr("cadence", "invalid", "Choose weekly, monthly or yearly.")
@@ -291,20 +338,35 @@ func (s *Service) deleteRecurring(ctx context.Context, q *dbq.Queries, user dbq.
 // off and the change is journaled.
 func (s *Service) RunRecurring(ctx context.Context) error {
 	today := s.today()
-	rows, err := s.q.ListDueRecurringRules(ctx, today)
-	if err != nil {
-		return err
-	}
-	for _, r := range rows {
-		var n notifications
-		err := s.tx(ctx, func(_ *sql.Tx, q *dbq.Queries) error {
-			return s.runRule(ctx, q, r.ID, today, &n)
-		})
+	failed := map[string]bool{}
+	for batch := 0; batch < maxRecurringBatches; batch++ {
+		rows, err := s.q.ListDueRecurringRules(ctx, today)
 		if err != nil {
-			s.log.Warn("recurring rule failed", "rule", r.ID, "err", err)
-			continue
+			return err
 		}
-		s.flush(&n)
+		if len(rows) == 0 {
+			return nil
+		}
+		progressed := false
+		for _, r := range rows {
+			if failed[r.ID] {
+				continue
+			}
+			var n notifications
+			err := s.tx(ctx, func(_ *sql.Tx, q *dbq.Queries) error {
+				return s.runRule(ctx, q, r.ID, today, &n)
+			})
+			if err != nil {
+				failed[r.ID] = true
+				s.log.Warn("recurring rule failed", "rule", r.ID, "err", err)
+				continue
+			}
+			progressed = true
+			s.flush(&n)
+		}
+		if len(rows) < recurringBatchSize || !progressed {
+			return nil
+		}
 	}
 	return nil
 }

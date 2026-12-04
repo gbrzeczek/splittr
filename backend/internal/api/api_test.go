@@ -60,9 +60,10 @@ type env struct {
 }
 
 type opts struct {
-	dbPath    string
-	mailLimit int
-	ipHeader  string
+	dbPath           string
+	mailLimit        int
+	ipHeader         string
+	registrationMode string
 	// push configures VAPID keys and a dispatcher (env.push).
 	push bool
 	// ocrBin enables receipt scanning using the given binary path.
@@ -86,6 +87,8 @@ func newEnv(t *testing.T, o opts) *env {
 			return "http://localhost:" + port
 		case "SPLITTR_CLIENT_IP_HEADER":
 			return o.ipHeader
+		case "SPLITTR_REGISTRATION_MODE":
+			return o.registrationMode
 		}
 		return ""
 	})
@@ -194,16 +197,56 @@ func (c *client) register(username, password, email string) resp {
 	return c.do("POST", "/api/auth/register", map[string]string{"username": username, "password": password, "email": email})
 }
 
+func (c *client) registerWithInvite(username, password, email, inviteToken string) resp {
+	return c.do("POST", "/api/auth/register", map[string]string{
+		"username": username, "password": password, "email": email, "invite_token": inviteToken,
+	})
+}
+
+// seedInvite inserts an active multi-use group invite directly into SQLite
+// (under a hidden seed group, touching no sync_log rows or user memberships)
+// so tests setting up multiple independent accounts exercise the real
+// invite-only registration path.
+func (e *env) seedInvite() string {
+	e.t.Helper()
+	now := e.clock.UnixMilli()
+	token, hash := auth.NewToken()
+	seedUser := "00000000-0000-7000-8000-000000000001"
+	seedGroup := "00000000-0000-7000-8000-000000000002"
+	_, err := e.db.Exec(`INSERT OR IGNORE INTO users (id, username, name, default_currency, webauthn_handle, created_at, updated_at)
+		VALUES (?, '_seed', 'Seed', 'EUR', X'01', ?, ?)`, seedUser, now, now)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	_, err = e.db.Exec(`INSERT OR IGNORE INTO groups (id, name, kind, default_currency, created_by, created_at, version, updated_at)
+		VALUES (?, 'Seed', 'other', 'EUR', ?, ?, 1, ?)`, seedGroup, seedUser, now, now)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	_, err = e.db.Exec(`INSERT INTO group_invites (id, group_id, token_hash, created_by, created_at, expires_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, id7(), seedGroup, hash, seedUser, now, now+(14*24*time.Hour).Milliseconds())
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return token
+}
+
 func TestRegisterLoginMe(t *testing.T) {
 	e := newEnv(t, opts{})
 	c := e.client()
 
+	if r := c.do("GET", "/api/auth/config", nil); r.status != 200 || r.body["invite_only"] != false || r.body["registration_mode"] != "open" {
+		t.Fatalf("auth config before first user: %d %s", r.status, r.raw)
+	}
 	if r := c.do("GET", "/api/me", nil); r.status != 401 || r.errCode() != "unauthenticated" {
 		t.Fatalf("me before login: %d %s", r.status, r.raw)
 	}
 	r := c.register("Alice", "correct horse", "Alice@Example.com")
 	if r.status != 200 || r.body["username"] != "alice" || r.body["email"] != "alice@example.com" {
 		t.Fatalf("register: %d %s", r.status, r.raw)
+	}
+	if r := c.do("GET", "/api/auth/config", nil); r.status != 200 || r.body["invite_only"] != true || r.body["registration_mode"] != "invite_only" {
+		t.Fatalf("auth config after first user: %d %s", r.status, r.raw)
 	}
 	if r := c.do("GET", "/api/me", nil); r.status != 200 || r.body["username"] != "alice" || r.body["has_password"] != true {
 		t.Fatalf("me: %d %s", r.status, r.raw)
@@ -212,15 +255,21 @@ func TestRegisterLoginMe(t *testing.T) {
 		t.Fatal("me leaks password hash")
 	}
 
-	// Duplicate username (case-insensitive) and email.
+	// Without an invite token, further registrations are refused before uniqueness checks.
 	c2 := e.client()
-	if r := c2.register("ALICE", "another pass", ""); r.status != 422 || r.errCode() != "taken" {
+	if r := c2.register("ALICE", "another pass", ""); r.status != 403 || r.errCode() != "invite_required" {
+		t.Fatalf("uninvited register: %d %s", r.status, r.raw)
+	}
+
+	// With a valid invite: duplicate username (case-insensitive), email and short password.
+	inv := e.seedInvite()
+	if r := c2.registerWithInvite("ALICE", "another pass", "", inv); r.status != 422 || r.errCode() != "taken" {
 		t.Fatalf("dup username: %d %s", r.status, r.raw)
 	}
-	if r := c2.register("bob", "another pass", "alice@example.com"); r.status != 422 || r.errCode() != "taken" {
+	if r := c2.registerWithInvite("bob", "another pass", "alice@example.com", inv); r.status != 422 || r.errCode() != "taken" {
 		t.Fatalf("dup email: %d %s", r.status, r.raw)
 	}
-	if r := c2.register("bob", "short", ""); r.status != 422 || r.errCode() != "too_short" {
+	if r := c2.registerWithInvite("bob", "short", "", inv); r.status != 422 || r.errCode() != "too_short" {
 		t.Fatalf("short password: %d %s", r.status, r.raw)
 	}
 
@@ -394,8 +443,12 @@ func TestMagicLink(t *testing.T) {
 		t.Fatalf("reuse: %d %s", r.status, r.raw)
 	}
 
-	// Expiry.
+	// Expiry (advance past the 60s per-account cooldown so a fresh link is sent).
+	*e.clock = e.clock.Add(2 * time.Minute)
 	c.do("POST", "/api/auth/magic-link", map[string]string{"email": "alice@example.com"})
+	if n := len(e.mail.all()); n != 2 {
+		t.Fatalf("want 2 emails after cooldown, got %d", n)
+	}
 	_, token = lastLink(t, e)
 	*e.clock = e.clock.Add(16 * time.Minute)
 	if r := e.client().do("POST", "/api/auth/magic-link/verify", map[string]string{"token": token}); r.errCode() != "invalid_token" {
@@ -408,6 +461,10 @@ func TestMailDailyLimit(t *testing.T) {
 	e.client().register("alice", "correct horse", "alice@example.com")
 	c := e.client()
 	for i := 0; i < 4; i++ {
+		if i > 0 {
+			// Advance past the per-account magic-link cooldown so we exercise the daily quota.
+			*e.clock = e.clock.Add(2 * time.Minute)
+		}
 		if r := c.do("POST", "/api/auth/magic-link", map[string]string{"email": "alice@example.com"}); r.status != 202 {
 			t.Fatalf("request %d: %d", i, r.status)
 		}
@@ -622,6 +679,230 @@ func TestUnknownAPIRouteIsJSON404(t *testing.T) {
 	e := newEnv(t, opts{})
 	if r := e.client().do("GET", "/api/nope", nil); r.status != 404 || r.errCode() != "not_found" {
 		t.Fatalf("%d %s", r.status, r.raw)
+	}
+}
+
+func TestInviteOnlyRegistrationAndNameSanitization(t *testing.T) {
+	e := newEnv(t, opts{})
+	alice := e.client()
+
+	// First user bootstraps the server without an invite; newlines/tabs in name are collapsed.
+	r := alice.do("POST", "/api/auth/register", map[string]string{
+		"username": "alice", "password": "correct horse", "name": "  Alice\r\nSmith\tJr  ",
+	})
+	if r.status != 200 || r.body["name"] != "Alice Smith Jr" {
+		t.Fatalf("bootstrap register/sanitize: %d %s", r.status, r.raw)
+	}
+	if r := alice.do("PATCH", "/api/me", map[string]string{"name": "Alice\nPhish\r\nLink", "default_currency": "EUR"}); r.status != 200 || r.body["name"] != "Alice Phish Link" {
+		t.Fatalf("profile sanitize: %d %s", r.status, r.raw)
+	}
+
+	// Uninvited sign-up is rejected (missing or bogus token).
+	stranger := e.client()
+	if r := stranger.register("stranger", "correct horse", ""); r.status != 403 || r.errCode() != "invite_required" {
+		t.Fatalf("missing invite: %d %s", r.status, r.raw)
+	}
+	if r := stranger.registerWithInvite("stranger", "correct horse", "", "bogus-token"); r.status != 403 || r.errCode() != "invite_required" {
+		t.Fatalf("bogus invite: %d %s", r.status, r.raw)
+	}
+
+	// Create a real group invite from Alice and verify lifecycle checks.
+	g := alice.createGroup("Trip")
+	tok, ir := alice.invite(g.id, map[string]any{})
+	if ir.status != 200 || tok == "" {
+		t.Fatalf("invite: %d %s", ir.status, ir.raw)
+	}
+	invID := ir.body["invite"].(map[string]any)["id"].(string)
+
+	// Valid invite lets Bob create an account, and still lets Bob join the group afterwards.
+	bob := e.client()
+	if r := bob.registerWithInvite("bob", "correct horse", "", tok); r.status != 200 || r.body["username"] != "bob" {
+		t.Fatalf("invited register: %d %s", r.status, r.raw)
+	}
+	if r := bob.do("POST", "/api/invites/"+tok+"/accept", map[string]any{}); r.status != 200 {
+		t.Fatalf("accept invite after register: %d %s", r.status, r.raw)
+	}
+
+	// Revoking the invite prevents further registrations with it.
+	if r := alice.do("DELETE", "/api/groups/"+g.id+"/invites/"+invID, nil); r.status != 204 {
+		t.Fatalf("revoke: %d %s", r.status, r.raw)
+	}
+	if r := e.client().registerWithInvite("carol", "correct horse", "", tok); r.status != 403 || r.errCode() != "invite_required" {
+		t.Fatalf("revoked invite accepted: %d %s", r.status, r.raw)
+	}
+
+	// Expired invite is refused.
+	tok2, _ := alice.invite(g.id, map[string]any{})
+	*e.clock = e.clock.Add(15 * 24 * time.Hour)
+	if r := e.client().registerWithInvite("carol", "correct horse", "", tok2); r.status != 403 || r.errCode() != "invite_required" {
+		t.Fatalf("expired invite accepted: %d %s", r.status, r.raw)
+	}
+
+	// Soft-deleting the group invalidates its invites for registration too.
+	tok3, _ := alice.invite(g.id, map[string]any{})
+	alice.pushOK(mut{MutationID: id7(), EntityType: "group", EntityID: g.id, Op: "delete"})
+	if r := e.client().registerWithInvite("carol", "correct horse", "", tok3); r.status != 403 || r.errCode() != "invite_required" {
+		t.Fatalf("deleted group invite accepted: %d %s", r.status, r.raw)
+	}
+}
+
+func TestRegistrationModeFeatureFlag(t *testing.T) {
+	// Invalid SPLITTR_REGISTRATION_MODE fails config loading.
+	if _, err := config.Load(func(k string) string {
+		if k == "SPLITTR_REGISTRATION_MODE" {
+			return "bogus"
+		}
+		return ""
+	}); err == nil {
+		t.Fatal("expected error for invalid SPLITTR_REGISTRATION_MODE")
+	}
+
+	// open mode: multiple accounts can register without invites.
+	openEnv := newEnv(t, opts{registrationMode: "open"})
+	if r := openEnv.client().register("alice", "correct horse", ""); r.status != 200 {
+		t.Fatalf("open alice: %d %s", r.status, r.raw)
+	}
+	if r := openEnv.client().do("GET", "/api/auth/config", nil); r.status != 200 || r.body["registration_mode"] != "open" || r.body["invite_only"] != false {
+		t.Fatalf("open config: %d %s", r.status, r.raw)
+	}
+	if r := openEnv.client().register("bob", "correct horse", ""); r.status != 200 {
+		t.Fatalf("open bob without invite: %d %s", r.status, r.raw)
+	}
+
+	// closed mode: no new sign-ups (even with a valid invite), while existing accounts still sign in.
+	dbPath := filepath.Join(t.TempDir(), "shared.db")
+	setupEnv := newEnv(t, opts{dbPath: dbPath, registrationMode: "invite_only"})
+	alice := setupEnv.client()
+	if r := alice.register("alice", "correct horse", ""); r.status != 200 {
+		t.Fatalf("seed alice: %d %s", r.status, r.raw)
+	}
+	g := alice.createGroup("Trip")
+	tok, _ := alice.invite(g.id, map[string]any{})
+
+	closedEnv := newEnv(t, opts{dbPath: dbPath, registrationMode: "closed"})
+	if r := closedEnv.client().do("GET", "/api/auth/config", nil); r.status != 200 || r.body["registration_mode"] != "closed" || r.body["invite_only"] != false {
+		t.Fatalf("closed config: %d %s", r.status, r.raw)
+	}
+	if r := closedEnv.client().registerWithInvite("bob", "correct horse", "", tok); r.status != 403 || r.errCode() != "registration_closed" {
+		t.Fatalf("closed register should fail even with invite: %d %s", r.status, r.raw)
+	}
+	if r := closedEnv.client().do("POST", "/api/auth/login", map[string]string{"identifier": "alice", "password": "correct horse"}); r.status != 200 {
+		t.Fatalf("existing account login under closed mode: %d %s", r.status, r.raw)
+	}
+}
+
+func TestMagicLinkPerAccountCooldown(t *testing.T) {
+	e := newEnv(t, opts{ipHeader: "CF-Connecting-IP"})
+	e.client().register("alice", "correct horse", "alice@example.com")
+
+	// Rapid requests from distinct IPs hit the per-account 60s cooldown, still returning 202.
+	for i := 1; i <= 5; i++ {
+		c := e.client()
+		c.hdr["CF-Connecting-IP"] = "198.51.100." + itoa(int64(i))
+		if r := c.do("POST", "/api/auth/magic-link", map[string]string{"email": "alice@example.com"}); r.status != 202 {
+			t.Fatalf("req %d: %d", i, r.status)
+		}
+	}
+	if n := len(e.mail.all()); n != 1 {
+		t.Fatalf("cooldown should allow 1 email, got %d", n)
+	}
+
+	// Even advancing past the 60s cooldown, at most 3 emails are sent within 15 minutes.
+	for i := 0; i < 5; i++ {
+		*e.clock = e.clock.Add(2 * time.Minute)
+		c := e.client()
+		c.hdr["CF-Connecting-IP"] = "198.51.100." + itoa(int64(20+i))
+		if r := c.do("POST", "/api/auth/magic-link", map[string]string{"email": "alice@example.com"}); r.status != 202 {
+			t.Fatalf("window req %d: %d", i, r.status)
+		}
+	}
+	if n := len(e.mail.all()); n != 3 {
+		t.Fatalf("15-min cap should allow 3 emails, got %d", n)
+	}
+}
+
+func TestIPv6PrefixRateLimitAndPasswordRateLimit(t *testing.T) {
+	e := newEnv(t, opts{ipHeader: "CF-Connecting-IP"})
+	alice := e.client()
+	alice.hdr["CF-Connecting-IP"] = "2001:db8:abcd:1234::1"
+	alice.register("alice", "correct horse", "")
+
+	// Different host addresses inside the same /64 share one login rate-limit bucket.
+	for i := 1; i <= 10; i++ {
+		c := e.client()
+		c.hdr["CF-Connecting-IP"] = "2001:db8:abcd:1234::" + itoa(int64(i))
+		if r := c.do("POST", "/api/auth/login", map[string]string{"identifier": "unknown-" + itoa(int64(i)), "password": "wrong password"}); r.status != 401 {
+			t.Fatalf("attempt %d: %d %s", i, r.status, r.raw)
+		}
+	}
+	rotated := e.client()
+	rotated.hdr["CF-Connecting-IP"] = "2001:db8:abcd:1234:ffff:ffff:ffff:ffff"
+	if r := rotated.do("POST", "/api/auth/login", map[string]string{"identifier": "other", "password": "wrong password"}); r.status != 429 || r.errCode() != "rate_limited" {
+		t.Fatalf("IPv6 /64 rotation bypassed limit: %d %s", r.status, r.raw)
+	}
+
+	// A different /64 is unaffected.
+	otherSubnet := e.client()
+	otherSubnet.hdr["CF-Connecting-IP"] = "2001:db8:abcd:5678::1"
+	if r := otherSubnet.do("POST", "/api/auth/login", map[string]string{"identifier": "other", "password": "wrong password"}); r.status != 401 {
+		t.Fatalf("other /64 should not be limited: %d %s", r.status, r.raw)
+	}
+
+	// POST /api/auth/password is rate-limited per account.
+	for i := 0; i < 10; i++ {
+		if r := alice.do("POST", "/api/auth/password", map[string]string{"current_password": "wrong", "new_password": "battery staple"}); r.status != 422 {
+			t.Fatalf("password attempt %d: %d %s", i, r.status, r.raw)
+		}
+	}
+	if r := alice.do("POST", "/api/auth/password", map[string]string{"current_password": "wrong", "new_password": "battery staple"}); r.status != 429 || r.errCode() != "rate_limited" {
+		t.Fatalf("password change should be rate-limited: %d %s", r.status, r.raw)
+	}
+}
+
+func TestRateLimiterBoundsMemory(t *testing.T) {
+	rl := newRateLimiter(5, time.Minute)
+	rl.maxEntries = 100
+	for i := 0; i < 500; i++ {
+		rl.allow("k-" + itoa(int64(i)))
+	}
+	if n := len(rl.entries); n > 100 {
+		t.Fatalf("entries = %d, want <= 100", n)
+	}
+}
+
+func TestRecurringDateBoundsAndNoStarvation(t *testing.T) {
+	e := newEnv(t, opts{})
+	alice := e.client()
+	alice.signup("alice")
+	g := alice.createGroup("Flat")
+	*e.clock = time.Date(2026, 6, 15, 9, 0, 0, 0, time.UTC)
+
+	tmpl := map[string]any{
+		"title": "Rent", "notes": "", "category_id": "utilities", "original_amount_minor": 10000, "original_currency": "EUR",
+		"fx_rate_micros": 1000000, "payer_split_mode": "even", "payers": entries(g.ownerMember, 0),
+		"expense_split_mode": "even", "shares": entries(g.ownerMember, 0),
+	}
+
+	// Year 0001 start_date is rejected immediately.
+	bad := alice.push(mut{MutationID: id7(), EntityType: "recurring_rule", EntityID: id7(), Op: "create", Payload: map[string]any{
+		"group_id": g.id, "cadence": "weekly", "start_date": "0001-01-01", "template": tmpl,
+	}})
+	if bad[0]["status"] != "rejected" {
+		t.Fatalf("year 0001 should be rejected: %v", bad[0])
+	}
+
+	// Historical valid start_date (1970) computes firstFrom in O(1) and schedules >= today.
+	start := time.Now()
+	ok := alice.pushOK(mut{MutationID: id7(), EntityType: "recurring_rule", EntityID: id7(), Op: "create", Payload: map[string]any{
+		"group_id": g.id, "cadence": "weekly", "start_date": "1970-01-01", "template": tmpl,
+	}})
+	if time.Since(start) > time.Second {
+		t.Fatalf("firstFrom took too long: %s", time.Since(start))
+	}
+	ent := ok[0]["entity"].(map[string]any)
+	nextRun := ent["next_run_date"].(string)
+	if nextRun < "2026-06-15" {
+		t.Fatalf("next_run_date = %q, want >= 2026-06-15", nextRun)
 	}
 }
 

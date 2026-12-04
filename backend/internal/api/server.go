@@ -84,6 +84,7 @@ func New(cfg config.Config, a *auth.Service, g *groups.Service, p *push.Dispatch
 		})
 
 		r.Route("/auth", func(r chi.Router) {
+			r.Get("/config", s.handleAuthConfig)
 			r.With(limit(s.authLimiter, "register")).Post("/register", s.handleRegister)
 			r.With(limit(s.authLimiter, "login")).Post("/login", s.handleLogin)
 			r.With(limit(s.authLimiter, "magic")).Post("/magic-link", s.handleMagicLinkRequest)
@@ -97,7 +98,7 @@ func New(cfg config.Config, a *auth.Service, g *groups.Service, p *push.Dispatch
 			r.Group(func(r chi.Router) {
 				r.Use(s.requireSession)
 				r.Post("/logout-all", s.handleLogoutAll)
-				r.Post("/password", s.handleChangePassword)
+				r.With(limitUser(s.authLimiter, "password")).Post("/password", s.handleChangePassword)
 				r.Get("/passkeys", s.handlePasskeyList)
 				r.Post("/passkeys/register/begin", s.handlePasskeyRegisterBegin)
 				r.Post("/passkeys/register/finish", s.handlePasskeyRegisterFinish)

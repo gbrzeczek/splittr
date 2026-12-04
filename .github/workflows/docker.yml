@@ -86,6 +86,7 @@ jobs:
           TARGET: ${{ vars.DEPLOY_USER }}@${{ vars.DEPLOY_HOST }}
           DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/srv/splittr' }}
           SPLITTR_BASE_URL: ${{ vars.SPLITTR_BASE_URL }}
+          SPLITTR_REGISTRATION_MODE: ${{ vars.SPLITTR_REGISTRATION_MODE }}
           MAIL_FROM: ${{ vars.MAIL_FROM }}
           MAIL_DAILY_LIMIT: ${{ vars.MAIL_DAILY_LIMIT }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
@@ -95,7 +96,7 @@ jobs:
         run: |
           ssh_() { ssh -i ~/.ssh/id_deploy -o BatchMode=yes "$TARGET" "$@"; }
           ssh_ "mkdir -p '$DEPLOY_DIR'"
-          names="SPLITTR_BASE_URL MAIL_FROM MAIL_DAILY_LIMIT RESEND_API_KEY VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY VAPID_SUBJECT"
+          names="SPLITTR_BASE_URL SPLITTR_REGISTRATION_MODE MAIL_FROM MAIL_DAILY_LIMIT RESEND_API_KEY VAPID_PUBLIC_KEY VAPID_PRIVATE_KEY VAPID_SUBJECT"
           settings=""
           for name in $names; do
             value=${!name}

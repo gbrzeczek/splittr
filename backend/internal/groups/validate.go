@@ -60,13 +60,18 @@ func cleanCurrency(c string) (string, error) {
 	return c, nil
 }
 
-// validDate accepts a calendar date in YYYY-MM-DD form.
+// validDate accepts a calendar date in YYYY-MM-DD form within a reasonable
+// year range (1970..2100).
 func validDate(d string) bool {
 	if len(d) != 10 {
 		return false
 	}
-	_, err := time.Parse(time.DateOnly, d)
-	return err == nil
+	t, err := time.Parse(time.DateOnly, d)
+	if err != nil {
+		return false
+	}
+	y := t.Year()
+	return y >= 1970 && y <= 2100
 }
 
 // groupFields is the editable state of a group, validated as a whole.

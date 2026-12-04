@@ -102,7 +102,19 @@ func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 func (c *client) signup(username string) {
 	c.e.t.Helper()
-	if r := c.do("POST", "/api/auth/register", map[string]string{"username": username, "password": "correct horse", "name": strings.ToUpper(username[:1]) + username[1:]}); r.status != 200 {
+	body := map[string]string{
+		"username": username,
+		"password": "correct horse",
+		"name":     strings.ToUpper(username[:1]) + username[1:],
+	}
+	var count int
+	if err := c.e.db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&count); err != nil {
+		c.e.t.Fatal(err)
+	}
+	if count > 0 {
+		body["invite_token"] = c.e.seedInvite()
+	}
+	if r := c.do("POST", "/api/auth/register", body); r.status != 200 {
 		c.e.t.Fatalf("register %s: %d %s", username, r.status, r.raw)
 	}
 }

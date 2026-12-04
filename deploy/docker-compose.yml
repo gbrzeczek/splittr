@@ -29,8 +29,8 @@ services:
       # through Cloudflare Tunnel on the `web` network.
       SPLITTR_CLIENT_IP_HEADER: "CF-Connecting-IP"
     # Runtime app settings written by GitHub Actions from the `production`
-    # environment (SPLITTR_BASE_URL, RESEND_API_KEY, MAIL_FROM,
-    # MAIL_DAILY_LIMIT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT).
+    # environment (SPLITTR_BASE_URL, SPLITTR_REGISTRATION_MODE, RESEND_API_KEY,
+    # MAIL_FROM, MAIL_DAILY_LIMIT, VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT).
     env_file:
       - { path: .env.app, required: false }
     volumes:

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -19,6 +20,21 @@ const (
 	ctxClientIP ctxKey = iota
 	ctxSession
 )
+
+// normalizeRateLimitIP masks IPv6 addresses to their /64 prefix so a single
+// attacker cannot bypass per-IP rate limits by rotating interface IDs inside a
+// residential /64 subnet. IPv4-mapped IPv6 addresses are unmapped to IPv4.
+func normalizeRateLimitIP(raw string) string {
+	addr, err := netip.ParseAddr(strings.TrimSpace(raw))
+	if err != nil {
+		return raw
+	}
+	addr = addr.WithZone("").Unmap()
+	if addr.Is6() {
+		return netip.PrefixFrom(addr, 64).Masked().String()
+	}
+	return addr.String()
+}
 
 // clientIP resolves the visitor's address. Behind Cloudflare Tunnel the
 // configured header (CF-Connecting-IP) is trusted, because the container
@@ -36,6 +52,7 @@ func (s *Server) clientIP(next http.Handler) http.Handler {
 			}
 			ip = host
 		}
+		ip = normalizeRateLimitIP(ip)
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxClientIP, ip)))
 	})
 }
@@ -169,6 +186,21 @@ func limit(l *rateLimiter, bucket string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ok, retry := l.allow(bucket + "|" + ipFrom(r))
+			if !ok {
+				w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
+				writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many attempts. Try again in a few minutes.")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// limitUser applies a per-account rate limit (must run after requireSession).
+func limitUser(l *rateLimiter, bucket string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ok, retry := l.allow(bucket + "|u:" + current(r).user.ID)
 			if !ok {
 				w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
 				writeError(w, http.StatusTooManyRequests, "rate_limited", "Too many attempts. Try again in a few minutes.")
