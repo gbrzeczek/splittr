@@ -22,6 +22,15 @@
     { "name": "zero rate", "amount": 100, "from": "EUR", "to": "USD", "rate_micros": 0, "error": "invalid_input" },
     { "name": "malformed currency", "amount": 100, "from": "eur", "to": "USD", "rate_micros": 1000000, "error": "invalid_input" }
   ],
+  "cross_rate": [
+    { "name": "same quote is 1.0", "from": 1083400, "to": 1083400, "expected": 1000000 },
+    { "name": "base to quote is the quote", "from": 1000000, "to": 162600000, "expected": 162600000 },
+    { "name": "USD to PLN rounds down", "from": 1083400, "to": 4321500, "expected": 3988831 },
+    { "name": "PLN to USD rounds up", "from": 4321500, "to": 1083400, "expected": 250700 },
+    { "name": "JPY to EUR", "from": 162600000, "to": 1000000, "expected": 6150 },
+    { "name": "exact half rounds away from zero", "from": 2000000, "to": 1, "expected": 1 },
+    { "name": "zero rate", "from": 0, "to": 1000000, "error": "invalid_input" }
+  ],
   "allocate": [
     { "name": "even, no remainder", "total": 900, "seed": "s1", "parts": [{ "id": "a", "weight": 1 }, { "id": "b", "weight": 1 }, { "id": "c", "weight": 1 }], "expected": [300, 300, 300] },
     { "name": "weighted, exact", "total": 1000, "seed": "s1", "parts": [{ "id": "a", "weight": 1 }, { "id": "b", "weight": 3 }], "expected": [250, 750] },

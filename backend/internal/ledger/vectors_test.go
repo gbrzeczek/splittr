@@ -22,6 +22,13 @@ type vectors struct {
 		Expected   int64  `json:"expected"`
 		Error      string `json:"error"`
 	} `json:"convert"`
+	CrossRate []struct {
+		Name     string `json:"name"`
+		From     int64  `json:"from"`
+		To       int64  `json:"to"`
+		Expected int64  `json:"expected"`
+		Error    string `json:"error"`
+	} `json:"cross_rate"`
 	Allocate []struct {
 		Name  string `json:"name"`
 		Total int64  `json:"total"`
@@ -112,6 +119,10 @@ func TestVectors(t *testing.T) {
 	for _, c := range v.Convert {
 		got, err := Convert(c.Amount, c.From, c.To, c.RateMicros)
 		check(t, "convert/"+c.Name, got, err, c.Expected, c.Error)
+	}
+	for _, c := range v.CrossRate {
+		got, err := CrossRate(c.From, c.To)
+		check(t, "cross_rate/"+c.Name, got, err, c.Expected, c.Error)
 	}
 	for _, c := range v.Allocate {
 		parts := make([]Part, len(c.Parts))
