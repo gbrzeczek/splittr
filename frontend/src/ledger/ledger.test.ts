@@ -8,6 +8,7 @@ import {
   convert,
   crossRate,
   minorUnits,
+  settleUp,
   simplify,
   split,
   splitItems,
@@ -56,6 +57,9 @@ describe('shared/ledger_vectors.json', () => {
   })
   it('balances', () => {
     for (const v of vectors.balances) check(v, () => balances(v.members, v.expenses, v.settlements))
+  })
+  it('settle up', () => {
+    for (const v of vectors.settle_up) check(v, () => settleUp(v.members, v.expenses, v.settlements))
   })
   it('simplify', () => {
     for (const v of vectors.simplify) check(v, () => simplify(v.balances))

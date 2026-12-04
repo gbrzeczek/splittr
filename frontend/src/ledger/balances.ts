@@ -1,4 +1,6 @@
 import { LedgerError, MAX_SAFE, compareIds, inRange } from './core'
+import { validCurrency } from './currency'
+import type { Share } from './split'
 import type { ExpenseResult } from './expense'
 
 export interface Settlement {
@@ -130,4 +132,46 @@ function greedySettle(members: Balance[]): Transfer[] {
     bal[c].net -= amt
     bal[d].net += amt
   }
+}
+
+export interface CurrencyExpense {
+  currency: string
+  payers: Share[]
+  shares: Share[]
+}
+
+export interface CurrencySettlement extends Settlement {
+  currency: string
+}
+
+export interface CurrencyLedger {
+  currency: string
+  balances: Balance[]
+  transfers: Transfer[]
+}
+
+/** Mirrors ledger.SettleUp in Go: balances and transfers per currency, never converted. */
+export function settleUp(
+  members: readonly string[],
+  expenses: readonly CurrencyExpense[],
+  settlements: readonly CurrencySettlement[],
+): CurrencyLedger[] {
+  const exp = new Map<string, CurrencyExpense[]>()
+  const set = new Map<string, Settlement[]>()
+  for (const e of expenses) {
+    if (!validCurrency(e.currency)) throw new LedgerError('invalid_input')
+    exp.set(e.currency, [...(exp.get(e.currency) ?? []), e])
+  }
+  for (const s of settlements) {
+    if (!validCurrency(s.currency)) throw new LedgerError('invalid_input')
+    set.set(s.currency, [...(set.get(s.currency) ?? []), s])
+  }
+  const codes = [...new Set([...exp.keys(), ...set.keys()])].sort(compareIds)
+  const out: CurrencyLedger[] = []
+  for (const c of codes) {
+    const bal = balances(members, exp.get(c) ?? [], set.get(c) ?? [])
+    const transfers = simplify(bal)
+    if (transfers.length > 0) out.push({ currency: c, balances: bal, transfers })
+  }
+  return out
 }

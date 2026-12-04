@@ -123,6 +123,22 @@
       "members": ["a"], "expenses": [], "settlements": [{ "from": "a", "to": "a", "amount": 5 }],
       "error": "invalid_input" }
   ],
+  "settle_up": [
+    { "name": "currencies kept apart, settled one dropped",
+      "members": ["a", "b"],
+      "expenses": [
+        { "currency": "PLN", "payers": [{ "member_id": "a", "amount": 1000 }], "shares": [{ "member_id": "a", "amount": 500 }, { "member_id": "b", "amount": 500 }] },
+        { "currency": "EUR", "payers": [{ "member_id": "b", "amount": 400 }], "shares": [{ "member_id": "a", "amount": 200 }, { "member_id": "b", "amount": 200 }] },
+        { "currency": "USD", "payers": [{ "member_id": "a", "amount": 300 }], "shares": [{ "member_id": "b", "amount": 300 }] }
+      ],
+      "settlements": [{ "currency": "USD", "from": "b", "to": "a", "amount": 300 }],
+      "expected": [
+        { "currency": "EUR", "balances": [{ "member_id": "a", "net": -200 }, { "member_id": "b", "net": 200 }], "transfers": [{ "from": "a", "to": "b", "amount": 200 }] },
+        { "currency": "PLN", "balances": [{ "member_id": "a", "net": 500 }, { "member_id": "b", "net": -500 }], "transfers": [{ "from": "b", "to": "a", "amount": 500 }] }
+      ] },
+    { "name": "nothing recorded", "members": ["a"], "expenses": [], "settlements": [], "expected": [] },
+    { "name": "bad currency", "members": ["a", "b"], "expenses": [], "settlements": [{ "currency": "eur", "from": "a", "to": "b", "amount": 1 }], "error": "invalid_input" }
+  ],
   "simplify": [
     { "name": "nothing to settle", "balances": [{ "member_id": "a", "net": 0 }], "expected": [] },
     { "name": "one transfer", "balances": [{ "member_id": "a", "net": 300 }, { "member_id": "b", "net": 0 }, { "member_id": "c", "net": -300 }], "expected": [{ "from": "c", "to": "a", "amount": 300 }] },

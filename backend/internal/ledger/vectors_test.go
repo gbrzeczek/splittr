@@ -71,6 +71,14 @@ type vectors struct {
 		Expected    []Balance       `json:"expected"`
 		Error       string          `json:"error"`
 	} `json:"balances"`
+	SettleUp []struct {
+		Name        string               `json:"name"`
+		Members     []string             `json:"members"`
+		Expenses    []CurrencyExpense    `json:"expenses"`
+		Settlements []CurrencySettlement `json:"settlements"`
+		Expected    []CurrencyLedger     `json:"expected"`
+		Error       string               `json:"error"`
+	} `json:"settle_up"`
 	Simplify []struct {
 		Name     string     `json:"name"`
 		Balances []Balance  `json:"balances"`
@@ -147,6 +155,10 @@ func TestVectors(t *testing.T) {
 	for _, c := range v.Balances {
 		got, err := Balances(c.Members, c.Expenses, c.Settlements)
 		check(t, "balances/"+c.Name, got, err, c.Expected, c.Error)
+	}
+	for _, c := range v.SettleUp {
+		got, err := SettleUp(c.Members, c.Expenses, c.Settlements)
+		check(t, "settle_up/"+c.Name, got, err, c.Expected, c.Error)
 	}
 	for _, c := range v.Simplify {
 		got, err := Simplify(c.Balances)
