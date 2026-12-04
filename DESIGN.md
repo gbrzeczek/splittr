@@ -409,6 +409,12 @@ Top to bottom (medium-large detent):
 - **Content:** the app icon, "Install Splittr" (`body-strong`), and "Tap Share, then Add to Home Screen" with the Lucide `share` glyph inline.
 - **Dismiss:** a ghost "Not now" action. The dismissal is remembered per device.
 
+### 7.16a Notification offer
+
+- **When it shows:** on Groups, under the install helper, when push works on this device and server, the browser hasn't been asked yet, and the offer wasn't dismissed or notifications turned off here.
+- **Content:** a `--surface` inset card: a 36px `--accent-soft` tile with the `bell` icon, "Get notified about expenses" (`body-strong`), a `subhead` muted line saying what triggers them and that any group can be muted, then right-aligned ghost `sm` "Not now" and primary `sm` "Turn on".
+- **Turn on** opens the browser's permission prompt from the tap; the card goes away and a toast says "Notifications are on" or, if refused, that they're blocked and can be allowed in settings. **Not now** is remembered per device; Account → Notifications still turns them on later.
+
 ### 7.17 Guest View (`/g/:token`)
 
 Guest View uses the same screens with these changes:

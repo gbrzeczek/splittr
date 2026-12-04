@@ -83,6 +83,18 @@ async function setTheme(page, groupUrl, theme) {
   const browser = await chromium.launch()
   // Reduced motion: charts don't animate, so screenshots are stable.
   const ctx = await browser.newContext({ ...devices['iPhone 13'], acceptDownloads: true, reducedMotion: 'reduce' })
+  // Headless Chromium reports notification permission as "denied" up front.
+  // Stand in for a real phone: "default" until asked, then the answer
+  // (denied here), remembered across reloads.
+  const fakePermission = (answer) => {
+    const key = 'e2e.notificationPermission'
+    Object.defineProperty(Notification, 'permission', { configurable: true, get: () => localStorage.getItem(key) || 'default' })
+    Notification.requestPermission = async () => {
+      localStorage.setItem(key, answer)
+      return answer
+    }
+  }
+  await ctx.addInitScript(fakePermission, 'denied')
   const page = await ctx.newPage()
   page.on('pageerror', (e) => console.log('PAGEERROR', e.message))
   page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && console.log('CONSOLE', m.text()))
@@ -90,17 +102,41 @@ async function setTheme(page, groupUrl, theme) {
   const cfg = await (await fetch(BASE + '/api/health')).json()
   if (!cfg.ok) throw new Error('server not up')
 
-  const u = 'ana' + Date.now().toString(36)
-  await page.goto(BASE + '/sign-up')
-  await page.getByLabel('Username', { exact: true }).fill(u)
-  await page.getByLabel('Password', { exact: true }).fill('correct horse battery')
-  await page.getByLabel('Your name (optional)').fill('Ana')
-  await page.getByRole('button', { name: 'Create account' }).click()
-  await page.getByRole('heading', { name: 'Groups', exact: true }).waitFor()
-  log('signed up', u)
+  const signup = async (p, name) => {
+    const u = name.toLowerCase() + Date.now().toString(36)
+    await p.goto(BASE + '/sign-up')
+    await p.getByLabel('Username', { exact: true }).fill(u)
+    await p.getByLabel('Password', { exact: true }).fill('correct horse battery')
+    await p.getByLabel('Your name (optional)').fill(name)
+    await p.getByRole('button', { name: 'Create account' }).click()
+    await p.getByRole('heading', { name: 'Groups', exact: true }).waitFor()
+    return u
+  }
+  log('signed up', await signup(page, 'Ana'))
   const push = await page.evaluate(async () => (await fetch('/api/push/config')).json())
   if (!push.enabled || !push.public_key) throw new Error('push config: ' + JSON.stringify(push))
   log('push enabled on the server')
+
+  // Notifications are offered with a card; the browser prompt only follows
+  // "Turn on". "Not now" is remembered on the device.
+  const offer = (p) => p.getByRole('region', { name: 'Notifications' })
+  await offer(page).waitFor()
+  await page.screenshot({ path: SHOTS + 'p4-00-notification-offer.png' })
+  const otherCtx = await browser.newContext({ ...devices['iPhone 13'] })
+  await otherCtx.addInitScript(fakePermission, 'denied')
+  const other = await otherCtx.newPage()
+  await signup(other, 'Ola')
+  await offer(other).getByRole('button', { name: 'Not now' }).click()
+  await other.reload()
+  await other.getByRole('heading', { name: 'Groups', exact: true }).waitFor()
+  await other.waitForTimeout(500)
+  if (await offer(other).count()) throw new Error('offer shown again after Not now')
+  await other.context().close()
+  // Headless Chromium denies the permission request.
+  await offer(page).getByRole('button', { name: 'Turn on' }).click()
+  await expectText(page, 'Notifications are blocked')
+  await offer(page).waitFor({ state: 'detached' })
+  log('notification offer ok')
 
   // A trip that started two days ago (today is Day 3 of 7).
   await page.getByRole('button', { name: 'New group' }).click()

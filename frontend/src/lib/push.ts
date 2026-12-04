@@ -1,7 +1,8 @@
 // Web Push on this device (SPEC §1.5): opt-out. Once the browser grants
 // notification permission, the device subscribes automatically unless it was
-// turned off here. Permission is asked on the first tap after signing in
-// (browsers and iOS only allow asking from a user gesture). iOS supports push
+// turned off here. Permission is asked from an explicit "Turn on" tap on a
+// card in Groups (browsers and iOS only allow asking from a user gesture, and
+// a prompt with context is far less likely to be blocked). iOS supports push
 // only for home-screen apps (16.4+), where PushManager exists.
 
 import { useCallback, useEffect, useState } from 'react'
@@ -9,7 +10,7 @@ import { api } from './api'
 import { isIOSSafari, isStandalone } from './platform'
 
 const PREF = 'splittr.push.device' // 'off' = turned off on this device
-const ASKED = 'splittr.push.asked'
+const OFFER_DISMISSED = 'splittr.push.offerDismissed'
 const CONFIG = 'splittr.push.config'
 
 interface PushConfig {
@@ -115,35 +116,24 @@ export async function disableOnDevice(): Promise<void> {
   await sub.unsubscribe().catch(() => false)
 }
 
+/** Registers this device on start when push is already allowed. */
+export function startPush(): void {
+  if (pushSupported()) void syncSubscription().catch(() => undefined)
+}
+
 /**
- * Opt-out onboarding: asks for permission on the first tap after signing in
- * (once per device), then subscribes. Also re-registers on every start.
- * Returns a cleanup function.
+ * Whether to offer notifications (the Groups card): push works here and on
+ * the server, the browser hasn't been asked yet, and the offer wasn't
+ * dismissed or notifications turned off on this device.
  */
-export function startPush(): () => void {
-  if (!pushSupported()) return () => {}
-  void syncSubscription().catch(() => undefined)
-  if (Notification.permission !== 'default' || deviceOff() || read(ASKED)) return () => {}
-  const stop = () => document.removeEventListener('pointerup', onTap, true)
-  // Learn (and cache) whether the server has push before the first tap.
-  void config().then((c) => !c.enabled && stop())
-  function onTap() {
-    let enabled = false
-    try {
-      enabled = (JSON.parse(read(CONFIG) ?? '{}') as PushConfig).enabled === true
-    } catch {
-      enabled = false
-    }
-    if (!enabled) return
-    stop()
-    store(ASKED, '1')
-    // Still inside the tap, as iOS and Chrome require.
-    void Notification.requestPermission()
-      .then((p) => (p === 'granted' ? syncSubscription() : false))
-      .catch(() => undefined)
-  }
-  document.addEventListener('pointerup', onTap, true)
-  return stop
+export async function shouldOfferPush(): Promise<boolean> {
+  if (!pushSupported() || Notification.permission !== 'default' || deviceOff() || read(OFFER_DISMISSED)) return false
+  return (await config()).enabled
+}
+
+/** "Not now" on the offer: don't show it again on this device. */
+export function dismissPushOffer() {
+  store(OFFER_DISMISSED, '1')
 }
 
 export type PushStatus = 'loading' | 'unsupported' | 'install' | 'server-off' | 'blocked' | 'on' | 'off'

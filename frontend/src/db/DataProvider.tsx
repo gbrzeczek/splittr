@@ -50,9 +50,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
   }, [value])
 
-  // Web Push: register this device, and ask for permission on the first tap
-  // after signing in (opt-out, SPEC §1.5).
-  useEffect(() => (value ? startPush() : undefined), [value])
+  // Web Push: re-register this device when notifications are allowed.
+  useEffect(() => {
+    if (value) startPush()
+  }, [value])
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>
 }
