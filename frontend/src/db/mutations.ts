@@ -1,5 +1,5 @@
 import type { SplittrDB } from './database'
-import { recomputeExpense } from './expense'
+import { recomputeExpense, recomputeSettlement } from './expense'
 import type {
   Attachment,
   Cadence,
@@ -57,17 +57,21 @@ function created(e: OutboxEntry): Entity | undefined {
         ...meta,
       })
     case 'settlement':
-      return {
+      return recomputeSettlement({
         id: e.entity_id,
         group_id: p.group_id as string,
         from_member_id: p.from_member_id as string,
         to_member_id: p.to_member_id as string,
-        amount_minor: p.amount_minor as number,
+        original_amount_minor: p.original_amount_minor as number,
+        original_currency: p.original_currency as string,
+        fx_rate_micros: p.fx_rate_micros as number,
+        base_currency: p.base_currency as string,
+        base_amount_minor: 0,
         note: (p.note as string) ?? '',
         settled_at: p.settled_at as string,
         created_at: e.created_at,
         ...meta,
-      } satisfies Settlement
+      } satisfies Settlement)
     case 'category':
       return { id: e.entity_id, group_id: p.group_id as string, name: p.name as string, icon: p.icon as string, color: p.color as string, ...meta } satisfies Category
     case 'recurring_rule':
@@ -136,6 +140,7 @@ export function applyMutation(current: Entity | undefined, e: OutboxEntry): Enti
       return recomputeExpense(x as unknown as Expense)
     }
     case 'settlement':
+      return recomputeSettlement({ ...(current as Settlement), ...p } as Settlement)
     case 'category':
     case 'recurring_rule':
       return { ...current, ...p } as Entity
@@ -287,15 +292,18 @@ export function setExpenseDeleted(db: SplittrDB, x: Pick<Expense, 'id' | 'group_
 export interface SettlementInput {
   from_member_id: string
   to_member_id: string
-  amount_minor: number
+  original_amount_minor: number
+  original_currency: string
+  fx_rate_micros: number
+  base_currency: string
   note: string
   settled_at: string
 }
 
-export function createSettlement(db: SplittrDB, groupId: string, baseCurrency: string, input: SettlementInput): Promise<string> {
+export function createSettlement(db: SplittrDB, groupId: string, input: SettlementInput): Promise<string> {
   const id = uuidv7()
   return write(db, async () => {
-    await queue(db, { entity_type: 'settlement', entity_id: id, group_id: groupId, op: 'create', payload: { ...input, group_id: groupId, base_currency: baseCurrency } })
+    await queue(db, { entity_type: 'settlement', entity_id: id, group_id: groupId, op: 'create', payload: { ...input, group_id: groupId } })
     return id
   })
 }

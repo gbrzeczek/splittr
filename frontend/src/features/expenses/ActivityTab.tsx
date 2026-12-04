@@ -36,7 +36,7 @@ const money = (minor: unknown, currency: unknown) =>
   typeof minor === 'number' && typeof currency === 'string' ? formatAmount(minor, currency, { locale: userLocale() }).text : ''
 
 /** Human description of one audit event, with before → after details. */
-export function describeEntry(e: ActivityEntry, nameOf: (memberId: string) => string, categoryName: (id: string | null) => string, groupCurrency: string): { text: string; details: string[] } {
+export function describeEntry(e: ActivityEntry, nameOf: (memberId: string) => string, categoryName: (id: string | null) => string): { text: string; details: string[] } {
   const a = (e.after ?? e.before ?? {}) as Record<string, unknown>
   const b = (e.before ?? {}) as Record<string, unknown>
   const verb = { create: 'added', update: 'edited', delete: 'deleted', restore: 'restored' }[e.action]
@@ -64,10 +64,11 @@ export function describeEntry(e: ActivityEntry, nameOf: (memberId: string) => st
       return { text: `${verb} ${t} · ${money(a.base_amount_minor, a.base_currency)}${recurring}`, details }
     }
     case 'settlement': {
-      diff('Amount', (v) => money(v.amount_minor, groupCurrency))
+      diff('Amount', (v) => money(v.original_amount_minor, v.original_currency))
+      diff('Settles', (v) => money(v.base_amount_minor, v.base_currency))
       diff('Date', (v) => String(v.settled_at ?? ''))
       diff('Note', (v) => String(v.note ?? ''))
-      const what = `a payment: ${nameOf(String(a.from_member_id))} → ${nameOf(String(a.to_member_id))} ${money(a.amount_minor, groupCurrency)}`
+      const what = `a payment: ${nameOf(String(a.from_member_id))} → ${nameOf(String(a.to_member_id))} ${money(a.original_amount_minor, a.original_currency)}`
       return { text: `${e.action === 'create' ? 'recorded' : verb} ${what}`, details }
     }
     case 'category':
@@ -188,7 +189,16 @@ export function ActivityTab({ detail }: { detail: GroupDetail }) {
       const cur = await db.settlements.get(e.entity_id)
       if (!cur || cur.deleted_at !== null) return
       const b = e.before as unknown as Settlement
-      await updateSettlement(db, cur, { from_member_id: b.from_member_id, to_member_id: b.to_member_id, amount_minor: b.amount_minor, note: b.note, settled_at: b.settled_at })
+      await updateSettlement(db, cur, {
+        from_member_id: b.from_member_id,
+        to_member_id: b.to_member_id,
+        original_amount_minor: b.original_amount_minor,
+        original_currency: b.original_currency,
+        fx_rate_micros: b.fx_rate_micros,
+        base_currency: b.base_currency,
+        note: b.note,
+        settled_at: b.settled_at,
+      })
     }
     toast({ message: 'Earlier version restored' })
   }
@@ -226,7 +236,7 @@ export function ActivityTab({ detail }: { detail: GroupDetail }) {
       ) : (
         <ListGroup>
           {shown.map((e) => {
-            const d = describeEntry(e, nameOf, categoryName, group.default_currency)
+            const d = describeEntry(e, nameOf, categoryName)
             const canRestore = e.action === 'delete' && live.has(e.entity_id)
             const canRevert = e.action === 'update' && (e.entity_type === 'expense' || e.entity_type === 'settlement') && !live.has(e.entity_id)
             return (

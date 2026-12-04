@@ -2,8 +2,8 @@ import { ArrowRight, Copy, HandCoins } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Amount, Avatar, Button, ListGroup, ListRow, useToast } from '../../components/ui'
 import type { Member, PaymentHandle } from '../../db/types'
-import { simplify, type Transfer } from '../../ledger'
-import { computeBalances } from '../groups/balance'
+import type { Transfer } from '../../ledger'
+import { computeLedgers, netsOf } from '../groups/balance'
 import { NetBalancePill } from '../groups/GroupBits'
 import type { GroupDetail } from '../groups/queries'
 import { useGroupLedger } from './queries'
@@ -22,30 +22,25 @@ export async function copyText(text: string): Promise<boolean> {
 export function BalancesTab({ detail }: { detail: GroupDetail }) {
   const ledger = useGroupLedger(detail.group.id)
   const toast = useToast()
-  const { group, me, members, active } = detail
-  const currency = group.default_currency
+  const { me, members, active } = detail
   const [sheet, setSheet] = useState<{ prefill: SettlementPrefill | null } | null>(null)
 
-  const { nets, transfers } = useMemo(() => {
-    if (!ledger) return { nets: null, transfers: [] as Transfer[] }
-    const n = computeBalances(members.filter((m) => m.deleted_at === null).map((m) => m.id), ledger.expenses, ledger.settlements)
-    let t: Transfer[] = []
-    if (n) {
-      try {
-        t = simplify([...n].map(([member_id, net]) => ({ member_id, net })))
-      } catch {
-        t = []
-      }
-    }
-    return { nets: n, transfers: t }
+  // Balances are kept per currency (an expense counts in the currency the
+  // group had when it was added), so there is one set of transfers each.
+  const { ledgers, transfers } = useMemo(() => {
+    if (!ledger) return { ledgers: null, transfers: [] as CurrencyTransfer[] }
+    const l = computeLedgers(members.filter((m) => m.deleted_at === null).map((m) => m.id), ledger.expenses, ledger.settlements)
+    return { ledgers: l, transfers: (l ?? []).flatMap((c) => c.transfers.map((t) => ({ ...t, currency: c.currency }))) }
   }, [ledger, members])
 
   const byId = new Map(members.map((m) => [m.id, m]))
   const name = (id: string) => (id === me.id ? 'You' : (byId.get(id)?.display_name ?? 'Someone'))
-  const myNet = nets?.get(me.id) ?? 0
+  const nets = (id: string) => (ledgers ? netsOf(ledgers, id) : null)
+  const myNets = nets(me.id) ?? []
   const mine = transfers.find((t) => t.from === me.id || t.to === me.id)
+  const record = (t: CurrencyTransfer) => setSheet({ prefill: { from: t.from, to: t.to, amount: t.amount, currency: t.currency } })
   // Show active members, and anyone who left with money still open.
-  const listed = members.filter((m) => m.deleted_at === null && (m.left_at === null || (nets?.get(m.id) ?? 0) !== 0))
+  const listed = members.filter((m) => m.deleted_at === null && (m.left_at === null || (nets(m.id) ?? []).length > 0))
 
   const copy = async (h: PaymentHandle) => {
     toast({ message: (await copyText(h.value)) ? `Copied ${h.label}` : `${h.label}: ${h.value}` })
@@ -56,29 +51,40 @@ export function BalancesTab({ detail }: { detail: GroupDetail }) {
       <section className="mx-gutter flex items-center gap-3 rounded-lg bg-surface p-4">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="text-label uppercase text-muted">Net balance</span>
-          {myNet === 0 ? (
+          {myNets.length === 0 ? (
             <span className="text-headline text-muted">Settled up</span>
           ) : (
-            <span className={myNet > 0 ? 'text-headline text-positive' : 'text-headline text-negative'}>
-              <Amount minor={myNet} currency={currency} signed effect={myNet > 0 ? 'owed' : 'owe'} /> {myNet > 0 ? 'owed to you' : 'you owe'}
-            </span>
+            myNets.map(({ currency, net }) => (
+              <span key={currency} className={net > 0 ? 'text-headline text-positive' : 'text-headline text-negative'}>
+                <Amount minor={net} currency={currency} signed effect={net > 0 ? 'owed' : 'owe'} /> {net > 0 ? 'owed to you' : 'you owe'}
+              </span>
+            ))
           )}
         </div>
         <Button
           size="sm"
           variant="secondary"
           disabled={!mine}
-          onClick={() => mine && setSheet({ prefill: { from: mine.from, to: mine.to, amount: mine.amount } })}
+          onClick={() => mine && record(mine)}
         >
           Settle up
         </Button>
       </section>
 
-      <ListGroup header="Settle up" footer={transfers.length ? 'The fewest payments that settle everyone. Recording one updates balances for everybody.' : undefined}>
+      <ListGroup
+        header="Settle up"
+        footer={
+          transfers.length
+            ? ledgers && ledgers.length > 1
+              ? 'The fewest payments that settle everyone, per currency. A payment can be made in another currency at an exchange rate.'
+              : 'The fewest payments that settle everyone. Recording one updates balances for everybody.'
+            : undefined
+        }
+      >
         {transfers.length === 0 ? (
           <ListRow leading={<HandCoins size={20} strokeWidth={1.75} className="text-muted" aria-hidden />} leadingWidth={20} title="Everyone is settled up" />
         ) : (
-          transfers.map((t) => <SuggestionRow key={`${t.from}-${t.to}`} t={t} from={byId.get(t.from)} to={byId.get(t.to)} name={name} currency={currency} onCopy={copy} onRecord={() => setSheet({ prefill: { from: t.from, to: t.to, amount: t.amount } })} />)
+          transfers.map((t) => <SuggestionRow key={`${t.currency}-${t.from}-${t.to}`} t={t} from={byId.get(t.from)} to={byId.get(t.to)} name={name} onCopy={copy} onRecord={() => record(t)} />)
         )}
       </ListGroup>
 
@@ -90,7 +96,7 @@ export function BalancesTab({ detail }: { detail: GroupDetail }) {
             leadingWidth={40}
             title={m.id === me.id ? `${m.display_name} (you)` : m.display_name}
             subtitle={m.left_at !== null ? 'Left the group' : undefined}
-            trailing={<NetBalancePill net={nets?.get(m.id) ?? null} currency={currency} self={m.id === me.id} />}
+            trailing={<NetBalancePill nets={nets(m.id)} self={m.id === me.id} />}
           />
         ))}
         <ListRow title={<span className="text-accent">Record a payment</span>} onClick={() => setSheet({ prefill: null })} />
@@ -102,12 +108,13 @@ export function BalancesTab({ detail }: { detail: GroupDetail }) {
   )
 }
 
-function SuggestionRow({ t, from, to, name, currency, onCopy, onRecord }: {
-  t: Transfer
+type CurrencyTransfer = Transfer & { currency: string }
+
+function SuggestionRow({ t, from, to, name, onCopy, onRecord }: {
+  t: CurrencyTransfer
   from?: Member
   to?: Member
   name: (id: string) => string
-  currency: string
   onCopy: (h: PaymentHandle) => void
   onRecord: () => void
 }) {
@@ -120,7 +127,7 @@ function SuggestionRow({ t, from, to, name, currency, onCopy, onRecord }: {
         <ArrowRight size={16} strokeWidth={1.75} className="shrink-0 text-muted" aria-label="pays" role="img" />
         <Avatar id={t.to} name={to?.display_name ?? '?'} ghost={to?.user_id === null} size={32} />
         <span className="min-w-0 flex-1 truncate text-body-strong">{name(t.to)}</span>
-        <Amount minor={t.amount} currency={currency} className="shrink-0 text-body-strong" />
+        <Amount minor={t.amount} currency={t.currency} className="shrink-0 text-body-strong" />
       </div>
       <div className="flex items-center gap-2 pl-10">
         <div className="flex min-w-0 flex-1 flex-col">
@@ -135,7 +142,7 @@ function SuggestionRow({ t, from, to, name, currency, onCopy, onRecord }: {
             </span>
           ))}
         </div>
-        <Button size="sm" variant="secondary" onClick={onRecord} aria-label={`Record payment from ${name(t.from)} to ${name(t.to)}`}>
+        <Button size="sm" variant="secondary" onClick={onRecord} aria-label={`Record payment from ${name(t.from)} to ${name(t.to)} in ${t.currency}`}>
           Record payment
         </Button>
       </div>

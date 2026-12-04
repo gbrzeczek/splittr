@@ -87,7 +87,7 @@ export function ExpensesTab({ detail, onEdit }: { detail: GroupDetail; onEdit: (
                     />
                   </SwipeRow>
                 ) : (
-                  <SettlementRow s={i.s} people={people} me={me.id} currency={group.default_currency} pending={pending.has(i.s.id)} onOpen={() => setSettlement(i.s)} />
+                  <SettlementRow s={i.s} people={people} me={me.id} pending={pending.has(i.s.id)} onOpen={() => setSettlement(i.s)} />
                 )}
               </div>
             ))}

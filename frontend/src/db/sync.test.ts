@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { groupBalances } from '../features/groups/balance'
+import { groupLedgers, netsOf } from '../features/groups/balance'
 import { inviteTokenFrom } from '../features/groups/JoinLinkSheet'
 import { SplittrDB } from './database'
 import { computeExpense } from '../ledger'
@@ -178,21 +178,23 @@ describe('sync engine', () => {
 })
 
 describe('balances for the leave warning', () => {
-  it('are zero without expenses and follow local expenses and settlements', async () => {
+  it('are kept per currency and follow local expenses and settlements', async () => {
     const id = await createGroup(db, me, { name: 'Flat', kind: 'household', default_currency: 'EUR', trip_start_date: null, trip_end_date: null })
     const mine = (await db.members.where('group_id').equals(id).first())!
     const ola = await addGhost(db, id, 'Ola')
-    expect((await groupBalances(db, id))?.get(mine.id)).toBe(0)
+    const nets = async () => netsOf((await groupLedgers(db, id))!, mine.id)
+    expect(await nets()).toEqual([])
     const e1 = await createExpense(db, id, 'EUR', tmpl({ payers: [{ member_id: mine.id, input: 0 }], shares: [{ member_id: mine.id, input: 0 }, { member_id: ola, input: 0 }] }), me.id)
-    let b = await groupBalances(db, id)
-    expect(b?.get(mine.id)).toBe(500)
-    expect(b?.get(ola)).toBe(-500)
-    await createSettlement(db, id, 'EUR', { from_member_id: ola, to_member_id: mine.id, amount_minor: 500, note: '', settled_at: '2026-06-13' })
-    b = await groupBalances(db, id)
-    expect(b?.get(mine.id)).toBe(0)
+    expect(await nets()).toEqual([{ currency: 'EUR', net: 500 }])
+    // Ola pays 20 PLN towards the EUR balance at 0.25: settles 5.00 EUR.
+    await createSettlement(db, id, { from_member_id: ola, to_member_id: mine.id, original_amount_minor: 2000, original_currency: 'PLN', fx_rate_micros: 250_000, base_currency: 'EUR', note: '', settled_at: '2026-06-13' })
+    expect(await nets()).toEqual([])
+    // An expense in another currency opens a second balance.
+    await createExpense(db, id, 'PLN', tmpl({ original_currency: 'PLN', payers: [{ member_id: ola, input: 0 }], shares: [{ member_id: mine.id, input: 0 }, { member_id: ola, input: 0 }] }), me.id)
+    expect(await nets()).toEqual([{ currency: 'PLN', net: -500 }])
     // Deleted expenses don't count.
     await setExpenseDeleted(db, { id: e1, group_id: id }, true)
-    expect((await groupBalances(db, id))?.get(mine.id)).toBe(-500)
+    expect(await nets()).toEqual([{ currency: 'EUR', net: -500 }, { currency: 'PLN', net: -500 }])
   })
 })
 

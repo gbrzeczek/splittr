@@ -53,7 +53,8 @@ export function ExpenseSheet({ open, onClose, detail, editing }: {
   const fx = useFx()
   const categories = useCategories(detail.group.id)
   const { group, me, active, members } = detail
-  const base = group.default_currency
+  // New expenses count in the group's currency; an edited one keeps its own.
+  const base = editing?.base_currency ?? group.default_currency
   const locale = userLocale()
 
   // Rows: active members, plus anyone an edited expense already involves.

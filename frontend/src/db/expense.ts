@@ -1,5 +1,5 @@
-import { computeExpense, type Item } from '../ledger'
-import type { Expense, ExpenseItem, ExpenseTemplate, SplitEntry } from './types'
+import { RATE_SCALE, computeExpense, convert, type Item } from '../ledger'
+import type { Expense, ExpenseItem, ExpenseTemplate, Settlement, SplitEntry } from './types'
 
 // Local copy of the server's expense computation (backend/internal/groups
 // expenses.go): the TS ledger mirrors the Go one, so the amounts shown
@@ -75,5 +75,15 @@ export function templateOf(x: Expense): ExpenseTemplate {
     expense_split_mode: x.expense_split_mode,
     shares: x.shares.map((s) => ({ member_id: s.member_id, input: s.input })),
     items: x.items,
+  }
+}
+
+/** Recomputes a settlement's locked base amount (offline, before the server confirms). */
+export function recomputeSettlement(s: Settlement): Settlement {
+  try {
+    const rate = s.original_currency === s.base_currency ? Number(RATE_SCALE) : s.fx_rate_micros
+    return { ...s, fx_rate_micros: rate, base_amount_minor: convert(s.original_amount_minor, s.original_currency, s.base_currency, rate) }
+  } catch {
+    return s
   }
 }

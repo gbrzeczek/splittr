@@ -291,7 +291,7 @@ Used for mutually exclusive modes: **Evenly / Exact / Percent / Shares / Items**
 - **Pending sync:** a 14px `clock` icon in `--text-muted` after the title. Accessible label: "Waiting to sync".
 - **Has attachment:** a 14px `paperclip` icon, also muted.
 - **Recurring:** a 14px `repeat` icon, also muted, on expenses a recurring rule created.
-- **Settlement rows** sit in the same feed: an `arrow-left-right` icon on a `--surface-2` tile, "Ola paid you", the note (or "Payment") as the secondary line, and the amount in `body-strong` without a sign (payments are never spending).
+- **Settlement rows** sit in the same feed: an `arrow-left-right` icon on a `--surface-2` tile, "Ola paid you", the note (or "Payment") as the secondary line (plus "· settles €3.00" when paid in another currency), and the paid amount in `body-strong` without a sign (payments are never spending).
 - **Feed grouping:** rows are grouped under date section headers ("FRI, DEC 4"), newest first. Trip-day headers and day totals arrive with Trip Intelligence (Phase 4).
 - **Detail:** tapping a row opens a sheet with the amount, category and date, the rate line for foreign currencies ("1 USD = 0.921042 EUR · €88.42 locked on this expense"), *Paid by* and *Split* lists, items, notes, photos (3-column square thumbnails with a remove button, *Add photo*), then *History* (ghost), *Delete expense* (destructive) and *Edit* (primary).
 - **Swipe left** reveals Delete (destructive). Delete immediately soft-deletes and shows the Undo toast; there's no confirm dialog.
@@ -324,7 +324,7 @@ Used for mutually exclusive modes: **Evenly / Exact / Percent / Shares / Items**
 
 ### 7.9a Balances tab
 
-Top to bottom: a `--surface` card with `label` "NET BALANCE", my balance in `headline` with words, and an `sm` secondary "Settle up" (prefills my first suggested payment; disabled when settled); the **Settle up** list of suggestion rows (§7.9; "Everyone is settled up" when empty) with the footer "The fewest payments that settle everyone…"; then **Balances**, one row per member with their pill (people who left show while their balance isn't zero, subtitled "Left the group"), ending with an accent "Record a payment" row. The settlement sheet has From/To selects, Amount, Date, Note and the caption "Payments settle balances. They never count as spending."; editing adds a destructive "Delete payment" (Undo toast).
+Balances are per currency (SPEC §1.2). Top to bottom: a `--surface` card with `label` "NET BALANCE", my balance in `headline` with words (one line per currency), and an `sm` secondary "Settle up" (prefills my first suggested payment; disabled when settled); the **Settle up** list of suggestion rows (§7.9; "Everyone is settled up" when empty) with the footer "The fewest payments that settle everyone…" ("…per currency. A payment can be made in another currency at an exchange rate." with several currencies); then **Balances**, one row per member with their pill (stacked, one per currency) (people who left show while their balance isn't zero, subtitled "Left the group"), ending with an accent "Record a payment" row. The settlement sheet (large detent) has From/To selects, Amount with a "Paid in" currency select beside it, "Settles balance in", the exchange-rate field when they differ ("Exchange rate: 1 USD in EUR", hint "Settles €3.00, locked on the payment. ECB rate of …" or "Your rate."), Date, Note and the caption "Payments settle balances. They never count as spending."; editing adds a destructive "Delete payment" (Undo toast).
 
 ### 7.9b Activity log
 
@@ -336,7 +336,7 @@ An **Expenses** group above Members: Categories (sheet listing this group's cate
 
 ### 7.9d Payment details (Account)
 
-A **Payment details** group on Account lists my handles (`wallet` icon, label, value) and an accent row "Add IBAN, Revolut, BLIK…". The sheet edits up to five label/value pairs (labels suggest IBAN, Revolut, BLIK, PayPal), with the footer "Shown to people in your groups next to what they owe you, with one-tap copy. Never shown on guest links."
+A **Payment details** group on Account lists my handles (`wallet` icon, label, value) and an accent row "Add IBAN, Revolut, BLIK…". The sheet edits up to five label/value pairs (labels suggest IBAN, Revolut, BLIK, PayPal), with the footer "Optional. Shown next to what people owe you, with one-tap copy: to your groups and on their guest links." Blank rows are dropped, so saving none is fine.
 
 ### 7.10 Avatars
 
@@ -410,7 +410,7 @@ Guest View uses the same screens with these changes:
 - No swipe actions or edit affordances.
 - A neutral banner under the title: an inset `--surface-2` card with the `eye` icon, "View only · shared by Marek".
 - The More tab shows members and Appearance only.
-- Balances read in the third person ("Ola owes Marek €48.20"), since there is no "you": a **Settle up** list of the simplified transfers, then each member's pill ("is owed" / "owes"). Expense rows show the expense's total in place of "you lent / you owe", and there are no payment details or photos.
+- Balances read in the third person ("Ola owes Marek €48.20"), since there is no "you": a **Settle up** list of the simplified transfers per currency, each with the payee's payment details (if they added any) and a copy button ("Copy IBAN of Ana"), then each member's pills ("is owed" / "owes"). Expense rows show the expense's total in place of "you lent / you owe", and there are no photos.
 
 ### 7.18 Secret link sheet (invite and guest links)
 

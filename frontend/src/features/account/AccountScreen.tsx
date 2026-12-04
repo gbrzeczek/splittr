@@ -116,7 +116,7 @@ export function AccountScreen() {
           />
         </ListGroup>
 
-        <ListGroup header="Payment details" footer="Shown to people in your groups next to what they owe you, with one-tap copy. Never shown on guest links.">
+        <ListGroup header="Payment details" footer="Optional. Shown next to what people owe you, with one-tap copy: to your groups and on their guest links.">
           {(me.payment_info ?? []).map((h) => (
             <ListRow key={h.label + h.value} leading={<Wallet size={20} strokeWidth={1.75} className="text-muted" aria-hidden />} leadingWidth={20} title={h.label} subtitle={h.value} onClick={() => setPayOpen(true)} />
           ))}

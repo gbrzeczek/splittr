@@ -3,7 +3,7 @@ import { Amount, BalancePill, SyncPill, cx } from '../../components/ui'
 import { useData, useSyncStatus } from '../../db/DataProvider'
 import type { Group } from '../../db/types'
 import { avatarColorIndex } from '../../lib/hash'
-import { groupBalances } from './balance'
+import { groupLedgers, netsOf, type Net } from './balance'
 import { useGroupPhoto } from './photo'
 
 function initial(name: string) {
@@ -32,24 +32,31 @@ export function GroupAvatar({ group, size = 40 }: { group: Group; size?: 40 | 64
 }
 
 /**
- * Net balance pill with words, never color alone (DESIGN.md §7.8). `self`
- * says whose balance it is: "you owe" vs third person "owes".
+ * Net balance pills with words, never color alone (DESIGN.md §7.8): one
+ * per currency the member has an open balance in, stacked. `self` says
+ * whose balance it is: "you owe" vs third person "owes".
  */
-export function NetBalancePill({ net, currency, self = true }: { net: number | null; currency: string; self?: boolean }) {
-  if (net === null || net === 0) return <BalancePill tone="neutral">Settled up</BalancePill>
-  const words = net > 0 ? (self ? 'owed to you' : 'is owed') : self ? 'you owe' : 'owes'
+export function NetBalancePill({ nets, self = true }: { nets: readonly Net[] | null; self?: boolean }) {
+  if (!nets || nets.length === 0) return <BalancePill tone="neutral">Settled up</BalancePill>
   return (
-    <BalancePill tone={net > 0 ? 'positive' : 'negative'}>
-      <Amount minor={net} currency={currency} signed />
-      <span className="ml-1">{words}</span>
-    </BalancePill>
+    <span className="flex flex-col items-end gap-1">
+      {nets.map(({ currency, net }) => (
+        <BalancePill key={currency} tone={net > 0 ? 'positive' : 'negative'}>
+          <Amount minor={net} currency={currency} signed />
+          <span className="ml-1">{net > 0 ? (self ? 'owed to you' : 'is owed') : self ? 'you owe' : 'owes'}</span>
+        </BalancePill>
+      ))}
+    </span>
   )
 }
 
-/** My net balance in a group, live from the local ledger. */
-export function useMyNet(groupId: string, memberId: string): number | null | undefined {
+/** A member's balances in a group (per currency), live from the local ledger. */
+export function useMyNet(groupId: string, memberId: string): Net[] | null | undefined {
   const { db } = useData()
-  return useLiveQuery(async () => (await groupBalances(db, groupId))?.get(memberId) ?? null, [db, groupId, memberId])
+  return useLiveQuery(async () => {
+    const l = await groupLedgers(db, groupId)
+    return l ? netsOf(l, memberId) : null
+  }, [db, groupId, memberId])
 }
 
 /** Neutral offline/sync pill for the nav bar (DESIGN.md §7.15). */

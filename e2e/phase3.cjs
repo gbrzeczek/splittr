@@ -178,11 +178,11 @@ async function key(page, digits) {
   await page.getByRole('link', { name: 'Balances' }).click()
   await page.getByRole('button', { name: 'Copy IBAN' }).first().waitFor()
   await page.screenshot({ path: SHOTS + '05-balances.png' })
-  await page.getByRole('button', { name: 'Record payment from Ola to You' }).click()
+  await page.getByRole('button', { name: 'Record payment from Ola to You in USD' }).click()
   await dlg().getByRole('button', { name: 'Record payment' }).click()
   await expectText(page, 'Settlement recorded')
   await waitOutbox(page)
-  if (await page.getByRole('button', { name: 'Record payment from Ola to You' }).count()) throw new Error('Ola still owes')
+  if (await page.getByRole('button', { name: /Record payment from Ola to You/ }).count()) throw new Error('Ola still owes')
   log('settlement ok')
 
   // 8) Activity log entries
@@ -235,8 +235,48 @@ async function key(page, digits) {
   await expectText(guest, 'Museum')
   await guest.getByRole('link', { name: 'Balances' }).click()
   await expectText(guest, 'Marek owes Ana')
+  // Payment details (optional, added in step 2) are shown with copy.
+  await guest.getByRole('button', { name: 'Copy IBAN of Ana' }).first().waitFor()
   await guest.screenshot({ path: SHOTS + '08-guest.png' })
   log('guest view ok')
+
+  // 11) Change the group's currency: old expenses keep USD, new ones are
+  // in EUR, so balances are shown per currency. Settle the EUR balance
+  // with a payment made in USD at an exchange rate.
+  await page.goto(groupUrl + '/more')
+  await page.getByRole('button', { name: /Name, kind, currency/ }).click()
+  await dlg().getByLabel('Default currency').selectOption('EUR')
+  await expectText(page, 'Existing expenses and payments keep their currency')
+  await dlg().getByRole('button', { name: 'Save' }).click()
+  await dlg().waitFor({ state: 'detached' })
+  await waitOutbox(page)
+  await page.goto(groupUrl + '/expenses')
+  await page.getByRole('button', { name: 'Add expense' }).click()
+  await page.getByLabel('What was it for?').fill('Tram')
+  await key(page, '9')
+  await dlg().getByRole('button', { name: 'Add expense' }).click()
+  await dlg().waitFor({ state: 'detached' })
+  await waitOutbox(page)
+  await page.getByRole('link', { name: 'Balances' }).click()
+  await page.getByRole('button', { name: 'Record payment from Ola to You in EUR' }).waitFor()
+  await page.getByRole('button', { name: 'Record payment from Ola to You in USD' }).waitFor()
+  // Two currencies → two net lines on the card.
+  await expectText(page, 'per currency')
+  const eurRow = page.getByText('€3.00').first()
+  await eurRow.waitFor()
+  await page.screenshot({ path: SHOTS + '09-two-currencies.png' })
+  await page.getByRole('button', { name: 'Record payment from Ola to You in EUR' }).click()
+  await dlg().getByLabel('Paid in').selectOption('USD')
+  await dlg().getByLabel(/Exchange rate: 1 USD in EUR/).fill('0.5')
+  await dlg().getByLabel('Amount (USD)').fill('6')
+  await expectText(page, 'Settles €3.00, locked on the payment')
+  await page.screenshot({ path: SHOTS + '10-cross-currency-payment.png' })
+  await dlg().getByRole('button', { name: 'Record payment' }).click()
+  await expectText(page, 'Settlement recorded')
+  await waitOutbox(page)
+  await page.goto(groupUrl + '/expenses')
+  await expectText(page, 'settles €3.00')
+  log('currency change + cross-currency payment ok')
 
   await browser.close()
 })().catch((e) => {

@@ -169,11 +169,10 @@ export function ExpenseRow({ x, people, me, categories, pending, attachment, onO
 }
 
 /** A settlement in the feed: "Ola paid Marek". Never counts as spending. */
-export function SettlementRow({ s, people, me, currency, pending, onOpen }: {
+export function SettlementRow({ s, people, me, pending, onOpen }: {
   s: Settlement
   people: Map<string, Person>
   me: string | null
-  currency: string
   pending?: boolean
   onOpen?: () => void
 }) {
@@ -190,9 +189,12 @@ export function SettlementRow({ s, people, me, currency, pending, onOpen }: {
           </span>
           {pending && <Clock size={14} strokeWidth={1.75} className="shrink-0 text-muted" aria-label="Waiting to sync" role="img" />}
         </span>
-        <span className="truncate text-subhead text-muted">{s.note || 'Payment'}</span>
+        <span className="truncate text-subhead text-muted">
+          {s.note || 'Payment'}
+          {s.original_currency !== s.base_currency && ` · settles ${formatAmount(s.base_amount_minor, s.base_currency, { locale: userLocale() }).text}`}
+        </span>
       </span>
-      <Amount minor={s.amount_minor} currency={currency} className="shrink-0 text-body-strong" />
+      <Amount minor={s.original_amount_minor} currency={s.original_currency} className="shrink-0 text-body-strong" />
     </>
   )
   return onOpen ? (

@@ -103,8 +103,15 @@ export interface Settlement {
   group_id: string
   from_member_id: string
   to_member_id: string
-  /** Group currency minor units. */
-  amount_minor: number
+  /** What was paid, in original_currency. */
+  original_amount_minor: number
+  original_currency: string
+  /** 1 original = fx_rate_micros / 1e6 base; 1000000 when the currencies match. */
+  fx_rate_micros: number
+  /** The balance this payment settles. */
+  base_currency: string
+  /** Locked amount counted in balances (base_currency minor units). */
+  base_amount_minor: number
   note: string
   settled_at: string
   created_by?: string
