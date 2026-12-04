@@ -889,6 +889,30 @@ func (q *Queries) SetMemberRole(ctx context.Context, arg SetMemberRoleParams) er
 	return err
 }
 
+const shareLiveGroup = `-- name: ShareLiveGroup :one
+SELECT EXISTS (
+    SELECT 1
+    FROM group_members m1
+    JOIN group_members m2 ON m2.group_id = m1.group_id
+    JOIN groups g ON g.id = m1.group_id
+    WHERE m1.user_id = ? AND m1.left_at IS NULL AND m1.deleted_at IS NULL
+      AND m2.user_id = ? AND m2.left_at IS NULL AND m2.deleted_at IS NULL
+      AND g.deleted_at IS NULL
+)
+`
+
+type ShareLiveGroupParams struct {
+	UserID   sql.NullString
+	UserID_2 sql.NullString
+}
+
+func (q *Queries) ShareLiveGroup(ctx context.Context, arg ShareLiveGroupParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, shareLiveGroup, arg.UserID, arg.UserID_2)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const updateGroup = `-- name: UpdateGroup :exec
 UPDATE groups SET
     name = ?, kind = ?, default_currency = ?, trip_start_date = ?, trip_end_date = ?,

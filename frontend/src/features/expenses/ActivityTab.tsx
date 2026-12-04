@@ -85,7 +85,14 @@ export function describeEntry(e: ActivityEntry, nameOf: (memberId: string) => st
       if (e.action === 'create') return { text: `added ${String(a.display_name)}`, details }
       if (e.action === 'delete') return { text: `removed ${String(a.display_name)}`, details }
       if (e.before && !b.left_at && a.left_at) return { text: `${String(a.display_name)} left the group`, details }
-      if (e.before && b.user_id == null && a.user_id) return { text: `${String(a.display_name)} joined`, details }
+      if (e.before && b.user_id == null && a.user_id) {
+        const to = String(a.display_name)
+        const from = String(b.display_name ?? '')
+        if (e.actor_name && e.actor_name !== to) {
+          return { text: from && from !== to ? `linked ${from} to ${to}` : `linked ${to}`, details }
+        }
+        return { text: 'joined the group', details }
+      }
       diff('Name', (v) => String(v.display_name ?? ''))
       diff('Role', (v) => String(v.role ?? ''))
       return { text: `updated ${String(a.display_name)}`, details }

@@ -87,6 +87,17 @@ SELECT * FROM group_members
 WHERE group_id = ? AND user_id IS NOT NULL AND left_at IS NULL AND deleted_at IS NULL AND id != ?
 ORDER BY joined_at, id LIMIT 1;
 
+-- name: ShareLiveGroup :one
+SELECT EXISTS (
+    SELECT 1
+    FROM group_members m1
+    JOIN group_members m2 ON m2.group_id = m1.group_id
+    JOIN groups g ON g.id = m1.group_id
+    WHERE m1.user_id = ? AND m1.left_at IS NULL AND m1.deleted_at IS NULL
+      AND m2.user_id = ? AND m2.left_at IS NULL AND m2.deleted_at IS NULL
+      AND g.deleted_at IS NULL
+);
+
 -- Invites -------------------------------------------------------------------
 
 -- name: CreateInvite :exec
