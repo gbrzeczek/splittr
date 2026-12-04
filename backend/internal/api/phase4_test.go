@@ -415,3 +415,32 @@ func TestPrefsNudgeOnlyTheirOwner(t *testing.T) {
 	case <-time.After(300 * time.Millisecond):
 	}
 }
+
+// Imports send "quiet": the expenses and payments sync and are audited, but
+// nobody gets a Web Push alert per imported row.
+func TestQuietCreatesSendNoAlerts(t *testing.T) {
+	e := newEnv(t, opts{})
+	var events []push.Event
+	e.groups.Alert = func(ev push.Event) { events = append(events, ev) }
+	alice, bob := e.client(), e.client()
+	alice.signup("alice")
+	bob.signup("bob")
+	g := alice.createGroup("Imported")
+	bob.join(g.id, alice, "")
+	bobM := myMember(bob, g.id)
+
+	x, _ := expenseMut(g.id, map[string]any{"quiet": true, "payers": entries(g.ownerMember, 0), "shares": entries(g.ownerMember, 0, bobM, 0)})
+	st := mut{MutationID: id7(), EntityType: "settlement", EntityID: id7(), Op: "create", Payload: map[string]any{
+		"group_id": g.id, "from_member_id": bobM, "to_member_id": g.ownerMember, "original_amount_minor": 450,
+		"original_currency": "EUR", "fx_rate_micros": 1000000, "base_currency": "EUR", "note": "", "settled_at": "2026-06-14", "quiet": true,
+	}}
+	alice.pushOK(x, st)
+	if len(events) != 0 {
+		t.Fatalf("quiet creates alerted: %v", events)
+	}
+	loud, _ := expenseMut(g.id, map[string]any{"payers": entries(g.ownerMember, 0), "shares": entries(g.ownerMember, 0, bobM, 0)})
+	alice.pushOK(loud)
+	if len(events) != 1 {
+		t.Fatalf("got %d alerts for a normal create", len(events))
+	}
+}

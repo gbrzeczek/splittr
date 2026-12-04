@@ -427,3 +427,33 @@ export function restoreAttachment(db: SplittrDB, a: Attachment): Promise<void> {
 
 
 
+
+// --- Imports ------------------------------------------------------------------
+
+export interface ImportBatch {
+  /** Placeholders to create first (they're named in the rows below). */
+  ghosts: Array<{ id: string; name: string }>
+  expenses: Array<{ base_currency: string; template: ExpenseTemplate }>
+  settlements: SettlementInput[]
+}
+
+/**
+ * Queues a whole import (SPEC §1.4) in one local transaction, so it shows
+ * up all at once and syncs like any other edits. Rows are marked quiet:
+ * the server sends no Web Push alert for each.
+ */
+export function importBatch(db: SplittrDB, groupId: string, createdBy: string, batch: ImportBatch): Promise<void> {
+  return write(db, async () => {
+    for (const g of batch.ghosts) {
+      await queue(db, { entity_type: 'group_member', entity_id: g.id, group_id: groupId, op: 'create', payload: { group_id: groupId, display_name: g.name } })
+    }
+    for (const x of batch.expenses) {
+      const id = uuidv7()
+      await queue(db, { entity_type: 'expense', entity_id: id, group_id: groupId, op: 'create', payload: { ...x.template, group_id: groupId, base_currency: x.base_currency, quiet: true } })
+      await db.expenses.update(id, { created_by: createdBy })
+    }
+    for (const s of batch.settlements) {
+      await queue(db, { entity_type: 'settlement', entity_id: uuidv7(), group_id: groupId, op: 'create', payload: { ...s, group_id: groupId, quiet: true } })
+    }
+  })
+}

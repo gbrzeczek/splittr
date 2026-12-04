@@ -465,6 +465,9 @@ func (s *Service) createExpense(ctx context.Context, q *dbq.Queries, user dbq.Us
 		ExpenseTemplate
 		GroupID      string `json:"group_id"`
 		BaseCurrency string `json:"base_currency"`
+		// Quiet skips Web Push alerts (bulk imports); the change still
+		// syncs and is audited like any other.
+		Quiet bool `json:"quiet"`
 	}
 	if err := decodePayload(m.Payload, &p); err != nil {
 		return 0, err
@@ -496,7 +499,9 @@ func (s *Service) createExpense(ctx context.Context, q *dbq.Queries, user dbq.Us
 		return 0, err
 	}
 	n.add(g.ID, seq)
-	n.alert(push.ExpenseCreated, g.ID, m.EntityID, user.ID)
+	if !p.Quiet {
+		n.alert(push.ExpenseCreated, g.ID, m.EntityID, user.ID)
+	}
 	return seq, nil
 }
 

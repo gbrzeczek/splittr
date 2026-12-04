@@ -1,9 +1,10 @@
-import { Bell, Eye, FileSpreadsheet, History, Image, ImagePlus, Link2, LogOut, Mail, Repeat, Tags, Trash2, UserPlus, Users } from 'lucide-react'
+import { Bell, Eye, FileInput, FileSpreadsheet, History, Image, ImagePlus, Link2, LogOut, Mail, Repeat, Tags, Trash2, UserPlus, Users } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { CategoriesSheet, RecurringSheet } from '../expenses/ManageSheets'
 import { SummaryCardSheet, exportCsv } from '../exports/ExportSheets'
+import { SplitwiseImportSheet } from '../imports/ImportSheet'
 import {
   Amount,
   Avatar,
@@ -62,6 +63,7 @@ type Open =
   | { kind: 'categories' }
   | { kind: 'recurring' }
   | { kind: 'card' }
+  | { kind: 'import' }
   | null
 
 /** More tab (DESIGN.md §6.4): settings, members, invites, guest link. */
@@ -213,7 +215,7 @@ export function GroupMoreTab({ detail }: { detail: GroupDetail }) {
         <ListRow leading={icon(History)} leadingWidth={20} title="Activity" subtitle="Who added, changed or deleted what" to={`/groups/${group.id}/activity`} chevron />
       </ListGroup>
 
-      <ListGroup header="Export" footer="Made on this phone, so export works offline too.">
+      <ListGroup header="Import and export" footer="Done on this phone, so both work offline too.">
         <ListRow leading={icon(Image)} leadingWidth={20} title="Summary card" subtitle="An image to share in chats" onClick={() => setOpen({ kind: 'card' })} chevron />
         <ListRow
           leading={icon(FileSpreadsheet)}
@@ -228,6 +230,14 @@ export function GroupMoreTab({ detail }: { detail: GroupDetail }) {
               fail(e)
             }
           }}
+        />
+        <ListRow
+          leading={icon(FileInput)}
+          leadingWidth={20}
+          title="Import from Splitwise"
+          subtitle="Expenses and payments from a Splitwise export"
+          onClick={() => setOpen({ kind: 'import' })}
+          chevron
         />
       </ListGroup>
 
@@ -334,6 +344,7 @@ export function GroupMoreTab({ detail }: { detail: GroupDetail }) {
       <CategoriesSheet open={open?.kind === 'categories'} onClose={close} groupId={group.id} />
       <RecurringSheet open={open?.kind === 'recurring'} onClose={close} detail={detail} />
       <SummaryCardSheet open={open?.kind === 'card'} onClose={close} detail={detail} />
+      <SplitwiseImportSheet open={open?.kind === 'import'} onClose={close} detail={detail} />
       <SettingsSheet open={open?.kind === 'settings'} onClose={close} detail={detail} onError={fail} />
       <SplitSheet open={open?.kind === 'split'} onClose={close} detail={detail} />
       <AddGhostSheet open={open?.kind === 'add-ghost'} onClose={close} groupId={group.id} />
