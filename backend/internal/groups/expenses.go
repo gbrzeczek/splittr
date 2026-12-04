@@ -235,6 +235,9 @@ func splitErr(field string, err error) error {
 // expenseRules is the group context an expense is validated against.
 type expenseRules struct {
 	group dbq.Group
+	// base is the currency the expense is counted in: the group's currency
+	// for new expenses, and the expense's own one once stored.
+	base string
 	// members that may appear in splits (not removed).
 	members map[string]bool
 	// previous category id: a deleted custom category stays allowed on an
@@ -243,7 +246,7 @@ type expenseRules struct {
 }
 
 func newExpenseRules(ctx context.Context, q *dbq.Queries, g dbq.Group) (expenseRules, error) {
-	r := expenseRules{group: g, members: map[string]bool{}}
+	r := expenseRules{group: g, base: g.DefaultCurrency, members: map[string]bool{}}
 	ms, err := q.ListMembers(ctx, g.ID)
 	if err != nil {
 		return r, err
@@ -306,7 +309,7 @@ func (r expenseRules) validate(ctx context.Context, q *dbq.Queries, id string, t
 	if !ledger.ValidCurrency(t.OriginalCurrency) {
 		return computed{}, fieldErr("original_currency", "invalid", "Choose a valid currency.")
 	}
-	base := r.group.DefaultCurrency
+	base := r.base
 	if t.OriginalCurrency == base {
 		t.FxRateMicros = ledger.RateScale
 	} else if t.FxRateMicros <= 0 || t.FxRateMicros > ledger.MaxSafe {
@@ -478,10 +481,16 @@ func (s *Service) createExpense(ctx context.Context, q *dbq.Queries, user dbq.Us
 		}
 		return 0, &Error{409, "exists", "This expense already exists.", ""}
 	}
-	if p.BaseCurrency != g.DefaultCurrency {
-		return 0, &Error{409, "currency_changed", "The group's currency changed. Add the expense again.", "base_currency"}
+	// The client computed the split in the currency it saw as the group's;
+	// keep it even if the group's currency changed meanwhile.
+	base := strings.ToUpper(strings.TrimSpace(p.BaseCurrency))
+	if base == "" {
+		base = g.DefaultCurrency
 	}
-	seq, err := s.insertExpense(ctx, q, g, m.EntityID, p.ExpenseTemplate, optStr(user.ID), sql.NullString{}, m.MutationID)
+	if !ledger.ValidCurrency(base) {
+		return 0, fieldErr("base_currency", "invalid", "Choose a valid currency.")
+	}
+	seq, err := s.insertExpense(ctx, q, g, base, m.EntityID, p.ExpenseTemplate, optStr(user.ID), sql.NullString{}, m.MutationID)
 	if err != nil {
 		return 0, err
 	}
@@ -490,11 +499,12 @@ func (s *Service) createExpense(ctx context.Context, q *dbq.Queries, user dbq.Us
 }
 
 // insertExpense validates and stores a new expense and journals it.
-func (s *Service) insertExpense(ctx context.Context, q *dbq.Queries, g dbq.Group, id string, t ExpenseTemplate, createdBy, ruleID sql.NullString, mutationID string) (int64, error) {
+func (s *Service) insertExpense(ctx context.Context, q *dbq.Queries, g dbq.Group, base, id string, t ExpenseTemplate, createdBy, ruleID sql.NullString, mutationID string) (int64, error) {
 	rules, err := newExpenseRules(ctx, q, g)
 	if err != nil {
 		return 0, err
 	}
+	rules.base = base
 	c, err := rules.validate(ctx, q, id, t, true)
 	if err != nil {
 		return 0, err
@@ -583,6 +593,7 @@ func (s *Service) updateExpense(ctx context.Context, q *dbq.Queries, user dbq.Us
 		return 0, nil, err
 	}
 	rules.prevCategory = before.CategoryID
+	rules.base = before.BaseCurrency
 	c, err := rules.validate(ctx, q, before.ID, t, true)
 	if err != nil {
 		return 0, nil, err
@@ -636,9 +647,6 @@ func (s *Service) deleteExpense(ctx context.Context, q *dbq.Queries, user dbq.Us
 	restore := m.Op == "restore"
 	if (before.DeletedAt != nil) != restore {
 		return 0, nil, nil // already in the requested state
-	}
-	if restore && before.BaseCurrency != g.DefaultCurrency {
-		return 0, nil, &Error{409, "currency_changed", "The group's currency changed since this expense was deleted, so it can't be restored.", ""}
 	}
 	now := s.nowMs()
 	if err := q.SetExpenseDeleted(ctx, dbq.SetExpenseDeletedParams{DeletedAt: sql.NullInt64{Int64: now, Valid: !restore}, UpdatedAt: now, ID: before.ID}); err != nil {

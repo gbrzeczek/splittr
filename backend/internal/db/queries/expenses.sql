@@ -27,11 +27,6 @@ SELECT EXISTS (SELECT 1 FROM expenses WHERE id = ?);
 -- name: ListGroupExpenses :many
 SELECT * FROM expenses WHERE group_id = ? ORDER BY expense_date, id;
 
--- name: CountLiveGroupMoney :one
--- Live expenses and settlements of a group (the currency is locked while any exist).
-SELECT (SELECT COUNT(*) FROM expenses e WHERE e.group_id = sqlc.arg(group_id) AND e.deleted_at IS NULL)
-     + (SELECT COUNT(*) FROM settlements s WHERE s.group_id = sqlc.arg(group_id) AND s.deleted_at IS NULL);
-
 -- name: CreateExpense :exec
 INSERT INTO expenses (id, group_id, title, notes, category_id, expense_date, original_amount_minor,
                       original_currency, fx_rate_micros, base_currency, base_amount_minor,
@@ -104,12 +99,14 @@ SELECT * FROM settlements WHERE id = ?;
 SELECT * FROM settlements WHERE group_id = ? ORDER BY settled_at, id;
 
 -- name: CreateSettlement :exec
-INSERT INTO settlements (id, group_id, from_member_id, to_member_id, amount_minor, note, settled_at,
+INSERT INTO settlements (id, group_id, from_member_id, to_member_id, original_amount_minor, original_currency,
+                         fx_rate_micros, base_currency, base_amount_minor, note, settled_at,
                          created_by, created_at, version, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?);
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?);
 
 -- name: UpdateSettlement :exec
-UPDATE settlements SET from_member_id = ?, to_member_id = ?, amount_minor = ?, note = ?, settled_at = ?,
+UPDATE settlements SET from_member_id = ?, to_member_id = ?, original_amount_minor = ?, original_currency = ?,
+    fx_rate_micros = ?, base_currency = ?, base_amount_minor = ?, note = ?, settled_at = ?,
     version = version + 1, updated_at = ?
 WHERE id = ?;
 

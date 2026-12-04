@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
 	"github.com/gbrzeczek/splittr/backend/internal/ledger"
@@ -11,34 +12,43 @@ import (
 
 const maxNoteLen = 200
 
-// Settlement is a direct payment between two members, in the group's
-// currency. It never counts as spending.
+// Settlement is a direct payment between two members. It was paid in
+// OriginalCurrency and settles the balance in BaseCurrency, converted at
+// FxRateMicros into the locked BaseAmountMinor. It never counts as spending.
 type Settlement struct {
-	ID           string `json:"id"`
-	GroupID      string `json:"group_id"`
-	FromMemberID string `json:"from_member_id"`
-	ToMemberID   string `json:"to_member_id"`
-	AmountMinor  int64  `json:"amount_minor"`
-	Note         string `json:"note"`
-	SettledAt    string `json:"settled_at"`
-	CreatedBy    string `json:"created_by,omitempty"`
-	CreatedAt    int64  `json:"created_at"`
-	Version      int64  `json:"version"`
-	UpdatedAt    int64  `json:"updated_at"`
-	DeletedAt    *int64 `json:"deleted_at"`
+	ID                  string `json:"id"`
+	GroupID             string `json:"group_id"`
+	FromMemberID        string `json:"from_member_id"`
+	ToMemberID          string `json:"to_member_id"`
+	OriginalAmountMinor int64  `json:"original_amount_minor"`
+	OriginalCurrency    string `json:"original_currency"`
+	FxRateMicros        int64  `json:"fx_rate_micros"`
+	BaseCurrency        string `json:"base_currency"`
+	BaseAmountMinor     int64  `json:"base_amount_minor"`
+	Note                string `json:"note"`
+	SettledAt           string `json:"settled_at"`
+	CreatedBy           string `json:"created_by,omitempty"`
+	CreatedAt           int64  `json:"created_at"`
+	Version             int64  `json:"version"`
+	UpdatedAt           int64  `json:"updated_at"`
+	DeletedAt           *int64 `json:"deleted_at"`
 }
 
 func toSettlement(s dbq.Settlement) Settlement {
 	return Settlement{
 		ID: s.ID, GroupID: s.GroupID, FromMemberID: s.FromMemberID, ToMemberID: s.ToMemberID,
-		AmountMinor: s.AmountMinor, Note: s.Note, SettledAt: s.SettledAt, CreatedBy: s.CreatedBy,
-		CreatedAt: s.CreatedAt, Version: s.Version, UpdatedAt: s.UpdatedAt, DeletedAt: nullInt(s.DeletedAt),
+		OriginalAmountMinor: s.OriginalAmountMinor, OriginalCurrency: s.OriginalCurrency, FxRateMicros: s.FxRateMicros,
+		BaseCurrency: s.BaseCurrency, BaseAmountMinor: s.BaseAmountMinor, Note: s.Note, SettledAt: s.SettledAt,
+		CreatedBy: s.CreatedBy, CreatedAt: s.CreatedAt, Version: s.Version, UpdatedAt: s.UpdatedAt, DeletedAt: nullInt(s.DeletedAt),
 	}
 }
 
 type settlementFields struct {
 	from, to, note, date string
-	amount               int64
+	amount, rate         int64
+	currency, base       string
+	// baseAmount is computed by validate.
+	baseAmount int64
 }
 
 func (f *settlementFields) validate(rules expenseRules) error {
@@ -53,7 +63,23 @@ func (f *settlementFields) validate(rules expenseRules) error {
 		return fieldErr("to_member_id", "same_member", "Choose two different people.")
 	}
 	if f.amount <= 0 || f.amount > ledger.MaxSafe {
-		return fieldErr("amount_minor", "invalid", "Enter an amount above zero.")
+		return fieldErr("original_amount_minor", "invalid", "Enter an amount above zero.")
+	}
+	f.currency = strings.ToUpper(strings.TrimSpace(f.currency))
+	if !ledger.ValidCurrency(f.currency) {
+		return fieldErr("original_currency", "invalid", "Choose a valid currency.")
+	}
+	f.base = strings.ToUpper(strings.TrimSpace(f.base))
+	if !ledger.ValidCurrency(f.base) {
+		return fieldErr("base_currency", "invalid", "Choose a valid currency.")
+	}
+	if f.currency == f.base {
+		f.rate = ledger.RateScale
+	} else if f.rate <= 0 || f.rate > ledger.MaxSafe {
+		return fieldErr("fx_rate_micros", "invalid", "Enter an exchange rate above zero.")
+	}
+	if f.baseAmount, err = ledger.Convert(f.amount, f.currency, f.base, f.rate); err != nil || f.baseAmount <= 0 {
+		return fieldErr("fx_rate_micros", "invalid", "This exchange rate is out of range.")
 	}
 	if !validDate(f.date) {
 		return fieldErr("settled_at", "invalid", "Enter a date as YYYY-MM-DD.")
@@ -64,13 +90,15 @@ func (f *settlementFields) validate(rules expenseRules) error {
 
 func (s *Service) createSettlement(ctx context.Context, q *dbq.Queries, user dbq.User, m Mutation, n *notifications) (int64, error) {
 	var p struct {
-		GroupID      string `json:"group_id"`
-		FromMemberID string `json:"from_member_id"`
-		ToMemberID   string `json:"to_member_id"`
-		AmountMinor  int64  `json:"amount_minor"`
-		Note         string `json:"note"`
-		SettledAt    string `json:"settled_at"`
-		BaseCurrency string `json:"base_currency"`
+		GroupID             string `json:"group_id"`
+		FromMemberID        string `json:"from_member_id"`
+		ToMemberID          string `json:"to_member_id"`
+		OriginalAmountMinor int64  `json:"original_amount_minor"`
+		OriginalCurrency    string `json:"original_currency"`
+		FxRateMicros        int64  `json:"fx_rate_micros"`
+		BaseCurrency        string `json:"base_currency"`
+		Note                string `json:"note"`
+		SettledAt           string `json:"settled_at"`
 	}
 	if err := decodePayload(m.Payload, &p); err != nil {
 		return 0, err
@@ -87,20 +115,27 @@ func (s *Service) createSettlement(ctx context.Context, q *dbq.Queries, user dbq
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return 0, err
 	}
-	if p.BaseCurrency != "" && p.BaseCurrency != g.DefaultCurrency {
-		return 0, &Error{409, "currency_changed", "The group's currency changed. Record the payment again.", "base_currency"}
+	if p.BaseCurrency == "" {
+		p.BaseCurrency = g.DefaultCurrency
+	}
+	if p.OriginalCurrency == "" {
+		p.OriginalCurrency = p.BaseCurrency
 	}
 	rules, err := newExpenseRules(ctx, q, g)
 	if err != nil {
 		return 0, err
 	}
-	f := settlementFields{from: p.FromMemberID, to: p.ToMemberID, note: p.Note, date: p.SettledAt, amount: p.AmountMinor}
+	f := settlementFields{
+		from: p.FromMemberID, to: p.ToMemberID, note: p.Note, date: p.SettledAt,
+		amount: p.OriginalAmountMinor, currency: p.OriginalCurrency, rate: p.FxRateMicros, base: p.BaseCurrency,
+	}
 	if err := f.validate(rules); err != nil {
 		return 0, err
 	}
 	now := s.nowMs()
 	if err := q.CreateSettlement(ctx, dbq.CreateSettlementParams{
-		ID: m.EntityID, GroupID: g.ID, FromMemberID: f.from, ToMemberID: f.to, AmountMinor: f.amount,
+		ID: m.EntityID, GroupID: g.ID, FromMemberID: f.from, ToMemberID: f.to, OriginalAmountMinor: f.amount,
+		OriginalCurrency: f.currency, FxRateMicros: f.rate, BaseCurrency: f.base, BaseAmountMinor: f.baseAmount,
 		Note: f.note, SettledAt: f.date, CreatedBy: user.ID, CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		return 0, err
@@ -136,9 +171,12 @@ func (s *Service) updateSettlement(ctx context.Context, q *dbq.Queries, user dbq
 	var p struct {
 		FromMemberID opt[string] `json:"from_member_id"`
 		ToMemberID   opt[string] `json:"to_member_id"`
-		AmountMinor  opt[int64]  `json:"amount_minor"`
-		Note         opt[string] `json:"note"`
-		SettledAt    opt[string] `json:"settled_at"`
+		OriginalAmountMinor opt[int64]  `json:"original_amount_minor"`
+		OriginalCurrency    opt[string] `json:"original_currency"`
+		FxRateMicros        opt[int64]  `json:"fx_rate_micros"`
+		BaseCurrency        opt[string] `json:"base_currency"`
+		Note                opt[string] `json:"note"`
+		SettledAt           opt[string] `json:"settled_at"`
 	}
 	if err := decodePayload(m.Payload, &p); err != nil {
 		return 0, nil, err
@@ -150,10 +188,16 @@ func (s *Service) updateSettlement(ctx context.Context, q *dbq.Queries, user dbq
 	if st.DeletedAt.Valid {
 		return 0, nil, &Error{409, "deleted", "This payment was deleted.", ""}
 	}
-	f := settlementFields{from: st.FromMemberID, to: st.ToMemberID, note: st.Note, date: st.SettledAt, amount: st.AmountMinor}
+	f := settlementFields{
+		from: st.FromMemberID, to: st.ToMemberID, note: st.Note, date: st.SettledAt,
+		amount: st.OriginalAmountMinor, currency: st.OriginalCurrency, rate: st.FxRateMicros, base: st.BaseCurrency,
+	}
 	setIf(&f.from, p.FromMemberID)
 	setIf(&f.to, p.ToMemberID)
-	setIf(&f.amount, p.AmountMinor)
+	setIf(&f.amount, p.OriginalAmountMinor)
+	setIf(&f.currency, p.OriginalCurrency)
+	setIf(&f.rate, p.FxRateMicros)
+	setIf(&f.base, p.BaseCurrency)
 	setIf(&f.note, p.Note)
 	setIf(&f.date, p.SettledAt)
 	rules, err := newExpenseRules(ctx, q, g)
@@ -169,7 +213,8 @@ func (s *Service) updateSettlement(ctx context.Context, q *dbq.Queries, user dbq
 	}
 	now := s.nowMs()
 	if err := q.UpdateSettlement(ctx, dbq.UpdateSettlementParams{
-		FromMemberID: f.from, ToMemberID: f.to, AmountMinor: f.amount, Note: f.note, SettledAt: f.date, UpdatedAt: now, ID: st.ID,
+		FromMemberID: f.from, ToMemberID: f.to, OriginalAmountMinor: f.amount, OriginalCurrency: f.currency,
+		FxRateMicros: f.rate, BaseCurrency: f.base, BaseAmountMinor: f.baseAmount, Note: f.note, SettledAt: f.date, UpdatedAt: now, ID: st.ID,
 	}); err != nil {
 		return 0, nil, err
 	}

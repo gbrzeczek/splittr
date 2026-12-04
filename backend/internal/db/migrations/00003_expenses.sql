@@ -105,7 +105,11 @@ CREATE TABLE settlements (
     group_id       TEXT NOT NULL REFERENCES groups (id),
     from_member_id TEXT NOT NULL REFERENCES group_members (id),
     to_member_id   TEXT NOT NULL REFERENCES group_members (id),
-    amount_minor   INTEGER NOT NULL,                -- group base currency
+    original_amount_minor INTEGER NOT NULL,         -- what was paid, in original_currency
+    original_currency     TEXT NOT NULL,
+    fx_rate_micros        INTEGER NOT NULL,         -- 1 original = rate/1e6 base; 1000000 when equal
+    base_currency         TEXT NOT NULL,            -- the balance this payment settles
+    base_amount_minor     INTEGER NOT NULL,         -- locked amount counted in balances
     note           TEXT NOT NULL DEFAULT '',
     settled_at     TEXT NOT NULL,                   -- YYYY-MM-DD
     created_by     TEXT NOT NULL REFERENCES users (id),

@@ -209,18 +209,22 @@ type Session struct {
 }
 
 type Settlement struct {
-	ID           string
-	GroupID      string
-	FromMemberID string
-	ToMemberID   string
-	AmountMinor  int64
-	Note         string
-	SettledAt    string
-	CreatedBy    string
-	CreatedAt    int64
-	Version      int64
-	UpdatedAt    int64
-	DeletedAt    sql.NullInt64
+	ID                  string
+	GroupID             string
+	FromMemberID        string
+	ToMemberID          string
+	OriginalAmountMinor int64
+	OriginalCurrency    string
+	FxRateMicros        int64
+	BaseCurrency        string
+	BaseAmountMinor     int64
+	Note                string
+	SettledAt           string
+	CreatedBy           string
+	CreatedAt           int64
+	Version             int64
+	UpdatedAt           int64
+	DeletedAt           sql.NullInt64
 }
 
 type SyncLog struct {

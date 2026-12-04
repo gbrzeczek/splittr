@@ -73,7 +73,8 @@ func (s *Service) setGuestToken(ctx context.Context, user dbq.User, groupID stri
 }
 
 // GuestView is the read-only snapshot behind a guest link. It carries no
-// account ids, private budgets or link details.
+// account ids, private budgets or link details. Members' payment details
+// (which they chose to add) are shown so guests can pay them.
 type GuestView struct {
 	SharedBy    string        `json:"shared_by"`
 	Group       GuestGroup    `json:"group"`
@@ -81,10 +82,9 @@ type GuestView struct {
 	Expenses    []Expense     `json:"expenses"`    // live ones, without account ids
 	Settlements []Settlement  `json:"settlements"` // live ones, without account ids
 	Categories  []Category    `json:"categories"`  // custom categories (deleted ones still label old expenses)
-	// Balances and Transfers are computed on the server so the guest page
-	// needs no ledger state of its own.
-	Balances  []ledger.Balance  `json:"balances"`
-	Transfers []ledger.Transfer `json:"transfers"`
+	// Balances (per currency, with suggested transfers) are computed on the
+	// server so the guest page needs no ledger state of its own.
+	Balances []ledger.CurrencyLedger `json:"balances"`
 }
 
 // GuestGroup is the public part of a group.
@@ -105,6 +105,8 @@ type GuestMember struct {
 	DisplayName string `json:"display_name"`
 	Placeholder bool   `json:"placeholder"`
 	Left        bool   `json:"left"`
+	// PaymentInfo is omitted when the member's account has none.
+	PaymentInfo []PaymentHandle `json:"payment_info,omitempty"`
 }
 
 func errInvalidGuest() error {
@@ -146,28 +148,33 @@ func (s *Service) GuestSnapshot(ctx context.Context, token string) (GuestView, e
 			Photo: photoID(g.PhotoPath), Version: g.Version,
 		},
 		Members: []GuestMember{}, Expenses: []Expense{}, Settlements: []Settlement{}, Categories: []Category{},
-		Balances: []ledger.Balance{}, Transfers: []ledger.Transfer{},
+		Balances: []ledger.CurrencyLedger{},
 	}
 	ids := []string{}
+	pay := paymentCache{}
 	for _, m := range members {
 		if m.DeletedAt.Valid {
 			continue
 		}
 		ids = append(ids, m.ID)
-		v.Members = append(v.Members, GuestMember{ID: m.ID, DisplayName: m.DisplayName, Placeholder: !m.UserID.Valid, Left: m.LeftAt.Valid})
+		mm := toMember(m, "")
+		if err := pay.fill(ctx, s.q, &mm); err != nil {
+			return GuestView{}, err
+		}
+		v.Members = append(v.Members, GuestMember{ID: m.ID, DisplayName: m.DisplayName, Placeholder: !m.UserID.Valid, Left: m.LeftAt.Valid, PaymentInfo: mm.PaymentInfo})
 	}
 	var data PullResult
 	if err := s.fullGroupData(ctx, s.q, g.ID, &data); err != nil {
 		return GuestView{}, err
 	}
-	var effects []ledger.ExpenseResult
+	var effects []ledger.CurrencyExpense
 	for _, e := range data.Expenses {
 		if e.DeletedAt != nil {
 			continue
 		}
 		e.CreatedBy = nil
 		v.Expenses = append(v.Expenses, e)
-		r := ledger.ExpenseResult{BaseAmount: e.BaseAmountMinor}
+		r := ledger.CurrencyExpense{Currency: e.BaseCurrency}
 		for _, p := range e.Payers {
 			r.Payers = append(r.Payers, ledger.Share{MemberID: p.MemberID, Amount: p.AmountMinor})
 		}
@@ -176,21 +183,18 @@ func (s *Service) GuestSnapshot(ctx context.Context, token string) (GuestView, e
 		}
 		effects = append(effects, r)
 	}
-	var sts []ledger.Settlement
+	var sts []ledger.CurrencySettlement
 	for _, st := range data.Settlements {
 		if st.DeletedAt != nil {
 			continue
 		}
 		st.CreatedBy = ""
 		v.Settlements = append(v.Settlements, st)
-		sts = append(sts, ledger.Settlement{From: st.FromMemberID, To: st.ToMemberID, Amount: st.AmountMinor})
+		sts = append(sts, ledger.CurrencySettlement{Currency: st.BaseCurrency, From: st.FromMemberID, To: st.ToMemberID, Amount: st.BaseAmountMinor})
 	}
 	v.Categories = data.Categories
-	if bal, err := ledger.Balances(ids, effects, sts); err == nil {
-		v.Balances = append(v.Balances, bal...)
-		if tr, err := ledger.Simplify(bal); err == nil {
-			v.Transfers = append(v.Transfers, tr...)
-		}
+	if bal, err := ledger.SettleUp(ids, effects, sts); err == nil {
+		v.Balances = bal
 	} else {
 		s.log.Warn("guest balances", "group", g.ID, "err", err)
 	}

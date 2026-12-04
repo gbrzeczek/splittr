@@ -369,17 +369,9 @@ func (s *Service) updateGroup(ctx context.Context, q *dbq.Queries, user dbq.User
 	if err := f.validate(); err != nil {
 		return 0, nil, err
 	}
-	if f.currency != g.DefaultCurrency {
-		// Locked amounts are in the group's currency; changing it would
-		// silently mix currencies in balances.
-		live, err := q.CountLiveGroupMoney(ctx, g.ID)
-		if err != nil {
-			return 0, nil, err
-		}
-		if live > 0 {
-			return 0, nil, fieldErr("default_currency", "locked", "The currency can't change once the group has expenses or payments.")
-		}
-	}
+	// The currency may change at any time: existing expenses and payments
+	// keep the currency they were counted in, and balances are kept per
+	// currency.
 	if p.DefaultSplitMemberIDs.Set {
 		if err := checkSplitMembers(ctx, q, g.ID, f.defaultSplit); err != nil {
 			return 0, nil, err

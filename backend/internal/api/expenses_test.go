@@ -202,9 +202,9 @@ func TestExpenseMultiPayerMultiCurrencyMatchesLedger(t *testing.T) {
 	if r := alice.push(bad)[0]; r["error"].(map[string]any)["code"] != "invalid_member" {
 		t.Fatalf("stranger in split: %v", r)
 	}
-	bad, _ = expenseMut(g.id, map[string]any{"payers": entries(a, 0), "shares": entries(a, 0), "base_currency": "USD"})
-	if r := alice.push(bad)[0]; r["error"].(map[string]any)["code"] != "currency_changed" {
-		t.Fatalf("stale base currency: %v", r)
+	bad, _ = expenseMut(g.id, map[string]any{"payers": entries(a, 0), "shares": entries(a, 0), "base_currency": "EURO"})
+	if r := alice.push(bad)[0]; r["error"].(map[string]any)["code"] != "invalid" {
+		t.Fatalf("bad base currency: %v", r)
 	}
 }
 
@@ -249,7 +249,7 @@ func TestExpenseAuthorization(t *testing.T) {
 		t.Fatalf("upload: %d %s", r.status, r.raw)
 	}
 	sm := mut{MutationID: id7(), EntityType: "settlement", EntityID: id7(), Op: "create", Payload: map[string]any{
-		"group_id": g.id, "from_member_id": g.ownerMember, "to_member_id": myMember(bob, g.id), "amount_minor": 100, "settled_at": "2026-06-14",
+		"group_id": g.id, "from_member_id": g.ownerMember, "to_member_id": myMember(bob, g.id), "original_amount_minor": 100, "settled_at": "2026-06-14",
 	}}
 	alice.pushOK(sm)
 	cm := mut{MutationID: id7(), EntityType: "category", EntityID: id7(), Op: "create", Payload: map[string]any{"group_id": g.id, "name": "Rent", "icon": "house", "color": "utilities"}}
@@ -367,9 +367,16 @@ func TestSoftDeleteRestoreAudit(t *testing.T) {
 	if r := alice.push(mut{MutationID: id7(), EntityType: "group_member", EntityID: ghost, Op: "delete"})[0]; r["status"] != "rejected" || r["error"].(map[string]any)["code"] != "in_use" {
 		t.Fatalf("remove referenced placeholder: %v", r)
 	}
+	// The group's currency can change at any time; the deleted expense
+	// keeps its own currency, is restored in it and edits stay in it.
+	alice.pushOK(mut{MutationID: id7(), EntityType: "group", EntityID: g.id, Op: "update", Payload: map[string]any{"default_currency": "PLN"}})
 	res := alice.pushOK(mut{MutationID: id7(), EntityType: "expense", EntityID: id, Op: "restore"})[0]
-	if res["entity"].(map[string]any)["deleted_at"] != nil {
-		t.Fatalf("not restored: %v", res)
+	if ent := res["entity"].(map[string]any); ent["deleted_at"] != nil || ent["base_currency"] != "EUR" {
+		t.Fatalf("not restored in its currency: %v", res)
+	}
+	ed := alice.pushOK(mut{MutationID: id7(), EntityType: "expense", EntityID: id, Op: "update", Payload: map[string]any{"original_amount_minor": 1200}})[0]
+	if ent := ed["entity"].(map[string]any); ent["base_currency"] != "EUR" || ent["base_amount_minor"].(float64) != 1200 {
+		t.Fatalf("edit after currency change: %v", ed)
 	}
 	act := alice.do("GET", "/api/groups/"+g.id+"/activity", nil)
 	var actions []string
@@ -382,18 +389,13 @@ func TestSoftDeleteRestoreAudit(t *testing.T) {
 			}
 		}
 	}
-	if len(actions) != 3 || actions[0] != "restore" || actions[1] != "delete" || actions[2] != "create" {
+	if len(actions) != 4 || actions[0] != "update" || actions[1] != "restore" || actions[2] != "delete" || actions[3] != "create" {
 		t.Fatalf("audit trail (newest first): %v", actions)
 	}
 	// Paging works.
 	page := alice.do("GET", "/api/groups/"+g.id+"/activity?limit=2", nil)
 	if len(page.body["entries"].([]any)) != 2 || page.body["next"].(float64) == 0 {
 		t.Fatalf("page: %s", page.raw)
-	}
-	// The group's currency is locked while it has expenses.
-	r := alice.push(mut{MutationID: id7(), EntityType: "group", EntityID: g.id, Op: "update", Payload: map[string]any{"default_currency": "PLN"}})[0]
-	if r["status"] != "rejected" || r["error"].(map[string]any)["code"] != "locked" {
-		t.Fatalf("currency lock: %v", r)
 	}
 	// An unused placeholder can still be removed.
 	spare := alice.addGhost(g.id, "Spare")
@@ -416,14 +418,34 @@ func TestSettlementsBalancesAndGuestView(t *testing.T) {
 	alice.pushOK(m1, m2)
 	// Bob pays Alice back 22.50 (his whole share).
 	st := mut{MutationID: id7(), EntityType: "settlement", EntityID: id7(), Op: "create", Payload: map[string]any{
-		"group_id": g.id, "from_member_id": b, "to_member_id": a, "amount_minor": 2250, "settled_at": "2026-06-15", "note": "cash",
+		"group_id": g.id, "from_member_id": b, "to_member_id": a, "original_amount_minor": 2250, "settled_at": "2026-06-15", "note": "cash",
 	}}
 	bob.pushOK(st)
 	bad := mut{MutationID: id7(), EntityType: "settlement", EntityID: id7(), Op: "create", Payload: map[string]any{
-		"group_id": g.id, "from_member_id": a, "to_member_id": a, "amount_minor": 1, "settled_at": "2026-06-15",
+		"group_id": g.id, "from_member_id": a, "to_member_id": a, "original_amount_minor": 1, "settled_at": "2026-06-15",
 	}}
 	if r := alice.push(bad)[0]; r["error"].(map[string]any)["code"] != "same_member" {
 		t.Fatalf("self settlement: %v", r)
+	}
+
+	// The group switches to PLN: a new expense is counted in PLN, so there
+	// are now balances in two currencies. Ola pays Alice 100 PLN towards
+	// her EUR debt at 0.25 (= 25.00 EUR).
+	alice.pushOK(mut{MutationID: id7(), EntityType: "group", EntityID: g.id, Op: "update", Payload: map[string]any{"default_currency": "PLN"}})
+	m3, _ := expenseMut(g.id, map[string]any{"base_currency": "PLN", "original_currency": "PLN", "original_amount_minor": 4000, "payers": entries(ola, 0), "shares": entries(a, 0, ola, 0)})
+	alice.pushOK(m3)
+	olaPay := alice.pushOK(mut{MutationID: id7(), EntityType: "settlement", EntityID: id7(), Op: "create", Payload: map[string]any{
+		"group_id": g.id, "from_member_id": ola, "to_member_id": a, "original_amount_minor": 10000, "original_currency": "PLN",
+		"base_currency": "EUR", "fx_rate_micros": 250000, "settled_at": "2026-06-16",
+	}})[0]["entity"].(map[string]any)
+	if olaPay["base_amount_minor"].(float64) != 2500 || olaPay["base_currency"] != "EUR" {
+		t.Fatalf("converted payment: %v", olaPay)
+	}
+	if r := alice.push(mut{MutationID: id7(), EntityType: "settlement", EntityID: id7(), Op: "create", Payload: map[string]any{
+		"group_id": g.id, "from_member_id": ola, "to_member_id": a, "original_amount_minor": 100, "original_currency": "PLN",
+		"base_currency": "EUR", "settled_at": "2026-06-16",
+	}})[0]; r["error"].(map[string]any)["code"] != "invalid" {
+		t.Fatalf("missing rate: %v", r)
 	}
 
 	// Payment details show on the member row for other members.
@@ -445,33 +467,50 @@ func TestSettlementsBalancesAndGuestView(t *testing.T) {
 	if gv.status != 200 {
 		t.Fatalf("guest: %d %s", gv.status, gv.raw)
 	}
-	if bytes.Contains(gv.raw, []byte("PL61")) || bytes.Contains(gv.raw, []byte(`"created_by":"`)) {
+	if bytes.Contains(gv.raw, []byte(`"created_by":"`)) || bytes.Contains(gv.raw, []byte(`"user_id"`)) {
 		t.Fatalf("guest view leaks account details: %s", gv.raw)
 	}
-	if n := len(gv.body["expenses"].([]any)); n != 2 {
+	// Payment details are shown to guests so they can pay.
+	gpi := findIn(gv.body["members"].([]any), a)["payment_info"].([]any)
+	if gpi[0].(map[string]any)["value"] != "PL61 1090 1014 0000 0712 1981 2874" {
+		t.Fatalf("guest payment info: %v", gpi)
+	}
+	if _, ok := findIn(gv.body["members"].([]any), b)["payment_info"]; ok {
+		t.Fatal("empty payment info should be omitted")
+	}
+	if n := len(gv.body["expenses"].([]any)); n != 3 {
 		t.Fatalf("guest expenses: %d", n)
 	}
-	if n := len(gv.body["settlements"].([]any)); n != 1 {
+	if n := len(gv.body["settlements"].([]any)); n != 2 {
 		t.Fatalf("guest settlements: %d", n)
 	}
+	ledgers := gv.body["balances"].([]any)
+	if len(ledgers) != 2 || ledgers[0].(map[string]any)["currency"] != "EUR" || ledgers[1].(map[string]any)["currency"] != "PLN" {
+		t.Fatalf("per-currency balances: %v", ledgers)
+	}
 	nets := map[string]float64{}
-	for _, x := range gv.body["balances"].([]any) {
+	for _, x := range ledgers[0].(map[string]any)["balances"].([]any) {
 		bb := x.(map[string]any)
 		nets[bb["member_id"].(string)] = bb["net"].(float64)
 	}
-	// Alice: paid 9000, share 2250, received 2250 → +4500.
+	// EUR — Alice: paid 9000, share 2250, received 2250 + 2500 → +2000.
 	// Bob: paid 3000, share 2250, paid 2250 → +3000.
-	// Ola/Marek: share 2250 + 1500 → −3750 each.
-	if nets[a] != 4500 || nets[b] != 3000 || nets[ola] != -3750 || nets[marek] != -3750 {
-		t.Fatalf("balances: %v", nets)
+	// Ola: share 2250 + 1500, paid 2500 → −1250. Marek: −3750.
+	if nets[a] != 2000 || nets[b] != 3000 || nets[ola] != -1250 || nets[marek] != -3750 {
+		t.Fatalf("EUR balances: %v", nets)
 	}
-	tr := gv.body["transfers"].([]any)
+	tr := ledgers[0].(map[string]any)["transfers"].([]any)
 	var total float64
 	for _, x := range tr {
 		total += x.(map[string]any)["amount"].(float64)
 	}
-	if len(tr) != 3 || total != 7500 {
+	if total != 5000 {
 		t.Fatalf("simplified transfers: %v", tr)
+	}
+	// PLN — Alice owes Ola 20.00.
+	pt := ledgers[1].(map[string]any)["transfers"].([]any)
+	if len(pt) != 1 || pt[0].(map[string]any)["from"] != a || pt[0].(map[string]any)["to"] != ola || pt[0].(map[string]any)["amount"].(float64) != 2000 {
+		t.Fatalf("PLN transfers: %v", pt)
 	}
 }
 
@@ -606,4 +645,13 @@ func TestParseMicros(t *testing.T) {
 			t.Errorf("%q accepted", bad)
 		}
 	}
+}
+
+func findIn(list []any, id string) map[string]any {
+	for _, x := range list {
+		if m := x.(map[string]any); m["id"] == id {
+			return m
+		}
+	}
+	return nil
 }

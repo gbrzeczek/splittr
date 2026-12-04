@@ -21,19 +21,6 @@ func (q *Queries) CountExpenseAttachments(ctx context.Context, expenseID string)
 	return count, err
 }
 
-const countLiveGroupMoney = `-- name: CountLiveGroupMoney :one
-SELECT (SELECT COUNT(*) FROM expenses e WHERE e.group_id = ?1 AND e.deleted_at IS NULL)
-     + (SELECT COUNT(*) FROM settlements s WHERE s.group_id = ?1 AND s.deleted_at IS NULL)
-`
-
-// Live expenses and settlements of a group (the currency is locked while any exist).
-func (q *Queries) CountLiveGroupMoney(ctx context.Context, groupID string) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countLiveGroupMoney, groupID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const createAttachment = `-- name: CreateAttachment :exec
 INSERT INTO attachments (id, group_id, expense_id, storage_path, mime_type, size_bytes, uploaded_by,
                          created_at, version, updated_at)
@@ -182,22 +169,27 @@ func (q *Queries) CreateRecurringRule(ctx context.Context, arg CreateRecurringRu
 }
 
 const createSettlement = `-- name: CreateSettlement :exec
-INSERT INTO settlements (id, group_id, from_member_id, to_member_id, amount_minor, note, settled_at,
+INSERT INTO settlements (id, group_id, from_member_id, to_member_id, original_amount_minor, original_currency,
+                         fx_rate_micros, base_currency, base_amount_minor, note, settled_at,
                          created_by, created_at, version, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
 `
 
 type CreateSettlementParams struct {
-	ID           string
-	GroupID      string
-	FromMemberID string
-	ToMemberID   string
-	AmountMinor  int64
-	Note         string
-	SettledAt    string
-	CreatedBy    string
-	CreatedAt    int64
-	UpdatedAt    int64
+	ID                  string
+	GroupID             string
+	FromMemberID        string
+	ToMemberID          string
+	OriginalAmountMinor int64
+	OriginalCurrency    string
+	FxRateMicros        int64
+	BaseCurrency        string
+	BaseAmountMinor     int64
+	Note                string
+	SettledAt           string
+	CreatedBy           string
+	CreatedAt           int64
+	UpdatedAt           int64
 }
 
 func (q *Queries) CreateSettlement(ctx context.Context, arg CreateSettlementParams) error {
@@ -206,7 +198,11 @@ func (q *Queries) CreateSettlement(ctx context.Context, arg CreateSettlementPara
 		arg.GroupID,
 		arg.FromMemberID,
 		arg.ToMemberID,
-		arg.AmountMinor,
+		arg.OriginalAmountMinor,
+		arg.OriginalCurrency,
+		arg.FxRateMicros,
+		arg.BaseCurrency,
+		arg.BaseAmountMinor,
 		arg.Note,
 		arg.SettledAt,
 		arg.CreatedBy,
@@ -364,7 +360,7 @@ func (q *Queries) GetRecurringRule(ctx context.Context, id string) (RecurringRul
 
 const getSettlement = `-- name: GetSettlement :one
 
-SELECT id, group_id, from_member_id, to_member_id, amount_minor, note, settled_at, created_by, created_at, version, updated_at, deleted_at FROM settlements WHERE id = ?
+SELECT id, group_id, from_member_id, to_member_id, original_amount_minor, original_currency, fx_rate_micros, base_currency, base_amount_minor, note, settled_at, created_by, created_at, version, updated_at, deleted_at FROM settlements WHERE id = ?
 `
 
 // Settlements ---------------------------------------------------------------
@@ -376,7 +372,11 @@ func (q *Queries) GetSettlement(ctx context.Context, id string) (Settlement, err
 		&i.GroupID,
 		&i.FromMemberID,
 		&i.ToMemberID,
-		&i.AmountMinor,
+		&i.OriginalAmountMinor,
+		&i.OriginalCurrency,
+		&i.FxRateMicros,
+		&i.BaseCurrency,
+		&i.BaseAmountMinor,
 		&i.Note,
 		&i.SettledAt,
 		&i.CreatedBy,
@@ -959,7 +959,7 @@ func (q *Queries) ListGroupRecurringRules(ctx context.Context, groupID string) (
 }
 
 const listGroupSettlements = `-- name: ListGroupSettlements :many
-SELECT id, group_id, from_member_id, to_member_id, amount_minor, note, settled_at, created_by, created_at, version, updated_at, deleted_at FROM settlements WHERE group_id = ? ORDER BY settled_at, id
+SELECT id, group_id, from_member_id, to_member_id, original_amount_minor, original_currency, fx_rate_micros, base_currency, base_amount_minor, note, settled_at, created_by, created_at, version, updated_at, deleted_at FROM settlements WHERE group_id = ? ORDER BY settled_at, id
 `
 
 func (q *Queries) ListGroupSettlements(ctx context.Context, groupID string) ([]Settlement, error) {
@@ -976,7 +976,11 @@ func (q *Queries) ListGroupSettlements(ctx context.Context, groupID string) ([]S
 			&i.GroupID,
 			&i.FromMemberID,
 			&i.ToMemberID,
-			&i.AmountMinor,
+			&i.OriginalAmountMinor,
+			&i.OriginalCurrency,
+			&i.FxRateMicros,
+			&i.BaseCurrency,
+			&i.BaseAmountMinor,
 			&i.Note,
 			&i.SettledAt,
 			&i.CreatedBy,
@@ -1260,26 +1264,35 @@ func (q *Queries) UpdateRecurringRule(ctx context.Context, arg UpdateRecurringRu
 }
 
 const updateSettlement = `-- name: UpdateSettlement :exec
-UPDATE settlements SET from_member_id = ?, to_member_id = ?, amount_minor = ?, note = ?, settled_at = ?,
+UPDATE settlements SET from_member_id = ?, to_member_id = ?, original_amount_minor = ?, original_currency = ?,
+    fx_rate_micros = ?, base_currency = ?, base_amount_minor = ?, note = ?, settled_at = ?,
     version = version + 1, updated_at = ?
 WHERE id = ?
 `
 
 type UpdateSettlementParams struct {
-	FromMemberID string
-	ToMemberID   string
-	AmountMinor  int64
-	Note         string
-	SettledAt    string
-	UpdatedAt    int64
-	ID           string
+	FromMemberID        string
+	ToMemberID          string
+	OriginalAmountMinor int64
+	OriginalCurrency    string
+	FxRateMicros        int64
+	BaseCurrency        string
+	BaseAmountMinor     int64
+	Note                string
+	SettledAt           string
+	UpdatedAt           int64
+	ID                  string
 }
 
 func (q *Queries) UpdateSettlement(ctx context.Context, arg UpdateSettlementParams) error {
 	_, err := q.db.ExecContext(ctx, updateSettlement,
 		arg.FromMemberID,
 		arg.ToMemberID,
-		arg.AmountMinor,
+		arg.OriginalAmountMinor,
+		arg.OriginalCurrency,
+		arg.FxRateMicros,
+		arg.BaseCurrency,
+		arg.BaseAmountMinor,
 		arg.Note,
 		arg.SettledAt,
 		arg.UpdatedAt,
