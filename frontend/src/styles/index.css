@@ -48,6 +48,10 @@
   --text-amount-hero--line-height: 2.75rem;
   --text-amount-hero--font-weight: 800;
   --text-amount-hero--letter-spacing: -0.02em;
+  --text-amount-chart: 1.75rem;
+  --text-amount-chart--line-height: 2rem;
+  --text-amount-chart--font-weight: 800;
+  --text-amount-chart--letter-spacing: -0.02em;
   --text-amount-entry: 3rem;
   --text-amount-entry--line-height: 3.25rem;
   --text-amount-entry--font-weight: 800;

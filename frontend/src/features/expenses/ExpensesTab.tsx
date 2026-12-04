@@ -11,6 +11,8 @@ import type { GroupDetail } from '../groups/queries'
 import { CategoryTile, findCategory, useCategories, type CategoryView } from './categories'
 import { compressImage } from './photos'
 import { useAttachmentUrl, useGroupLedger } from './queries'
+import { HeroCard, useSummaries } from '../summaries/HeroCard'
+import { dayTotals, tripDayNumber, type TripWindow } from '../summaries/summary'
 import { ExpenseRow, SettlementRow, SwipeRow, dayLabel, paidLine, type Person } from './rows'
 import { SettlementSheet } from './SettlementSheet'
 
@@ -35,6 +37,28 @@ export function feedByDay(expenses: Expense[], settlements: Settlement[]): Array
   return days
 }
 
+/**
+ * Feed section header: "DAY 3 · SAT, JUN 14" on trip days, else the date,
+ * with the day's expense total (per currency; payments don't count).
+ */
+export function dayHeader(group: TripWindow, day: string, items: FeedItem[]): { title: string; total: ReactNode } {
+  const n = tripDayNumber(group, day)
+  const totals = dayTotals(items.flatMap((i) => (i.kind === 'expense' ? [i.x] : [])))
+  return {
+    title: n ? `Day ${n} · ${dayLabel(day)}` : dayLabel(day),
+    total: totals.length ? (
+      <span className="tabular-nums">
+        {totals.map((t, k) => (
+          <span key={t.currency}>
+            {k > 0 && ' + '}
+            <Amount minor={t.total} currency={t.currency} />
+          </span>
+        ))}
+      </span>
+    ) : null,
+  }
+}
+
 const divider =
   "relative not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:left-16 not-first:before:z-10 not-first:before:h-px not-first:before:bg-border not-first:before:content-['']"
 
@@ -43,6 +67,7 @@ export function ExpensesTab({ detail, onEdit }: { detail: GroupDetail; onEdit: (
   const { db } = useData()
   const toast = useToast()
   const ledger = useGroupLedger(detail.group.id)
+  const summaries = useSummaries(detail, ledger)
   const categories = useCategories(detail.group.id)
   const [openId, setOpenId] = useState<string | null>(null)
   const [settlement, setSettlement] = useState<Settlement | null>(null)
@@ -50,7 +75,7 @@ export function ExpensesTab({ detail, onEdit }: { detail: GroupDetail; onEdit: (
   const { group, me, members, pending } = detail
   const people = useMemo(() => new Map<string, Person>(members.map((m) => [m.id, { id: m.id, name: m.display_name, ghost: m.user_id === null }])), [members])
 
-  if (!ledger) return null
+  if (!ledger || !summaries) return null
   const days = feedByDay(ledger.expenses, ledger.settlements)
   const withPhotos = new Set(ledger.attachments.filter((a) => a.deleted_at === null).map((a) => a.expense_id))
   const trip = group.kind === 'trip' ? { start: group.trip_start_date, end: group.trip_end_date } : undefined
@@ -67,9 +92,15 @@ export function ExpensesTab({ detail, onEdit }: { detail: GroupDetail; onEdit: (
   }
   return (
     <div className="flex flex-col gap-6">
-      {days.map(([day, items]) => (
+      <HeroCard detail={detail} summaries={summaries} />
+      {days.map(([day, items]) => {
+        const h = dayHeader(group, day, items)
+        return (
         <section key={day} className="mx-gutter">
-          <h2 className="mb-2 px-4 text-label uppercase text-muted">{dayLabel(day)}</h2>
+          <div className="mb-2 flex items-baseline justify-between gap-3 px-4">
+            <h2 className="text-label uppercase text-muted">{h.title}</h2>
+            {h.total && <span className="text-label text-muted">{h.total}</span>}
+          </div>
           <div className="overflow-hidden rounded-lg bg-surface">
             {items.map((i) => (
               <div key={itemId(i)} className={`${divider} ${itemCreated(i) > mounted.current - 1500 ? 'animate-row-in' : ''}`}>
@@ -93,7 +124,8 @@ export function ExpensesTab({ detail, onEdit }: { detail: GroupDetail; onEdit: (
             ))}
           </div>
         </section>
-      ))}
+        )
+      })}
       <ExpenseDetailSheet
         x={open}
         detail={detail}

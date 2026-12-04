@@ -1,8 +1,9 @@
-import { Eye, History, ImagePlus, Link2, LogOut, Mail, Repeat, Tags, Trash2, UserPlus, Users } from 'lucide-react'
+import { Bell, Eye, FileSpreadsheet, History, Image, ImagePlus, Link2, LogOut, Mail, Repeat, Tags, Trash2, UserPlus, Users } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { CategoriesSheet, RecurringSheet } from '../expenses/ManageSheets'
+import { SummaryCardSheet, exportCsv } from '../exports/ExportSheets'
 import {
   Amount,
   Avatar,
@@ -11,11 +12,12 @@ import {
   ListRow,
   SegmentedControl,
   Sheet,
+  Switch,
   TextField,
   useToast,
 } from '../../components/ui'
 import { useData, useSyncStatus } from '../../db/DataProvider'
-import { addGhost, leaveGroup, removeGhost, renameMember, setGroupDeleted, updateGroup, type GroupPatch } from '../../db/mutations'
+import { addGhost, leaveGroup, removeGhost, renameMember, setGroupDeleted, setGroupMuted, updateGroup, type GroupPatch } from '../../db/mutations'
 import type { Member } from '../../db/types'
 import { api, ApiError } from '../../lib/api'
 import { setTheme, useTheme, type ThemeChoice } from '../../lib/theme'
@@ -59,6 +61,7 @@ type Open =
   | { kind: 'rotate-guest' }
   | { kind: 'categories' }
   | { kind: 'recurring' }
+  | { kind: 'card' }
   | null
 
 /** More tab (DESIGN.md §6.4): settings, members, invites, guest link. */
@@ -210,6 +213,33 @@ export function GroupMoreTab({ detail }: { detail: GroupDetail }) {
         <ListRow leading={icon(History)} leadingWidth={20} title="Activity" subtitle="Who added, changed or deleted what" to={`/groups/${group.id}/activity`} chevron />
       </ListGroup>
 
+      <ListGroup header="Export" footer="Made on this phone, so export works offline too.">
+        <ListRow leading={icon(Image)} leadingWidth={20} title="Summary card" subtitle="An image to share in chats" onClick={() => setOpen({ kind: 'card' })} chevron />
+        <ListRow
+          leading={icon(FileSpreadsheet)}
+          leadingWidth={20}
+          title="Spreadsheet (CSV)"
+          subtitle="Every expense with its split, and payments"
+          onClick={async () => {
+            try {
+              const msg = await exportCsv(db, detail)
+              if (msg) toast({ message: msg })
+            } catch (e) {
+              fail(e)
+            }
+          }}
+        />
+      </ListGroup>
+
+      <ListGroup header="Notifications" footer="New and edited expenses and payments in this group. Only affects you; turn notifications on or off per device in Account.">
+        <ListRow
+          leading={icon(Bell)}
+          leadingWidth={20}
+          title="Notify me about this group"
+          trailing={<Switch label="Notify me about this group" checked={!me.push_muted} onChange={(on) => void setGroupMuted(db, me, !on)} />}
+        />
+      </ListGroup>
+
       <ListGroup header="Members" footer="Placeholders stand in for friends without an account. When they join with an invite link, they take over their placeholder.">
         {active.map((m) => (
           <ListRow
@@ -303,6 +333,7 @@ export function GroupMoreTab({ detail }: { detail: GroupDetail }) {
 
       <CategoriesSheet open={open?.kind === 'categories'} onClose={close} groupId={group.id} />
       <RecurringSheet open={open?.kind === 'recurring'} onClose={close} detail={detail} />
+      <SummaryCardSheet open={open?.kind === 'card'} onClose={close} detail={detail} />
       <SettingsSheet open={open?.kind === 'settings'} onClose={close} detail={detail} onError={fail} />
       <SplitSheet open={open?.kind === 'split'} onClose={close} detail={detail} />
       <AddGhostSheet open={open?.kind === 'add-ghost'} onClose={close} groupId={group.id} />
