@@ -1,6 +1,6 @@
-import { History, ImagePlus, Pencil, ReceiptText, ScanLine, Trash2, X } from 'lucide-react'
-import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router'
+import { ChevronLeft, History, ImagePlus, Pencil, ReceiptText, ScanLine, Trash2, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useSearchParams } from 'react-router'
 import { Amount, Button, EmptyState, Sheet, useToast } from '../../components/ui'
 import { useData } from '../../db/DataProvider'
 import { addAttachment, deleteAttachment, restoreAttachment, setExpenseDeleted } from '../../db/mutations'
@@ -9,6 +9,7 @@ import { userLocale } from '../../lib/locale'
 import { formatAmount, rateInput } from '../../lib/money'
 import type { GroupDetail } from '../groups/queries'
 import { scanReceiptAttachment, scanReceiptBlob, useOcrEnabled, type ScannedReceipt } from '../receipts/scan'
+import { ActivityFeed } from './ActivityTab'
 import { CategoryTile, findCategory, useCategories, type CategoryView } from './categories'
 import { compressImage } from './photos'
 import { useAttachmentUrl, useGroupLedger } from './queries'
@@ -70,11 +71,26 @@ export function ExpensesTab({ detail, onEdit }: { detail: GroupDetail; onEdit: (
   const ledger = useGroupLedger(detail.group.id)
   const summaries = useSummaries(detail, ledger)
   const categories = useCategories(detail.group.id)
-  const [openId, setOpenId] = useState<string | null>(null)
+  const [params, setParams] = useSearchParams()
+  const [openId, setOpenId] = useState<string | null>(() => params.get('expense'))
   const [settlement, setSettlement] = useState<Settlement | null>(null)
   const mounted = useRef(Date.now())
   const { group, me, members, pending } = detail
   const people = useMemo(() => new Map<string, Person>(members.map((m) => [m.id, { id: m.id, name: m.display_name, ghost: m.user_id === null }])), [members])
+
+  const linkedExpense = params.get('expense')
+  useEffect(() => {
+    if (linkedExpense) setOpenId(linkedExpense)
+  }, [linkedExpense])
+
+  const closeExpense = () => {
+    setOpenId(null)
+    if (params.has('expense')) {
+      const next = new URLSearchParams(params)
+      next.delete('expense')
+      setParams(next, { replace: true })
+    }
+  }
 
   if (!ledger || !summaries) return null
   const days = feedByDay(ledger.expenses, ledger.settlements)
@@ -133,9 +149,9 @@ export function ExpensesTab({ detail, onEdit }: { detail: GroupDetail; onEdit: (
         people={people}
         categories={categories}
         attachments={ledger.attachments.filter((a) => a.expense_id === openId && a.deleted_at === null)}
-        onClose={() => setOpenId(null)}
+        onClose={closeExpense}
         onEdit={(x, scan) => {
-          setOpenId(null)
+          closeExpense()
           onEdit(x, scan)
         }}
         onDelete={remove}
@@ -173,10 +189,13 @@ function ExpenseDetailSheet({ x, detail, people, categories, attachments, onClos
 }) {
   const { db } = useData()
   const toast = useToast()
-  const navigate = useNavigate()
   const ocrEnabled = useOcrEnabled()
   const [scanning, setScanning] = useState(false)
+  const [showHistory, setShowHistory] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  useEffect(() => {
+    setShowHistory(false)
+  }, [x?.id])
   if (!x) return null
   const cat = findCategory(categories, x.category_id)
   const locale = userLocale()
@@ -214,7 +233,21 @@ function ExpenseDetailSheet({ x, detail, people, categories, attachments, onClos
     }
   }
   return (
-    <Sheet open onClose={onClose} title={x.title} detent="large">
+    <Sheet open onClose={onClose} title={showHistory ? 'History' : x.title} detent="large">
+      {showHistory ? (
+        <div className="flex flex-col gap-3">
+          <button
+            type="button"
+            className="-ml-2 flex min-h-11 max-w-full items-center self-start pr-2 text-body text-accent"
+            aria-label={`Back to ${x.title}`}
+            onClick={() => setShowHistory(false)}
+          >
+            <ChevronLeft size={24} strokeWidth={1.75} className="shrink-0" aria-hidden />
+            <span className="truncate">{x.title}</span>
+          </button>
+          <ActivityFeed detail={detail} entity={x.id} inSheet />
+        </div>
+      ) : (
       <div className="flex flex-col gap-5">
         <div className="flex items-center gap-3">
           <CategoryTile category={cat} />
@@ -291,7 +324,7 @@ function ExpenseDetailSheet({ x, detail, people, categories, attachments, onClos
           </div>
         </section>
         <div className="flex flex-col gap-2">
-          <Button variant="ghost" icon={<History size={20} strokeWidth={1.75} aria-hidden />} onClick={() => navigate(`/groups/${detail.group.id}/activity?entity=${x.id}`)}>
+          <Button variant="ghost" icon={<History size={20} strokeWidth={1.75} aria-hidden />} onClick={() => setShowHistory(true)}>
             History
           </Button>
           <Button variant="destructive" icon={<Trash2 size={20} strokeWidth={1.75} aria-hidden />} onClick={() => onDelete(x)}>
@@ -302,6 +335,7 @@ function ExpenseDetailSheet({ x, detail, people, categories, attachments, onClos
           </Button>
         </div>
       </div>
+      )}
     </Sheet>
   )
 }

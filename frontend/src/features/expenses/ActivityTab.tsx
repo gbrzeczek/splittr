@@ -103,13 +103,16 @@ export function describeEntry(e: ActivityEntry, nameOf: (memberId: string) => st
   return { text: verb, details }
 }
 
-/** Activity / audit log (SPEC §1.5): online, with the last page kept for offline. */
-export function ActivityTab({ detail }: { detail: GroupDetail }) {
+/** Activity / audit log entries (SPEC §1.5): online, with the last page kept for offline. */
+export function ActivityFeed({ detail, entity = null, inSheet = false }: {
+  detail: GroupDetail
+  entity?: string | null
+  /** True when embedded inside a Sheet (surface background, no outer page gutter). */
+  inSheet?: boolean
+}) {
   const { db } = useData()
   const { online, queued } = useSyncStatus()
   const toast = useToast()
-  const [params, setParams] = useSearchParams()
-  const entity = params.get('entity')
   const { group, members } = detail
   const cacheKey = `activity:${group.id}`
   const cached = useLiveQuery(() => db.meta.get(cacheKey), [db, cacheKey])
@@ -213,12 +216,85 @@ export function ActivityTab({ detail }: { detail: GroupDetail }) {
     return out
   }, [db, shown.map((e) => e.entity_id).join()], new Set<string>())
 
+  const gutter = inSheet ? undefined : 'mx-gutter'
+  const items = shown.map((e) => {
+    const d = describeEntry(e, nameOf, categoryName)
+    const canRestore = e.action === 'delete' && live.has(e.entity_id)
+    const canRevert = e.action === 'update' && (e.entity_type === 'expense' || e.entity_type === 'settlement') && !live.has(e.entity_id)
+    return (
+      <article
+        key={e.seq}
+        id={`activity-${e.seq}`}
+        className={cx(
+          "relative flex flex-col gap-1 px-4 py-3 not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:left-4 not-first:before:h-px not-first:before:bg-border not-first:before:content-['']",
+          !inSheet && entity === e.entity_id && 'bg-accent-soft/40',
+        )}
+      >
+        <p className="text-body">
+          <span className="font-semibold">{e.actor_name ?? 'Splittr'}</span> {d.text}
+        </p>
+        {d.details.map((line) => (
+          <p key={line} className="text-subhead text-muted">
+            {line}
+          </p>
+        ))}
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-caption text-muted">{timeFmt.format(e.created_at)}</span>
+          {canRestore && (
+            <Button size="sm" variant="secondary" icon={<RotateCcw size={16} strokeWidth={1.75} aria-hidden />} onClick={() => void restore(e)}>
+              Restore
+            </Button>
+          )}
+          {canRevert && (
+            <Button size="sm" variant="ghost" onClick={() => void restoreVersion(e)}>
+              Restore this version
+            </Button>
+          )}
+        </div>
+      </article>
+    )
+  })
+
+  return (
+    <div className="flex flex-col gap-4">
+      {queued > 0 && <p className={cx(gutter, 'text-caption text-muted')}>{queued} change{queued > 1 ? 's' : ''} from this device will appear once synced.</p>}
+      {error && <p className={cx(gutter, 'text-caption text-muted')}>{error}</p>}
+      {list === null ? (
+        loading ? null : <EmptyState icon={History} title="No activity saved" subtitle="Connect to the internet to see who changed what." />
+      ) : shown.length === 0 ? (
+        <EmptyState icon={History} title="Nothing here yet" subtitle={entity ? 'No recorded changes for this item yet.' : 'Changes to this group show up here.'} />
+      ) : inSheet ? (
+        <div className="overflow-hidden rounded-lg bg-surface-2">{items}</div>
+      ) : (
+        <ListGroup>{items}</ListGroup>
+      )}
+      {next > 0 && entries && (
+        <Button variant="ghost" className={gutter} loading={loading} onClick={() => void load(next)}>
+          Show older
+        </Button>
+      )}
+    </div>
+  )
+}
+
+/** Activity / audit log tab (SPEC §1.5). */
+export function ActivityTab({ detail }: { detail: GroupDetail }) {
+  const { db } = useData()
+  const [params, setParams] = useSearchParams()
+  const entity = params.get('entity')
+  const { group } = detail
+  const entityExpense = useLiveQuery(() => (entity ? db.expenses.get(entity) : undefined), [db, entity])
+  const backToExpense = Boolean(entity && entityExpense && entityExpense.deleted_at === null)
+
   return (
     <div className="flex flex-col gap-4">
       <div className="mx-gutter flex items-center justify-between">
-        <Link to={`/groups/${group.id}/more`} className="-ml-2 flex min-h-11 items-center pr-2 text-body text-accent">
+        <Link
+          to={backToExpense ? `/groups/${group.id}/expenses?expense=${encodeURIComponent(entity!)}` : `/groups/${group.id}/more`}
+          className="-ml-2 flex min-h-11 items-center pr-2 text-body text-accent"
+        >
           <ChevronLeft size={24} strokeWidth={1.75} aria-hidden />
-          More
+          {backToExpense ? 'Back to expense' : 'More'}
         </Link>
         {entity && (
           <Button variant="ghost" size="sm" onClick={() => setParams({})}>
@@ -227,58 +303,7 @@ export function ActivityTab({ detail }: { detail: GroupDetail }) {
         )}
       </div>
       <h2 className="mx-gutter text-title">{entity ? 'History' : 'Activity'}</h2>
-      {queued > 0 && <p className="mx-gutter text-caption text-muted">{queued} change{queued > 1 ? 's' : ''} from this device will appear once synced.</p>}
-      {error && <p className="mx-gutter text-caption text-muted">{error}</p>}
-      {list === null ? (
-        loading ? null : <EmptyState icon={History} title="No activity saved" subtitle="Connect to the internet to see who changed what." />
-      ) : shown.length === 0 ? (
-        <EmptyState icon={History} title="Nothing here yet" subtitle="Changes to this group show up here." />
-      ) : (
-        <ListGroup>
-          {shown.map((e) => {
-            const d = describeEntry(e, nameOf, categoryName)
-            const canRestore = e.action === 'delete' && live.has(e.entity_id)
-            const canRevert = e.action === 'update' && (e.entity_type === 'expense' || e.entity_type === 'settlement') && !live.has(e.entity_id)
-            return (
-              <article
-                key={e.seq}
-                id={`activity-${e.seq}`}
-                className={cx(
-                  "relative flex flex-col gap-1 px-4 py-3 not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:left-4 not-first:before:h-px not-first:before:bg-border not-first:before:content-['']",
-                  entity === e.entity_id && 'bg-accent-soft/40',
-                )}
-              >
-                <p className="text-body">
-                  <span className="font-semibold">{e.actor_name ?? 'Splittr'}</span> {d.text}
-                </p>
-                {d.details.map((line) => (
-                  <p key={line} className="text-subhead text-muted">
-                    {line}
-                  </p>
-                ))}
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-caption text-muted">{timeFmt.format(e.created_at)}</span>
-                  {canRestore && (
-                    <Button size="sm" variant="secondary" icon={<RotateCcw size={16} strokeWidth={1.75} aria-hidden />} onClick={() => void restore(e)}>
-                      Restore
-                    </Button>
-                  )}
-                  {canRevert && (
-                    <Button size="sm" variant="ghost" onClick={() => void restoreVersion(e)}>
-                      Restore this version
-                    </Button>
-                  )}
-                </div>
-              </article>
-            )
-          })}
-        </ListGroup>
-      )}
-      {next > 0 && entries && (
-        <Button variant="ghost" className="mx-gutter" loading={loading} onClick={() => void load(next)}>
-          Show older
-        </Button>
-      )}
+      <ActivityFeed detail={detail} entity={entity} />
     </div>
   )
 }
