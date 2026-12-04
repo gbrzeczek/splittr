@@ -245,7 +245,7 @@ function ExpenseDetailSheet({ x, detail, people, categories, attachments, onClos
             <ChevronLeft size={24} strokeWidth={1.75} className="shrink-0" aria-hidden />
             <span className="truncate">{x.title}</span>
           </button>
-          <ActivityFeed detail={detail} entity={x.id} inSheet />
+          <ActivityFeed detail={detail} entity={x.id} />
         </div>
       ) : (
       <div className="flex flex-col gap-5">

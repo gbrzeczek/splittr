@@ -1,7 +1,8 @@
 import { Bell, Eye, FileInput, FileSpreadsheet, History, Image, ImagePlus, Link2, LogOut, Mail, Repeat, Tags, Trash2, UserPlus, Users } from 'lucide-react'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { ActivitySheet } from '../expenses/ActivityTab'
 import { CategoriesSheet, RecurringSheet } from '../expenses/ManageSheets'
 import { SummaryCardSheet, exportCsv } from '../exports/ExportSheets'
 import { SplitwiseImportSheet } from '../imports/ImportSheet'
@@ -62,22 +63,31 @@ type Open =
   | { kind: 'rotate-guest' }
   | { kind: 'categories' }
   | { kind: 'recurring' }
+  | { kind: 'activity'; entity: string | null }
   | { kind: 'card' }
   | { kind: 'import' }
   | null
 
 /** More tab (DESIGN.md §6.4): settings, members, invites, guest link. */
-export function GroupMoreTab({ detail }: { detail: GroupDetail }) {
+export function GroupMoreTab({ detail, openActivity = false }: { detail: GroupDetail; openActivity?: boolean }) {
   const { db } = useData()
   const { online } = useSyncStatus()
   const toast = useToast()
   const theme = useTheme()
   const navigate = useNavigate()
+  const [params, setParams] = useSearchParams()
   const { group, me, active, pending } = detail
-  const [open, setOpen] = useState<Open>(null)
+  const linkedEntity = openActivity ? params.get('entity') : null
+  const [open, setOpen] = useState<Open>(() => (openActivity ? { kind: 'activity', entity: linkedEntity } : null))
   const [invites, setInvites] = useState<Invite[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
-  const close = () => setOpen(null)
+  useEffect(() => {
+    if (openActivity) setOpen({ kind: 'activity', entity: linkedEntity })
+  }, [openActivity, linkedEntity])
+  const close = () => {
+    setOpen(null)
+    if (openActivity) navigate(`/groups/${group.id}/more`, { replace: true })
+  }
   const synced = group.version > 0
   const counts = useLiveQuery(
     async () => ({
@@ -212,7 +222,7 @@ export function GroupMoreTab({ detail }: { detail: GroupDetail }) {
           onClick={() => setOpen({ kind: 'recurring' })}
           chevron
         />
-        <ListRow leading={icon(History)} leadingWidth={20} title="Activity" subtitle="Who added, changed or deleted what" to={`/groups/${group.id}/activity`} chevron />
+        <ListRow leading={icon(History)} leadingWidth={20} title="Activity" subtitle="Who added, changed or deleted what" onClick={() => setOpen({ kind: 'activity', entity: null })} chevron />
       </ListGroup>
 
       <ListGroup header="Import and export" footer="Done on this phone, so both work offline too.">
@@ -343,6 +353,16 @@ export function GroupMoreTab({ detail }: { detail: GroupDetail }) {
 
       <CategoriesSheet open={open?.kind === 'categories'} onClose={close} groupId={group.id} />
       <RecurringSheet open={open?.kind === 'recurring'} onClose={close} detail={detail} />
+      <ActivitySheet
+        open={open?.kind === 'activity'}
+        onClose={close}
+        detail={detail}
+        entity={open?.kind === 'activity' ? open.entity : null}
+        onShowAll={() => {
+          setOpen({ kind: 'activity', entity: null })
+          if (params.has('entity')) setParams({}, { replace: true })
+        }}
+      />
       <SummaryCardSheet open={open?.kind === 'card'} onClose={close} detail={detail} />
       <SplitwiseImportSheet open={open?.kind === 'import'} onClose={close} detail={detail} />
       <SettingsSheet open={open?.kind === 'settings'} onClose={close} detail={detail} onError={fail} />
