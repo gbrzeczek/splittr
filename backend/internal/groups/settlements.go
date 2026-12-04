@@ -8,6 +8,7 @@ import (
 
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
 	"github.com/gbrzeczek/splittr/backend/internal/ledger"
+	"github.com/gbrzeczek/splittr/backend/internal/push"
 )
 
 const maxNoteLen = 200
@@ -99,6 +100,8 @@ func (s *Service) createSettlement(ctx context.Context, q *dbq.Queries, user dbq
 		BaseCurrency        string `json:"base_currency"`
 		Note                string `json:"note"`
 		SettledAt           string `json:"settled_at"`
+		// Quiet skips Web Push alerts (bulk imports).
+		Quiet bool `json:"quiet"`
 	}
 	if err := decodePayload(m.Payload, &p); err != nil {
 		return 0, err
@@ -152,6 +155,9 @@ func (s *Service) createSettlement(ctx context.Context, q *dbq.Queries, user dbq
 		return 0, err
 	}
 	n.add(g.ID, seq)
+	if !p.Quiet {
+		n.alert(push.SettlementCreated, g.ID, after.ID, user.ID)
+	}
 	return seq, nil
 }
 

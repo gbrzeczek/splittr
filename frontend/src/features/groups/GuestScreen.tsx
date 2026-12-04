@@ -1,13 +1,13 @@
-import { ChartColumn, Copy, Eye, Link2Off, ReceiptText } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Copy, Eye, Link2Off, ReceiptText } from 'lucide-react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useParams } from 'react-router'
 import { Amount, Avatar, EmptyState, ListGroup, ListRow, NavBar, SegmentedControl, SyncPill, TabBar, groupTabs, useToast } from '../../components/ui'
 import type { Category, Expense, PaymentHandle, Settlement } from '../../db/types'
 import type { CurrencyLedger } from '../../ledger'
 import { copyText } from '../expenses/BalancesTab'
 import { categoryViews } from '../expenses/categories'
-import { feedByDay } from '../expenses/ExpensesTab'
-import { ExpenseRow, SettlementRow, dayLabel, type Person } from '../expenses/rows'
+import { dayHeader, feedByDay } from '../expenses/ExpensesTab'
+import { ExpenseRow, SettlementRow, type Person } from '../expenses/rows'
 import { ApiError, api } from '../../lib/api'
 import { groupSubtitle } from '../../lib/dates'
 import { userLocale } from '../../lib/locale'
@@ -34,6 +34,8 @@ interface GuestView {
   /** Per currency, with suggested transfers. */
   balances?: CurrencyLedger[]
 }
+
+const GuestCharts = lazy(() => import('../charts/GuestCharts'))
 
 // The last snapshot is kept on the guest's device so the view opens offline.
 const cacheKey = (token: string) => `splittr.guest.${token}`
@@ -119,6 +121,7 @@ export function GuestScreen() {
   const categories = categoryViews(view.categories ?? [])
   const days = feedByDay(view.expenses ?? [], view.settlements ?? [])
   const base = `/g/${token}`
+  const trip = group.kind === 'trip' ? { start: group.trip_start_date, end: group.trip_end_date } : undefined
   return (
     <main className="mx-auto min-h-dvh w-full max-w-2xl pb-tabbar">
       <NavBar
@@ -145,10 +148,10 @@ export function GuestScreen() {
             ) : (
               <div className="flex flex-col gap-6">
                 {days.map(([day, items]) => (
-                  <ListGroup key={day} header={dayLabel(day)}>
+                  <ListGroup key={day} header={dayHeader(group, day, items).title} trailing={dayHeader(group, day, items).total}>
                     {items.map((i) =>
                       i.kind === 'expense' ? (
-                        <ExpenseRow key={i.x.id} x={i.x} people={people} me={null} categories={categories} />
+                        <ExpenseRow key={i.x.id} x={i.x} people={people} me={null} categories={categories} trip={trip} />
                       ) : (
                         <SettlementRow key={i.s.id} s={i.s} people={people} me={null} />
                       ),
@@ -207,7 +210,14 @@ export function GuestScreen() {
             </div>
           }
         />
-        <Route path="charts" element={<EmptyState icon={ChartColumn} title="No spending yet" subtitle="Charts appear once the group has expenses." />} />
+        <Route
+          path="charts"
+          element={
+            <Suspense>
+              <GuestCharts group={group} members={members} expenses={view.expenses ?? []} settlements={view.settlements ?? []} categories={view.categories ?? []} />
+            </Suspense>
+          }
+        />
         <Route
           path="more"
           element={

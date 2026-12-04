@@ -7,6 +7,7 @@ import type {
   Expense,
   Group,
   Member,
+  MemberPrefs,
   Meta,
   OutboxEntry,
   PhotoBlob,
@@ -31,6 +32,7 @@ export class SplittrDB extends Dexie {
   attachments!: EntityTable<Attachment, 'id'>
   blobs!: EntityTable<AttachmentBlob, 'id'>
   meta!: EntityTable<Meta, 'key'>
+  prefs!: EntityTable<MemberPrefs, 'group_id'>
 
   constructor(name: string) {
     super(name)
@@ -58,6 +60,8 @@ export class SplittrDB extends Dexie {
         await tx.table('expenses').clear()
         await tx.table('settlements').clear()
       })
+    // Phase 4: my private per-group settings (budget, notification mute).
+    this.version(3).stores({ prefs: 'group_id' })
   }
 
   /** The table holding an entity type. */
@@ -77,6 +81,8 @@ export class SplittrDB extends Dexie {
         return this.recurring
       case 'attachment':
         return this.attachments
+      case 'member_prefs':
+        return this.prefs
     }
   }
 
@@ -94,6 +100,7 @@ export class SplittrDB extends Dexie {
       this.attachments,
       this.blobs,
       this.meta,
+      this.prefs,
     ]
   }
 }

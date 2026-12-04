@@ -193,6 +193,8 @@ func (s *Service) apply(ctx context.Context, q *dbq.Queries, user dbq.User, m Mu
 		return s.updateRecurring(ctx, q, user, m, n)
 	case EntityRecurring + "/delete", EntityRecurring + "/restore":
 		return s.deleteRecurring(ctx, q, user, m, n)
+	case EntityPrefs + "/update":
+		return s.updatePrefs(ctx, q, user, m, n)
 	case EntityAttachment + "/delete", EntityAttachment + "/restore":
 		// Attachments are created by uploading the image (see AddAttachment).
 		return s.deleteAttachment(ctx, q, user, m, n)
@@ -686,6 +688,15 @@ func (s *Service) visibleEntity(ctx context.Context, q *dbq.Queries, userID, ent
 			return null, ignoreDomain(err)
 		}
 		v = toGroup(g)
+	case EntityPrefs:
+		if _, _, err := activeMembership(ctx, q, entityID, userID); err != nil {
+			return null, ignoreDomain(err)
+		}
+		p, err := loadPrefs(ctx, q, userID, entityID)
+		if err != nil {
+			return null, err
+		}
+		v = p
 	case EntityMember:
 		var mem dbq.GroupMember
 		if mem, err = q.GetMember(ctx, entityID); err == nil {

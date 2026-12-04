@@ -1,7 +1,8 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useData } from '../../db/DataProvider'
 import type { SplittrDB } from '../../db/database'
-import type { Group, Member } from '../../db/types'
+import { defaultPrefs } from '../../db/mutations'
+import type { Group, Member, MemberPrefs } from '../../db/types'
 import { useAuth } from '../auth/AuthProvider'
 
 export const isActiveMember = (m: Member) => m.left_at === null && m.deleted_at === null
@@ -37,6 +38,8 @@ export interface GroupDetail extends GroupSummary {
   active: Member[]
   /** Entity ids with writes waiting in the outbox. */
   pending: Set<string>
+  /** My private settings for this group (budget, notification mute). */
+  prefs: MemberPrefs
 }
 
 /**
@@ -55,7 +58,8 @@ export function useGroup(groupId: string): GroupDetail | null | undefined {
     const mine = members.find((m) => m.user_id === me?.id && isActiveMember(m))
     if (!mine) return null
     const pending = new Set((await db.outbox.where('group_id').equals(groupId).toArray()).map((e) => e.entity_id))
-    return { group, members, me: mine, active: members.filter(isActiveMember), pending }
+    const prefs = (await db.prefs.get(groupId)) ?? defaultPrefs(groupId)
+    return { group, members, me: mine, active: members.filter(isActiveMember), pending, prefs }
   }, [db, groupId, me?.id])
 }
 

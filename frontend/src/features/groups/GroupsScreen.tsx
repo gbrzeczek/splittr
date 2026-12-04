@@ -2,6 +2,7 @@ import { Users } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { InstallHelper } from '../../components/InstallHelper'
+import { NotificationOffer } from '../../components/NotificationOffer'
 import { Avatar, Button, EmptyState, ListGroup, ListRow, NavBar } from '../../components/ui'
 import { groupSubtitle } from '../../lib/dates'
 import { userLocale } from '../../lib/locale'
@@ -62,6 +63,7 @@ export function GroupsScreen() {
         }
       />
       <InstallHelper className="mb-6" />
+      <NotificationOffer className="mb-6" />
       {groups === undefined || (groups.length === 0 && firstSync && online) ? null : groups.length === 0 ? (
         <EmptyState icon={Users} title="Start a group" subtitle="Split a trip, a flat, or anything shared." action={actions} />
       ) : (

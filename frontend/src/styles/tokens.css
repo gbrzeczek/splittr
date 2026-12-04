@@ -1,6 +1,7 @@
 /* Inset design tokens — DESIGN.md §2 and §4. Components never use raw hex. */
 
-:root {
+:root,
+.theme-light {
   --bg: #f2f3f7;
   --surface: #ffffff;
   --surface-2: #e9ebf1;

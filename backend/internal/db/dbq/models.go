@@ -137,17 +137,16 @@ type GroupInvite struct {
 }
 
 type GroupMember struct {
-	ID                  string
-	GroupID             string
-	UserID              sql.NullString
-	DisplayName         string
-	Role                string
-	PersonalBudgetMinor sql.NullInt64
-	JoinedAt            int64
-	LeftAt              sql.NullInt64
-	Version             int64
-	UpdatedAt           int64
-	DeletedAt           sql.NullInt64
+	ID          string
+	GroupID     string
+	UserID      sql.NullString
+	DisplayName string
+	Role        string
+	JoinedAt    int64
+	LeftAt      sql.NullInt64
+	Version     int64
+	UpdatedAt   int64
+	DeletedAt   sql.NullInt64
 }
 
 type LoginThrottle struct {
@@ -172,6 +171,16 @@ type MailQuotum struct {
 	Sent int64
 }
 
+type MemberPref struct {
+	UserID                 string
+	GroupID                string
+	PersonalBudgetMinor    sql.NullInt64
+	PersonalBudgetCurrency sql.NullString
+	PushMuted              int64
+	Version                int64
+	UpdatedAt              int64
+}
+
 type Passkey struct {
 	ID             string
 	UserID         string
@@ -180,6 +189,17 @@ type Passkey struct {
 	Name           string
 	CreatedAt      int64
 	LastUsedAt     sql.NullInt64
+}
+
+type PushSubscription struct {
+	ID         string
+	UserID     string
+	SessionID  string
+	Endpoint   string
+	P256dh     string
+	Auth       string
+	CreatedAt  int64
+	LastUsedAt int64
 }
 
 type RecurringRule struct {
@@ -235,6 +255,7 @@ type SyncLog struct {
 	MutationID  sql.NullString
 	ActorUserID sql.NullString
 	CreatedAt   int64
+	UserID      sql.NullString
 }
 
 type User struct {

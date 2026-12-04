@@ -18,6 +18,7 @@ import { COMMON_CURRENCIES, currencyName } from '../../lib/locale'
 import { setTheme, useTheme, type ThemeChoice } from '../../lib/theme'
 import { useOptionalData } from '../../db/DataProvider'
 import { useAuth } from '../auth/AuthProvider'
+import { NotificationsGroup } from './NotificationsGroup'
 import { addPasskey, isCancelled, passkeysSupported } from '../auth/passkeys'
 import { FormError, useFieldErrors } from '../auth/useFieldErrors'
 
@@ -154,6 +155,8 @@ export function AccountScreen() {
             />
           )}
         </ListGroup>
+
+        <NotificationsGroup />
 
         <ListGroup header="Appearance">
           <div className="p-3">

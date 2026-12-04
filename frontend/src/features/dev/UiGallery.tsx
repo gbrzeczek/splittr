@@ -1,6 +1,7 @@
 import { Utensils } from 'lucide-react'
 import { useState } from 'react'
 import { InstallHelper } from '../../components/InstallHelper'
+import { NotificationOffer } from '../../components/NotificationOffer'
 import {
   Amount,
   Avatar,
@@ -51,6 +52,7 @@ export function UiGallery() {
       />
       <div className="flex flex-col gap-6">
         <InstallHelper force />
+        <NotificationOffer force />
         <section className="mx-gutter flex flex-col gap-2 rounded-lg bg-surface p-4">
           <div className="flex justify-between">
             <span className="text-label uppercase text-muted">Spent by me</span>

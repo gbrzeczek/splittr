@@ -4,8 +4,8 @@ import { groupLedgers, netsOf } from '../features/groups/balance'
 import { inviteTokenFrom } from '../features/groups/JoinLinkSheet'
 import { SplittrDB } from './database'
 import { computeExpense } from '../ledger'
-import { addAttachment, addGhost, createExpense, createGroup, createSettlement, leaveGroup, renameMember, setExpenseDeleted, updateExpense, updateGroup } from './mutations'
-import { SyncEngine, applyPull, reconcile, type PullResult } from './sync'
+import { addAttachment, addGhost, createExpense, createGroup, createSettlement, leaveGroup, renameMember, setBudget, setExpenseDeleted, setGroupMuted, updateExpense, updateGroup } from './mutations'
+import { SyncEngine, applyPull, purgeGroup, reconcile, type PullResult } from './sync'
 import type { EntityType, Expense, ExpenseTemplate, Group, Member } from './types'
 import { uuidv7 } from './uuid'
 
@@ -302,5 +302,26 @@ describe('invite links', () => {
     expect(inviteTokenFrom(`  ${t} `)).toBe(t)
     expect(inviteTokenFrom('https://example.com/g/whatever')).toBeNull()
     expect(inviteTokenFrom('hello')).toBeNull()
+  })
+})
+
+describe('private member prefs', () => {
+  it('are created offline, queued for the server, and kept under a server copy until pushed', async () => {
+    const gid = await createGroup(db, me, { name: 'Lisbon', kind: 'trip', default_currency: 'EUR', trip_start_date: null, trip_end_date: null })
+    await setBudget(db, gid, { amount_minor: 60000, currency: 'EUR' })
+    await setGroupMuted(db, gid, true)
+    expect(await db.prefs.get(gid)).toMatchObject({ personal_budget_minor: 60000, personal_budget_currency: 'EUR', push_muted: true, version: 0 })
+    const queued = (await db.outbox.toArray()).filter((e) => e.entity_type === 'member_prefs')
+    expect(queued.map((e) => [e.entity_id, e.op, e.payload])).toEqual([
+      [gid, 'update', { personal_budget: { amount_minor: 60000, currency: 'EUR' } }],
+      [gid, 'update', { push_muted: true }],
+    ])
+    // A server copy without the mute yet: the queued edit stays on top.
+    await db.transaction('rw', db.syncTables, () =>
+      reconcile(db, 'member_prefs', gid, { group_id: gid, personal_budget_minor: 60000, personal_budget_currency: 'EUR', push_muted: false, version: 1, updated_at: 1 }),
+    )
+    expect(await db.prefs.get(gid)).toMatchObject({ push_muted: true, version: 1 })
+    await db.transaction('rw', db.syncTables, () => purgeGroup(db, gid))
+    expect(await db.prefs.get(gid)).toBeUndefined()
   })
 })

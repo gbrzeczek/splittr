@@ -19,6 +19,7 @@ import (
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
 	"github.com/gbrzeczek/splittr/backend/internal/fx"
 	"github.com/gbrzeczek/splittr/backend/internal/mail"
+	"github.com/gbrzeczek/splittr/backend/internal/push"
 	"github.com/gbrzeczek/splittr/backend/internal/storage"
 )
 
@@ -58,14 +59,21 @@ type Service struct {
 	// group's newest sync sequence. extra lists accounts that should hear
 	// about it although they are no longer active members (they just left).
 	Notify func(groupID string, seq int64, extra []string)
+	// NotifyUser nudges one account only (its private settings changed).
+	NotifyUser func(userID, groupID string, seq int64)
+	// Alert is called after commit for changes members get a Web Push
+	// notification about (new or edited expenses, new payments).
+	Alert func(push.Event)
 }
 
 // NewService creates the group service.
 func NewService(db *sql.DB, cfg config.Config, m Mailer, media *storage.Store, log *slog.Logger) *Service {
 	return &Service{
 		db: db, q: dbq.New(db), cfg: cfg, mail: m, media: media, log: log,
-		Now:    time.Now,
-		Notify: func(string, int64, []string) {},
+		Now:        time.Now,
+		Notify:     func(string, int64, []string) {},
+		Alert:      func(push.Event) {},
+		NotifyUser: func(string, string, int64) {},
 	}
 }
 
@@ -108,20 +116,19 @@ type Group struct {
 	DeletedAt       *int64  `json:"deleted_at"`
 }
 
-// Member is a group member. PersonalBudgetMinor is only ever filled in for
-// the viewer's own membership (it is private to that account).
+// Member is a group member as every member sees it. Private settings
+// (budget, notification mute) live in MemberPrefs instead.
 type Member struct {
-	ID                  string  `json:"id"`
-	GroupID             string  `json:"group_id"`
-	UserID              *string `json:"user_id"`
-	DisplayName         string  `json:"display_name"`
-	Role                string  `json:"role"`
-	PersonalBudgetMinor *int64  `json:"personal_budget_minor"`
-	JoinedAt            int64   `json:"joined_at"`
-	LeftAt              *int64  `json:"left_at"`
-	Version             int64   `json:"version"`
-	UpdatedAt           int64   `json:"updated_at"`
-	DeletedAt           *int64  `json:"deleted_at"`
+	ID          string  `json:"id"`
+	GroupID     string  `json:"group_id"`
+	UserID      *string `json:"user_id"`
+	DisplayName string  `json:"display_name"`
+	Role        string  `json:"role"`
+	JoinedAt    int64   `json:"joined_at"`
+	LeftAt      *int64  `json:"left_at"`
+	Version     int64   `json:"version"`
+	UpdatedAt   int64   `json:"updated_at"`
+	DeletedAt   *int64  `json:"deleted_at"`
 	// PaymentInfo is the account's payment details (registered members
 	// only; never in audit snapshots or the guest view).
 	PaymentInfo []PaymentHandle `json:"payment_info,omitempty"`
@@ -168,16 +175,13 @@ func toGroup(g dbq.Group) Group {
 	}
 }
 
-// toMember converts a member row for viewer (empty viewer = audit snapshot,
-// which never carries private fields).
+// toMember converts a member row. viewer is the account it is shown to
+// ("" for audit snapshots); every viewer sees the same fields.
 func toMember(m dbq.GroupMember, viewer string) Member {
 	out := Member{
 		ID: m.ID, GroupID: m.GroupID, UserID: nullStr(m.UserID), DisplayName: m.DisplayName,
 		Role: m.Role, JoinedAt: m.JoinedAt, LeftAt: nullInt(m.LeftAt),
 		Version: m.Version, UpdatedAt: m.UpdatedAt, DeletedAt: nullInt(m.DeletedAt),
-	}
-	if viewer != "" && m.UserID.Valid && m.UserID.String == viewer {
-		out.PersonalBudgetMinor = nullInt(m.PersonalBudgetMinor)
 	}
 	return out
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/gbrzeczek/splittr/backend/internal/auth"
 	"github.com/gbrzeczek/splittr/backend/internal/config"
 	"github.com/gbrzeczek/splittr/backend/internal/groups"
+	"github.com/gbrzeczek/splittr/backend/internal/push"
 )
 
 // Server holds the dependencies of the HTTP handlers.
@@ -18,6 +19,7 @@ type Server struct {
 	cfg    config.Config
 	auth   *auth.Service
 	groups *groups.Service
+	push   *push.Dispatcher // nil or without keys = notifications off
 	log    *slog.Logger
 	router http.Handler
 	hub    *hub
@@ -36,15 +38,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.router.Se
 // CloseStreams ends open SSE streams so a graceful shutdown can finish.
 func (s *Server) CloseStreams() { s.hub.close() }
 
-// New builds the HTTP handler. web serves the PWA for non-API paths (may be nil).
-func New(cfg config.Config, a *auth.Service, g *groups.Service, log *slog.Logger, web http.Handler) *Server {
+// New builds the HTTP handler. web serves the PWA for non-API paths (may be
+// nil); p delivers Web Push notifications (may be nil).
+func New(cfg config.Config, a *auth.Service, g *groups.Service, p *push.Dispatcher, log *slog.Logger, web http.Handler) *Server {
 	s := &Server{
-		cfg: cfg, auth: a, groups: g, log: log, hub: newHub(),
+		cfg: cfg, auth: a, groups: g, push: p, log: log, hub: newHub(),
 		authLimiter:       newRateLimiter(10, 15*time.Minute),
 		linkLimiter:       newRateLimiter(60, 15*time.Minute),
 		inviteMailLimiter: newRateLimiter(20, 24*time.Hour),
 	}
 	g.Notify = s.notifyGroup
+	g.NotifyUser = func(userID, groupID string, seq int64) {
+		s.hub.publish([]string{userID}, nudge{GroupID: groupID, Seq: seq})
+	}
+	if p.Enabled() {
+		g.Alert = p.Enqueue
+	}
 
 	r := chi.NewRouter()
 	r.Use(recoverer(log), requestLog(log), securityHeaders(cfg.CookieSecure()), s.clientIP)
@@ -99,6 +108,10 @@ func New(cfg config.Config, a *auth.Service, g *groups.Service, log *slog.Logger
 			r.Get("/sync/pull", s.handlePull)
 			r.Post("/sync/push", s.handlePush)
 			r.Get("/events", s.handleEvents)
+
+			r.Get("/push/config", s.handlePushConfig)
+			r.Put("/push/subscription", s.handlePushSubscribe)
+			r.Delete("/push/subscription", s.handlePushUnsubscribe)
 
 			// Group creation and edits go through /sync/push; these are the
 			// online-only actions. Every handler checks active membership.

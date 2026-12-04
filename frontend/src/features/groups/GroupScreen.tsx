@@ -1,5 +1,5 @@
-import { ChartColumn, Users } from 'lucide-react'
-import { useState } from 'react'
+import { Users } from 'lucide-react'
+import { lazy, Suspense, useState } from 'react'
 import { Link, Navigate, Route, Routes, useParams } from 'react-router'
 import { AvatarStack, EmptyState, NavBar, TabBar, groupTabs } from '../../components/ui'
 import type { Expense } from '../../db/types'
@@ -12,6 +12,10 @@ import { ExpensesTab } from '../expenses/ExpensesTab'
 import { SyncIndicator } from './GroupBits'
 import { GroupMoreTab } from './GroupMoreTab'
 import { useFirstSyncPending, useGroup } from './queries'
+
+// Recharts is sizeable: load the Charts tab on first visit (the chunk is
+// precached by the service worker, so it still opens offline).
+const GroupCharts = lazy(() => import('../charts/GroupCharts'))
 
 /** A group: large title, four tabs and the add button (DESIGN.md §6). */
 export function GroupScreen() {
@@ -59,7 +63,7 @@ export function GroupScreen() {
         <Route index element={<Navigate to="expenses" replace />} />
         <Route path="expenses" element={<ExpensesTab detail={detail} onEdit={(x) => setSheet({ editing: x })} />} />
         <Route path="balances" element={<BalancesTab detail={detail} />} />
-        <Route path="charts" element={<ChartsTab />} />
+        <Route path="charts" element={<Suspense><GroupCharts detail={detail} /></Suspense>} />
         <Route path="more" element={<GroupMoreTab detail={detail} />} />
         <Route path="activity" element={<ActivityTab detail={detail} />} />
         <Route path="*" element={<Navigate to="expenses" replace />} />
@@ -68,8 +72,4 @@ export function GroupScreen() {
       <ExpenseSheet open={sheet !== null} onClose={() => setSheet(null)} detail={detail} editing={sheet?.editing ?? null} />
     </main>
   )
-}
-
-function ChartsTab() {
-  return <EmptyState icon={ChartColumn} title="Charts are coming" subtitle="Spending charts arrive in the next update." />
 }

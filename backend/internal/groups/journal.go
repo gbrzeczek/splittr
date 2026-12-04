@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
+	"github.com/gbrzeczek/splittr/backend/internal/push"
 )
 
 // Entity types in the journal and the sync protocol.
@@ -45,6 +46,9 @@ type change struct {
 	// noAudit records only the sync entry: changes that are not group
 	// edits (a recurring rule advancing, a member's profile payment details).
 	noAudit bool
+	// private makes the change visible to this account only (sync_log
+	// user_id): other members' pulls skip it.
+	private string
 }
 
 func snapshot(v any) sql.NullString {
@@ -67,6 +71,7 @@ func record(ctx context.Context, q *dbq.Queries, now int64, c change) (int64, er
 		return q.InsertSyncLog(ctx, dbq.InsertSyncLogParams{
 			GroupID: c.groupID, EntityType: c.entityType, EntityID: c.entityID,
 			MutationID: optStr(c.mutationID), ActorUserID: optStr(c.actor), CreatedAt: now,
+			UserID: optStr(c.private),
 		})
 	}
 	if err := q.InsertAuditEvent(ctx, dbq.InsertAuditEventParams{
@@ -90,6 +95,23 @@ func record(ctx context.Context, q *dbq.Queries, now int64, c change) (int64, er
 type notifications struct {
 	seq   map[string]int64
 	extra map[string][]string
+	// alerts are Web Push notifications to send once committed.
+	alerts []push.Event
+	// private are nudges for one account only (its own settings).
+	private []privateNudge
+}
+
+type privateNudge struct {
+	userID, groupID string
+	seq             int64
+}
+
+func (n *notifications) addPrivate(userID, groupID string, seq int64) {
+	n.private = append(n.private, privateNudge{userID, groupID, seq})
+}
+
+func (n *notifications) alert(kind, groupID, entityID, actor string) {
+	n.alerts = append(n.alerts, push.Event{Kind: kind, GroupID: groupID, EntityID: entityID, ActorUserID: actor})
 }
 
 func (n *notifications) add(groupID string, seq int64, extra ...string) {
@@ -105,5 +127,11 @@ func (n *notifications) add(groupID string, seq int64, extra ...string) {
 func (s *Service) flush(n *notifications) {
 	for g, seq := range n.seq {
 		s.Notify(g, seq, n.extra[g])
+	}
+	for _, p := range n.private {
+		s.NotifyUser(p.userID, p.groupID, p.seq)
+	}
+	for _, a := range n.alerts {
+		s.Alert(a)
 	}
 }

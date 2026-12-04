@@ -231,7 +231,7 @@ func (q *Queries) GetInviteByTokenHash(ctx context.Context, tokenHash []byte) (G
 }
 
 const getMember = `-- name: GetMember :one
-SELECT id, group_id, user_id, display_name, role, personal_budget_minor, joined_at, left_at, version, updated_at, deleted_at FROM group_members WHERE id = ?
+SELECT id, group_id, user_id, display_name, role, joined_at, left_at, version, updated_at, deleted_at FROM group_members WHERE id = ?
 `
 
 func (q *Queries) GetMember(ctx context.Context, id string) (GroupMember, error) {
@@ -243,7 +243,6 @@ func (q *Queries) GetMember(ctx context.Context, id string) (GroupMember, error)
 		&i.UserID,
 		&i.DisplayName,
 		&i.Role,
-		&i.PersonalBudgetMinor,
 		&i.JoinedAt,
 		&i.LeftAt,
 		&i.Version,
@@ -253,8 +252,32 @@ func (q *Queries) GetMember(ctx context.Context, id string) (GroupMember, error)
 	return i, err
 }
 
+const getMemberPrefs = `-- name: GetMemberPrefs :one
+SELECT user_id, group_id, personal_budget_minor, personal_budget_currency, push_muted, version, updated_at FROM member_prefs WHERE user_id = ? AND group_id = ?
+`
+
+type GetMemberPrefsParams struct {
+	UserID  string
+	GroupID string
+}
+
+func (q *Queries) GetMemberPrefs(ctx context.Context, arg GetMemberPrefsParams) (MemberPref, error) {
+	row := q.db.QueryRowContext(ctx, getMemberPrefs, arg.UserID, arg.GroupID)
+	var i MemberPref
+	err := row.Scan(
+		&i.UserID,
+		&i.GroupID,
+		&i.PersonalBudgetMinor,
+		&i.PersonalBudgetCurrency,
+		&i.PushMuted,
+		&i.Version,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getMembershipByUser = `-- name: GetMembershipByUser :one
-SELECT id, group_id, user_id, display_name, role, personal_budget_minor, joined_at, left_at, version, updated_at, deleted_at FROM group_members WHERE group_id = ? AND user_id = ?
+SELECT id, group_id, user_id, display_name, role, joined_at, left_at, version, updated_at, deleted_at FROM group_members WHERE group_id = ? AND user_id = ?
 `
 
 type GetMembershipByUserParams struct {
@@ -271,7 +294,6 @@ func (q *Queries) GetMembershipByUser(ctx context.Context, arg GetMembershipByUs
 		&i.UserID,
 		&i.DisplayName,
 		&i.Role,
-		&i.PersonalBudgetMinor,
 		&i.JoinedAt,
 		&i.LeftAt,
 		&i.Version,
@@ -282,7 +304,7 @@ func (q *Queries) GetMembershipByUser(ctx context.Context, arg GetMembershipByUs
 }
 
 const getSyncLogByMutation = `-- name: GetSyncLogByMutation :one
-SELECT seq, group_id, entity_type, entity_id, mutation_id, actor_user_id, created_at FROM sync_log WHERE mutation_id = ?
+SELECT seq, group_id, entity_type, entity_id, mutation_id, actor_user_id, created_at, user_id FROM sync_log WHERE mutation_id = ?
 `
 
 func (q *Queries) GetSyncLogByMutation(ctx context.Context, mutationID sql.NullString) (SyncLog, error) {
@@ -296,6 +318,7 @@ func (q *Queries) GetSyncLogByMutation(ctx context.Context, mutationID sql.NullS
 		&i.MutationID,
 		&i.ActorUserID,
 		&i.CreatedAt,
+		&i.UserID,
 	)
 	return i, err
 }
@@ -357,8 +380,8 @@ func (q *Queries) InsertAuditEvent(ctx context.Context, arg InsertAuditEventPara
 }
 
 const insertSyncLog = `-- name: InsertSyncLog :one
-INSERT INTO sync_log (group_id, entity_type, entity_id, mutation_id, actor_user_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO sync_log (group_id, entity_type, entity_id, mutation_id, actor_user_id, created_at, user_id)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 RETURNING seq
 `
 
@@ -369,6 +392,7 @@ type InsertSyncLogParams struct {
 	MutationID  sql.NullString
 	ActorUserID sql.NullString
 	CreatedAt   int64
+	UserID      sql.NullString
 }
 
 func (q *Queries) InsertSyncLog(ctx context.Context, arg InsertSyncLogParams) (int64, error) {
@@ -379,6 +403,7 @@ func (q *Queries) InsertSyncLog(ctx context.Context, arg InsertSyncLogParams) (i
 		arg.MutationID,
 		arg.ActorUserID,
 		arg.CreatedAt,
+		arg.UserID,
 	)
 	var seq int64
 	err := row.Scan(&seq)
@@ -525,7 +550,7 @@ func (q *Queries) ListAuditEvents(ctx context.Context, entityID string) ([]Audit
 
 const listChangesSince = `-- name: ListChangesSince :many
 SELECT entity_type, entity_id, group_id, CAST(MAX(seq) AS INTEGER) AS seq FROM sync_log
-WHERE seq > ? AND seq <= ? AND group_id IN (/*SLICE:group_ids*/?)
+WHERE seq > ? AND seq <= ? AND (user_id IS NULL OR user_id = ?) AND group_id IN (/*SLICE:group_ids*/?)
 GROUP BY entity_type, entity_id, group_id
 ORDER BY 4
 LIMIT ?
@@ -534,6 +559,7 @@ LIMIT ?
 type ListChangesSinceParams struct {
 	Seq      int64
 	Seq_2    int64
+	UserID   sql.NullString
 	GroupIds []string
 	Limit    int64
 }
@@ -548,11 +574,13 @@ type ListChangesSinceRow struct {
 // Latest change per entity in the given groups after a sequence number.
 // (Positional parameters only: sqlc numbers named ones, which clashes with
 // the expanded slice.)
+// Private rows (user_id set) are only for that account.
 func (q *Queries) ListChangesSince(ctx context.Context, arg ListChangesSinceParams) ([]ListChangesSinceRow, error) {
 	query := listChangesSince
 	var queryParams []interface{}
 	queryParams = append(queryParams, arg.Seq)
 	queryParams = append(queryParams, arg.Seq_2)
+	queryParams = append(queryParams, arg.UserID)
 	if len(arg.GroupIds) > 0 {
 		for _, v := range arg.GroupIds {
 			queryParams = append(queryParams, v)
@@ -638,7 +666,7 @@ func (q *Queries) ListGroupsForUser(ctx context.Context, userID sql.NullString) 
 }
 
 const listMembers = `-- name: ListMembers :many
-SELECT id, group_id, user_id, display_name, role, personal_budget_minor, joined_at, left_at, version, updated_at, deleted_at FROM group_members WHERE group_id = ? ORDER BY joined_at, id
+SELECT id, group_id, user_id, display_name, role, joined_at, left_at, version, updated_at, deleted_at FROM group_members WHERE group_id = ? ORDER BY joined_at, id
 `
 
 func (q *Queries) ListMembers(ctx context.Context, groupID string) ([]GroupMember, error) {
@@ -656,7 +684,6 @@ func (q *Queries) ListMembers(ctx context.Context, groupID string) ([]GroupMembe
 			&i.UserID,
 			&i.DisplayName,
 			&i.Role,
-			&i.PersonalBudgetMinor,
 			&i.JoinedAt,
 			&i.LeftAt,
 			&i.Version,
@@ -699,7 +726,7 @@ func (q *Queries) MemberExists(ctx context.Context, id string) (bool, error) {
 }
 
 const oldestActiveRegisteredMember = `-- name: OldestActiveRegisteredMember :one
-SELECT id, group_id, user_id, display_name, role, personal_budget_minor, joined_at, left_at, version, updated_at, deleted_at FROM group_members
+SELECT id, group_id, user_id, display_name, role, joined_at, left_at, version, updated_at, deleted_at FROM group_members
 WHERE group_id = ? AND user_id IS NOT NULL AND left_at IS NULL AND deleted_at IS NULL AND id != ?
 ORDER BY joined_at, id LIMIT 1
 `
@@ -718,7 +745,6 @@ func (q *Queries) OldestActiveRegisteredMember(ctx context.Context, arg OldestAc
 		&i.UserID,
 		&i.DisplayName,
 		&i.Role,
-		&i.PersonalBudgetMinor,
 		&i.JoinedAt,
 		&i.LeftAt,
 		&i.Version,
@@ -907,6 +933,38 @@ type UpdateMemberNameParams struct {
 
 func (q *Queries) UpdateMemberName(ctx context.Context, arg UpdateMemberNameParams) error {
 	_, err := q.db.ExecContext(ctx, updateMemberName, arg.DisplayName, arg.UpdatedAt, arg.ID)
+	return err
+}
+
+const upsertMemberPrefs = `-- name: UpsertMemberPrefs :exec
+INSERT INTO member_prefs (user_id, group_id, personal_budget_minor, personal_budget_currency, push_muted, version, updated_at)
+VALUES (?, ?, ?, ?, ?, 1, ?)
+ON CONFLICT (user_id, group_id) DO UPDATE SET
+    personal_budget_minor = excluded.personal_budget_minor,
+    personal_budget_currency = excluded.personal_budget_currency,
+    push_muted = excluded.push_muted,
+    version = member_prefs.version + 1,
+    updated_at = excluded.updated_at
+`
+
+type UpsertMemberPrefsParams struct {
+	UserID                 string
+	GroupID                string
+	PersonalBudgetMinor    sql.NullInt64
+	PersonalBudgetCurrency sql.NullString
+	PushMuted              int64
+	UpdatedAt              int64
+}
+
+func (q *Queries) UpsertMemberPrefs(ctx context.Context, arg UpsertMemberPrefsParams) error {
+	_, err := q.db.ExecContext(ctx, upsertMemberPrefs,
+		arg.UserID,
+		arg.GroupID,
+		arg.PersonalBudgetMinor,
+		arg.PersonalBudgetCurrency,
+		arg.PushMuted,
+		arg.UpdatedAt,
+	)
 	return err
 }
 

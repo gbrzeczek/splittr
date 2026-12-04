@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalS
 import { useNavigate } from 'react-router'
 import { useToast } from '../components/ui'
 import { useAuth } from '../features/auth/AuthProvider'
+import { startPush } from '../lib/push'
 import { SplittrDB, dbName } from './database'
 import { SyncEngine, type SyncStatus } from './sync'
 
@@ -47,6 +48,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
       value.engine.stop()
       value.db.close()
     }
+  }, [value])
+
+  // Web Push: re-register this device when notifications are allowed.
+  useEffect(() => {
+    if (value) startPush()
   }, [value])
 
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>
