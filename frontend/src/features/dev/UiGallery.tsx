@@ -55,8 +55,8 @@ export function UiGallery() {
         <NotificationOffer force />
         <section className="mx-gutter flex flex-col gap-2 rounded-lg bg-surface p-4">
           <div className="flex justify-between">
-            <span className="text-label uppercase text-muted">Spent by me</span>
-            <span className="text-label uppercase text-muted">
+            <span className="text-label text-muted">Spent by me</span>
+            <span className="text-label text-muted">
               <Amount minor={5897} currency="EUR" /> / day
             </span>
           </div>
@@ -121,7 +121,7 @@ export function UiGallery() {
             <Button variant="secondary">Settle up</Button>
             <Button variant="ghost">Cancel</Button>
             <Button variant="destructive">Leave group</Button>
-            <Button size="sm" variant="secondary">Record payment</Button>
+            <Button size="sm" variant="ghost">Record</Button>
             <Button loading>Signing in</Button>
             <Button disabled>Disabled</Button>
           </div>

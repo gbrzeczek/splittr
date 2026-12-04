@@ -115,7 +115,7 @@ export function ExpensesTab({ detail, onEdit }: { detail: GroupDetail; onEdit: (
         return (
         <section key={day} className="mx-gutter">
           <div className="mb-2 flex items-baseline justify-between gap-3 px-4">
-            <h2 className="text-label uppercase text-muted">{h.title}</h2>
+            <h2 className="text-label text-muted">{h.title}</h2>
             {h.total && <span className="text-label text-muted">{h.total}</span>}
           </div>
           <div className="overflow-hidden rounded-lg bg-surface">
@@ -164,7 +164,7 @@ export function ExpensesTab({ detail, onEdit }: { detail: GroupDetail; onEdit: (
 function Lines({ title, entries, people, me, currency }: { title: string; entries: Expense['payers']; people: Map<string, Person>; me: string; currency: string }) {
   return (
     <section className="flex flex-col gap-1">
-      <h3 className="text-label uppercase text-muted">{title}</h3>
+      <h3 className="text-label text-muted">{title}</h3>
       <ul className="overflow-hidden rounded-lg bg-surface-2">
         {entries.map((e) => (
           <li key={e.member_id} className="flex min-h-11 items-center justify-between gap-3 px-4 py-2 text-body">
@@ -238,7 +238,7 @@ function ExpenseDetailSheet({ x, detail, people, categories, attachments, onClos
         <div className="flex flex-col gap-3">
           <button
             type="button"
-            className="-ml-2 flex min-h-11 max-w-full items-center self-start pr-2 text-body text-accent"
+            className="-ml-2 flex min-h-11 max-w-full items-center self-start pr-2 text-body text-link"
             aria-label={`Back to ${x.title}`}
             onClick={() => setShowHistory(false)}
           >
@@ -268,7 +268,7 @@ function ExpenseDetailSheet({ x, detail, people, categories, attachments, onClos
         <Lines title="Split" entries={x.shares} people={people} me={detail.me.id} currency={x.base_currency} />
         {x.items.length > 0 && (
           <section className="flex flex-col gap-1">
-            <h3 className="text-label uppercase text-muted">Items</h3>
+            <h3 className="text-label text-muted">Items</h3>
             <ul className="overflow-hidden rounded-lg bg-surface-2">
               {x.items.map((it) => {
                 const who =
@@ -296,7 +296,7 @@ function ExpenseDetailSheet({ x, detail, people, categories, attachments, onClos
         )}
         {x.notes && <p className="whitespace-pre-wrap text-body">{x.notes}</p>}
         <section className="flex flex-col gap-2">
-          <h3 className="text-label uppercase text-muted">Photos</h3>
+          <h3 className="text-label text-muted">Photos</h3>
           {attachments.length > 0 && (
             <div className="grid grid-cols-3 gap-2">
               {attachments.map((a) => (

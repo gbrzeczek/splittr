@@ -50,7 +50,7 @@ export function BalancesTab({ detail }: { detail: GroupDetail }) {
     <div className="flex flex-col gap-6">
       <section className="mx-gutter flex items-center gap-3 rounded-lg bg-surface p-4">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="text-label uppercase text-muted">Net balance</span>
+          <span className="text-label text-muted">Net balance</span>
           {myNets.length === 0 ? (
             <span className="text-headline text-muted">Settled up</span>
           ) : (
@@ -63,7 +63,6 @@ export function BalancesTab({ detail }: { detail: GroupDetail }) {
         </div>
         <Button
           size="sm"
-          variant="secondary"
           disabled={!mine}
           onClick={() => mine && record(mine)}
         >
@@ -142,8 +141,8 @@ function SuggestionRow({ t, from, to, name, onCopy, onRecord }: {
             </span>
           ))}
         </div>
-        <Button size="sm" variant="secondary" onClick={onRecord} aria-label={`Record payment from ${name(t.from)} to ${name(t.to)} in ${t.currency}`}>
-          Record payment
+        <Button size="sm" variant="ghost" className="-mr-3.5" onClick={onRecord} aria-label={`Record payment from ${name(t.from)} to ${name(t.to)} in ${t.currency}`}>
+          Record
         </Button>
       </div>
     </div>

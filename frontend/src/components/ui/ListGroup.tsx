@@ -15,7 +15,7 @@ export function ListGroup({ header, trailing, footer, children, className }: {
     <section className={cx('mx-gutter', className)}>
       {header && (
         <div className="mb-2 flex items-baseline justify-between px-4">
-          <h2 className="text-label uppercase text-muted">{header}</h2>
+          <h2 className="text-label text-muted">{header}</h2>
           {trailing && <span className="text-label text-muted">{trailing}</span>}
         </div>
       )}

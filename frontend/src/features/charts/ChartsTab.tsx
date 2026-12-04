@@ -120,7 +120,7 @@ function ChartCard({ title, chart, table }: { title: string; chart: ReactNode; t
   return (
     <section className="mx-gutter" aria-label={title}>
       <div className="mb-2 flex items-center justify-between px-4">
-        <h2 className="text-label uppercase text-muted">{title}</h2>
+        <h2 className="text-label text-muted">{title}</h2>
         <Button variant="ghost" size="sm" className="-mr-3.5" onClick={() => setAsTable((v) => !v)} aria-pressed={asTable}>
           {asTable ? 'Show chart' : 'Show as table'}
         </Button>
@@ -181,7 +181,7 @@ function CategoryChart({ s, categories }: { s: CurrencySummary; categories: Cate
               </PieChart>
             </ResponsiveContainer>
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5 px-8 text-center">
-              <span className="text-label uppercase text-muted">Total</span>
+              <span className="text-label text-muted">Total</span>
               <Amount minor={s.total} currency={s.currency} className={totalClass} />
             </div>
           </div>

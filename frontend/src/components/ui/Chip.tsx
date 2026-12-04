@@ -8,7 +8,7 @@ export function Chip({ active, className, children, ...rest }: ButtonHTMLAttribu
       type="button"
       className={cx(
         "press relative h-8 shrink-0 whitespace-nowrap rounded-full px-3 text-chip after:absolute after:inset-x-0 after:-inset-y-1.5 after:content-['']",
-        active ? 'bg-accent-soft font-semibold text-on-accent-soft' : 'border border-border text-fg',
+        active ? 'bg-surface-2 font-semibold text-fg' : 'border border-border text-muted',
         className,
       )}
       {...rest}

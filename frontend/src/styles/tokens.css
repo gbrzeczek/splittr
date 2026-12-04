@@ -2,18 +2,19 @@
 
 :root,
 .theme-light {
-  --bg: #f2f3f7;
+  --bg: #f2f2f7;
   --surface: #ffffff;
-  --surface-2: #e9ebf1;
-  --border: #e1e3ea;
-  --text: #11131a;
-  --text-muted: #61667a;
-  --accent: #2f5bea;
-  --accent-pressed: #2449c4;
+  --surface-2: #e8e8ed;
+  --border: #e3e3e8;
+  --text: #1d1d1f;
+  --text-muted: #636366;
+  --accent: #007aff;
+  --accent-pressed: #0062cc;
   --on-accent: #ffffff;
-  --accent-soft: #e4eafd;
-  --on-accent-soft: #1d3fb8;
-  --toast-action: #9db4ff;
+  --accent-soft: #e5f0ff;
+  --on-accent-soft: #0055b3;
+  --link: #0066cc;
+  --toast-action: #64a8ff;
 
   --positive: #06704a;
   --positive-soft: #ddf3e9;
@@ -25,7 +26,7 @@
 
   --glass-edge: rgba(255, 255, 255, 0.8);
   --glass-hi: rgba(255, 255, 255, 0.95);
-  --glass-shadow: rgba(20, 24, 40, 0.22);
+  --glass-shadow: rgba(0, 0, 0, 0.18);
 
   --avatar-1: #c2410c;
   --avatar-2: #0f766e;
@@ -64,18 +65,19 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --bg: #0b0c10;
-    --surface: #17191f;
-    --surface-2: #22252d;
-    --border: #272a33;
-    --text: #f1f2f6;
-    --text-muted: #9297a5;
-    --accent: #7c98ff;
-    --accent-pressed: #9ab0ff;
-    --on-accent: #0a1030;
-    --accent-soft: #1c2547;
-    --on-accent-soft: #afc1ff;
-    --toast-action: #2f5bea;
+    --bg: #000000;
+    --surface: #1c1c1e;
+    --surface-2: #2c2c2e;
+    --border: #2e2e31;
+    --text: #f5f5f7;
+    --text-muted: #98989f;
+    --accent: #0a84ff;
+    --accent-pressed: #409cff;
+    --on-accent: #ffffff;
+    --accent-soft: #0f2a47;
+    --on-accent-soft: #8ec5ff;
+    --link: #0a84ff;
+    --toast-action: #0066cc;
     --positive: #3fd08d;
     --positive-soft: #0f2a1f;
     --negative: #ff6b70;
@@ -108,18 +110,19 @@
 }
 
 :root[data-theme='dark'] {
-  --bg: #0b0c10;
-  --surface: #17191f;
-  --surface-2: #22252d;
-  --border: #272a33;
-  --text: #f1f2f6;
-  --text-muted: #9297a5;
-  --accent: #7c98ff;
-  --accent-pressed: #9ab0ff;
-  --on-accent: #0a1030;
-  --accent-soft: #1c2547;
-  --on-accent-soft: #afc1ff;
-  --toast-action: #2f5bea;
+  --bg: #000000;
+  --surface: #1c1c1e;
+  --surface-2: #2c2c2e;
+  --border: #2e2e31;
+  --text: #f5f5f7;
+  --text-muted: #98989f;
+  --accent: #0a84ff;
+  --accent-pressed: #409cff;
+  --on-accent: #ffffff;
+  --accent-soft: #0f2a47;
+  --on-accent-soft: #8ec5ff;
+  --link: #0a84ff;
+  --toast-action: #0066cc;
   --positive: #3fd08d;
   --positive-soft: #0f2a1f;
   --negative: #ff6b70;

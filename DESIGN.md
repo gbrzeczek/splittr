@@ -9,7 +9,7 @@ This document is the source of truth for tokens, components, and interaction rul
 ## 1. Principles
 
 1. **Amounts first.** Money is the largest, heaviest text on any screen. Everything else (chrome, icons, labels) is quieter.
-2. **Owe and owed never rely on color alone.** Every balance carries a sign *and* words ("owed to you", "you owe") as well as green/red. The brand accent (cobalt) is deliberately neither green nor red, so it never reads as a balance.
+2. **Owe and owed never rely on color alone.** Every balance carries a sign *and* words ("owed to you", "you owe") as well as green/red. The brand accent (iOS system blue) is deliberately neither green nor red, so it never reads as a balance.
 3. **Thumb zone.** The primary action is in the bottom-centre of the screen. Sheets open from the bottom, and each sheet's commit button is its last element.
 4. **Native when installed.** The installed iOS standalone PWA is the baseline: safe areas, sheet grabbers, large titles, no hover-only affordances.
 5. **Offline is calm.** Local writes are instant, so there are no spinners for them. Sync state is a small, neutral indicator and never blocks the screen.
@@ -25,17 +25,20 @@ All colors are defined as CSS custom properties and consumed through Tailwind (s
 
 | Token | Light | Dark | Use |
 | :--- | :--- | :--- | :--- |
-| `--bg` | `#F2F3F7` | `#0B0C10` | App background (grouped background) |
-| `--surface` | `#FFFFFF` | `#17191F` | Cards, list groups, sheets, tab bar base |
-| `--surface-2` | `#E9EBF1` | `#22252D` | Keypad keys, inputs, segmented-control track, progress track |
-| `--border` | `#E1E3EA` | `#272A33` | Hairline dividers inside list groups, unselected chip outline |
-| `--text` | `#11131A` | `#F1F2F6` | Primary text |
-| `--text-muted` | `#61667A` | `#9297A5` | Secondary text, captions, inactive tab labels |
-| `--accent` | `#2F5BEA` | `#7C98FF` | Primary buttons, links, active tab, add button, focus ring, progress fill |
-| `--accent-pressed` | `#2449C4` | `#9AB0FF` | Pressed state of accent fills |
-| `--on-accent` | `#FFFFFF` | `#0A1030` | Text/icons on `--accent` |
-| `--accent-soft` | `#E4EAFD` | `#1C2547` | Secondary buttons, selected chips, active tab pill (14% accent) |
-| `--on-accent-soft` | `#1D3FB8` | `#AFC1FF` | Text on `--accent-soft` |
+| `--bg` | `#F2F2F7` | `#000000` | App background (grouped background) |
+| `--surface` | `#FFFFFF` | `#1C1C1E` | Cards, list groups, sheets, tab bar base |
+| `--surface-2` | `#E8E8ED` | `#2C2C2E` | Keypad keys, inputs, segmented-control track, progress track, set chips |
+| `--border` | `#E3E3E8` | `#2E2E31` | Hairline dividers inside list groups, unselected chip outline |
+| `--text` | `#1D1D1F` | `#F5F5F7` | Primary text |
+| `--text-muted` | `#636366` | `#98989F` | Secondary text, captions, section labels, inactive tab labels |
+| `--accent` | `#007AFF` | `#0A84FF` | Primary buttons, semibold links and ghost buttons, active tab, add button, focus ring, progress fill |
+| `--accent-pressed` | `#0062CC` | `#409CFF` | Pressed state of accent fills |
+| `--on-accent` | `#FFFFFF` | `#FFFFFF` | Text/icons on `--accent` (always semibold or larger, see contrast rule) |
+| `--accent-soft` | `#E5F0FF` | `#0F2A47` | Secondary buttons, icon tiles |
+| `--on-accent-soft` | `#0055B3` | `#8EC5FF` | Text on `--accent-soft` |
+| `--link` | `#0066CC` | `#0A84FF` | Regular-weight accent text (back links in the nav bar and sheets). `--accent` is too light for regular text in light mode |
+
+The neutrals are Apple's grouped-list grays with no blue tint; the accent is Apple's system blue. Never use `--accent` for regular-weight text: use `--link`.
 
 ### 2.2 Semantic tokens
 
@@ -49,7 +52,16 @@ All colors are defined as CSS custom properties and consumed through Tailwind (s
 | `--warning-soft` | `#FDF0DC` | `#33240E` | Warning pill background |
 | `--scrim` | `rgba(0,0,0,.40)` | `rgba(0,0,0,.55)` | Behind sheets and dialogs |
 
-**Verified contrast (WCAG 2.x):** every text/background pair above meets **4.5:1** in both modes. The tightest pairs are muted text on `--surface-2` (4.77, light) and positive text on `--positive-soft` (5.28, light). Re-check with a contrast tool whenever a value changes.
+**Contrast (Apple HIG):** text must meet these minimum ratios against its background, in both modes:
+
+| Text | Minimum |
+| :--- | :--- |
+| Regular weight, 17px or smaller | 4.5:1 |
+| 18px or larger, any weight | 3:1 |
+| Bold/semibold (600+), any size | 3:1 |
+| Icons and non-text UI (tab icons, chip outlines, focus ring) | 3:1 |
+
+Colors that only reach 3:1 (such as an iOS-style system blue) may be used for fills, icons, and semibold labels, but not for regular-weight body or link text. When a color is near a limit, provide a stronger variant under `@media (prefers-contrast: more)`, as iOS does for Increase Contrast. Re-check with a contrast tool whenever a value changes.
 
 ### 2.3 Member avatar colors
 
@@ -89,14 +101,16 @@ Category colors are decorative. Category names are always shown as text next to 
 
 - Default: follow the system (`prefers-color-scheme`).
 - Override: **More → Appearance → System / Light / Dark** (also in Account), stored per device in `localStorage` (`splittr.theme`) and applied as `data-theme="light|dark"` on `<html>` before first paint by a tiny blocking script in `<head>` (`/theme-init.js`). It is a separate file rather than inline so the Content Security Policy needs no `'unsafe-inline'` for scripts.
-- Set `<meta name="theme-color">` for both schemes (`#F2F3F7` light, `#0B0C10` dark) and `color-scheme: light dark`.
+- Set `<meta name="theme-color">` for both schemes (`#F2F2F7` light, `#000000` dark) and `color-scheme: light dark`.
 - iOS standalone: `apple-mobile-web-app-status-bar-style` = `default` (keeps status-bar text readable in both themes).
 
 ---
 
 ## 3. Typography
 
-**Typeface:** Inter (variable), **self-hosted** via `@fontsource-variable/inter` and precached by the service worker so it renders offline and inside PNG exports. Fallback stack: `Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`.
+**Typeface:** the platform font: SF Pro on Apple devices, Roboto on Android, Segoe UI on Windows. Stack: `-apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif`. Nothing is downloaded for the UI.
+
+**PNG exports** use Inter (variable), **self-hosted** via `@fontsource-variable/inter` and precached by the service worker, so a shared image looks the same whichever device made it and renders offline (§9).
 
 **Every number** uses tabular figures: `font-variant-numeric: tabular-nums`. Apply it globally on `body`.
 
@@ -112,7 +126,7 @@ Category colors are decorative. Category names are always shown as text next to 
 | `body-strong` | 15 / 20 | 600 | 0 | List row titles, row amounts |
 | `subhead` | 13 / 18 | 400 | 0 | Row secondary line ("Ana paid €12.00") |
 | `caption` | 12 / 16 | 500 | 0 | Captions, hints, chart axis |
-| `label` | 11 / 14 | 600 | +0.06em, UPPERCASE | Eyebrows ("SPENT BY ME", day headers) |
+| `label` | 13 / 18 | 400 | 0, sentence case | Section headers and small field labels ("Spent by me", day headers), always `--text-muted` |
 | `tab` | 10 / 12 | 500 (600 active) | 0 | Tab bar labels |
 
 - Sizes are in `rem` (base 16px) so browser zoom and text scaling work. Layouts must survive 200% text without clipping amounts.
@@ -230,8 +244,8 @@ All buttons are capsules (`--r-full`) and use the `body-strong` label style. The
 | Variant | Fill | Label | Use |
 | :--- | :--- | :--- | :--- |
 | Primary | `--accent` | `--on-accent` | One per screen or sheet: the commit action |
-| Secondary | `--accent-soft` | `--on-accent-soft` | Supporting actions ("Settle up", "Invite") |
-| Ghost | transparent | `--accent` | Cancel, tertiary links |
+| Secondary | `--accent-soft` | `--on-accent-soft` | Supporting actions that need more weight than a ghost button ("Copy link", "Save image"). Use sparingly: a screen full of tinted capsules has no hierarchy |
+| Ghost | transparent | `--accent` | Cancel, tertiary links, inline row actions ("Record", "Attach photo") |
 | Destructive | `--negative-soft` | `--negative` | Delete, Leave group (always confirmed in-page) |
 
 | Size | Height | Padding | Label |
@@ -250,8 +264,8 @@ All buttons are capsules (`--r-full`) and use the `body-strong` label style. The
 ### 7.2 Chips (Quick Add defaults)
 
 - **Size:** 32px tall capsule with padding 0 12px, `caption`-sized text at 13px / 500.
-- **Unselected:** 1px `--border` outline, `--text` label.
-- **Set/active:** `--accent-soft` fill, `--on-accent-soft` label, weight 600.
+- **Unselected:** 1px `--border` outline, `--text-muted` label.
+- **Set/active:** `--surface-2` fill, `--text` label, weight 600. Chips are neutral, never accent-tinted, so the only blue in the Quick Add sheet is the commit button.
 - **Behavior:** a chip *shows* a current value ("Paid by me", "Evenly · 4", "EUR", "Today"); tapping it opens a picker sheet. Chips scroll horizontally in one row and never wrap.
 
 ### 7.3 Segmented control (split modes)
@@ -273,7 +287,7 @@ Used for mutually exclusive modes: **Evenly / Exact / Percent / Shares / Items**
 ### 7.5 Cards & list groups
 
 - **Inset group:** `--surface` on `--bg`, `--r-lg`, no shadow, rows separated by inset hairlines.
-- **Section header:** above a group, 16px from the edge, in the `label` style and `--text-muted` ("DAY 3 · SAT, JUN 14", with the day total right-aligned in tabular figures).
+- **Section header:** above a group, 16px from the edge, in the `label` style and `--text-muted` ("Day 3 · Sat, Jun 14", with the day total right-aligned in tabular figures).
 - **Day headers:** sticky beneath the collapsed nav bar.
 
 ### 7.6 Expense row
@@ -293,7 +307,7 @@ Used for mutually exclusive modes: **Evenly / Exact / Percent / Shares / Items**
 - **Has attachment:** a 14px `paperclip` icon, also muted.
 - **Recurring:** a 14px `repeat` icon, also muted, on expenses a recurring rule created.
 - **Settlement rows** sit in the same feed: an `arrow-left-right` icon on a `--surface-2` tile, "Ola paid you", the note (or "Payment") as the secondary line (plus "· settles €3.00" when paid in another currency), and the paid amount in `body-strong` without a sign (payments are never spending).
-- **Feed grouping:** rows are grouped under date section headers, newest first. Inside a trip's dates the header reads "DAY 3 · FRI, DEC 4", otherwise "FRI, DEC 4"; the day's expense total sits right-aligned in `label` muted with amount anatomy (several currencies are joined with " + "; payments don't count). The guest view uses the same headers.
+- **Feed grouping:** rows are grouped under date section headers, newest first. Inside a trip's dates the header reads "Day 3 · Fri, Dec 4", otherwise "Fri, Dec 4"; the day's expense total sits right-aligned in `label` muted with amount anatomy (several currencies are joined with " + "; payments don't count). The guest view uses the same headers.
 - **Detail:** tapping a row opens a sheet with the amount, category and date, the rate line for foreign currencies ("1 USD = 0.921042 EUR · €88.42 locked on this expense"), *Paid by* and *Split* lists, items, notes, photos (3-column square thumbnails with a remove button, *Add photo*), then *History* (ghost), *Delete expense* (destructive) and *Edit* (primary).
 - **Swipe left** reveals Delete (destructive). Delete immediately soft-deletes and shows the Undo toast; there's no confirm dialog.
 
@@ -301,7 +315,7 @@ Used for mutually exclusive modes: **Evenly / Exact / Percent / Shares / Items**
 
 - **Placement:** top of the Expenses tab, above the feed.
 - **Card:** `--surface`, `--r-lg`, padding 16px.
-- **Row 1:** `label` "SPENT BY ME" on the left; on the right, my burn-rate `label` ("€58.97 / DAY") on trips under way.
+- **Row 1:** `label` "Spent by me" on the left; on the right, my burn-rate `label` ("€58.97 / day") on trips under way.
 - **Row 2:** the amount in `amount-hero`, in the group's current currency. Spending in other currencies follows as `subhead` muted lines ("+ $120.00 in USD"); they are never added together.
 - **Row 3 (only if a private budget is set):** a progress bar, 6px tall, capsule, `--surface-2` track.
   - Fill is `--accent` below 90%, `--warning` from 90–100%, and `--negative` over 100%.
@@ -312,7 +326,7 @@ Used for mutually exclusive modes: **Evenly / Exact / Percent / Shares / Items**
 
 ### 7.8 Balance display
 
-- **Net balance row:** `label` "NET BALANCE", then the amount in `body-strong` at 17px with words ("+€86.40 owed to you", "−€24.00 you owe", or "Settled up" in muted). A trailing `sm` secondary "Settle up" button sits on the right.
+- **Net balance row:** `label` "Net balance", then the amount in `body-strong` at 17px with words ("+€86.40 owed to you", "−€24.00 you owe", or "Settled up" in muted). A trailing `sm` primary "Settle up" button sits on the right.
 - **Pills:** 26px capsules with 12px / 600 text in tabular figures. Positive pills use `--positive-soft` with `--positive` text; negative pills use the negative pair; neutral pills use `--surface-2` with `--text-muted`.
 - **Minus sign:** use U+2212 (−) for negative amounts and an explicit `+` for positive ones.
 
@@ -320,15 +334,15 @@ Used for mutually exclusive modes: **Evenly / Exact / Percent / Shares / Items**
 
 ```
 [avatar] Ola  →  [avatar] You            €48.20
-         Revolut @olak  [copy]            [Record payment]
+         Revolut @olak  [copy]            [Record]
 ```
 
 - **Payment details:** the payee's handle (IBAN, Revolut tag, BLIK phone) shows in `subhead` with a 32px ghost copy button. On copy, the toast says "Copied IBAN".
-- **Record payment:** an `sm` secondary button that opens a prefilled settlement sheet.
+- **Record:** an `sm` ghost button (accessible name "Record payment from Ola to You in EUR") that opens a prefilled settlement sheet.
 
 ### 7.9a Balances tab
 
-Balances are per currency (SPEC §1.2). Top to bottom: a `--surface` card with `label` "NET BALANCE", my balance in `headline` with words (one line per currency), and an `sm` secondary "Settle up" (prefills my first suggested payment; disabled when settled); the **Settle up** list of suggestion rows (§7.9; "Everyone is settled up" when empty) with the footer "The fewest payments that settle everyone…" ("…per currency. A payment can be made in another currency at an exchange rate." with several currencies); then **Balances**, one row per member with their pill (stacked, one per currency) (people who left show while their balance isn't zero, subtitled "Left the group"), ending with an accent "Record a payment" row. The settlement sheet (large detent) has From/To selects, Amount with a "Paid in" currency select beside it, "Settles balance in", the exchange-rate field when they differ ("Exchange rate: 1 USD in EUR", hint "Settles €3.00, locked on the payment. ECB rate of …" or "Your rate."), Date, Note and the caption "Payments settle balances. They never count as spending."; editing adds a destructive "Delete payment" (Undo toast).
+Balances are per currency (SPEC §1.2). Top to bottom: a `--surface` card with `label` "Net balance", my balance in `headline` with words (one line per currency), and an `sm` primary "Settle up" (prefills my first suggested payment; disabled when settled); the **Settle up** list of suggestion rows (§7.9; "Everyone is settled up" when empty) with the footer "The fewest payments that settle everyone…" ("…per currency. A payment can be made in another currency at an exchange rate." with several currencies); then **Balances**, one row per member with their pill (stacked, one per currency) (people who left show while their balance isn't zero, subtitled "Left the group"), ending with an accent "Record a payment" row. The settlement sheet (large detent) has From/To selects, Amount with a "Paid in" currency select beside it, "Settles balance in", the exchange-rate field when they differ ("Exchange rate: 1 USD in EUR", hint "Settles €3.00, locked on the payment. ECB rate of …" or "Your rate."), Date, Note and the caption "Payments settle balances. They never count as spending."; editing adds a destructive "Delete payment" (Undo toast).
 
 ### 7.9b Activity log
 
@@ -374,7 +388,7 @@ Top to bottom (medium-large detent):
 2. **Title field:** placeholder "What was it for?". It's optional, defaults to the category name, and never auto-focuses, so the system keyboard stays closed.
 3. **Amount:** in `amount-entry`, centred. It shows the group currency symbol and live-updates from the keypad.
 4. **Split hint:** a `caption` muted line showing the exact penny allocation, e.g. "4 people · €16.12–€16.13 each".
-5. **Defaults chips:** "Paid by me", "Evenly · 4", the currency code, "Today", and "Category" (scrolls into view). Each opens a picker panel inside the same sheet with a "‹ Back" link (payer list with "Several people paid", participant checkboxes with "Split unevenly", currency list with the rate field on top, date with Today/Yesterday, a 3-column category grid). Below the chips, a ghost "More options" switches the sheet to the full split editor, and a secondary `sm` "Attach photo" adds receipt photos.
+5. **Defaults chips:** "Paid by me", "Evenly · 4", the currency code, "Today", and "Category" (scrolls into view). Each opens a picker panel inside the same sheet with a "‹ Back" link (payer list with "Several people paid", participant checkboxes with "Split unevenly", currency list with the rate field on top, date with Today/Yesterday, a 3-column category grid). Below the chips, a ghost "More options" switches the sheet to the full split editor, and a ghost `sm` "Attach photo" adds receipt photos.
 6. **Keypad:** 4×3 grid of 52px keys with 8px gaps, `--surface-2`, `--r-md`, 24px / 500 digits.
    - The decimal key follows the locale separator.
    - The decimal key is hidden for 0-decimal currencies, and entry allows 3 decimals for 3-decimal currencies, following the ISO-4217 minor-unit table.
@@ -387,7 +401,7 @@ Top to bottom (medium-large detent):
 
 ### 7.14 Toasts
 
-- **Style:** inverse colors (`--text` background, `--bg` text), `--r-md`, 12px 16px padding, `body` text. The action sits right-aligned in `--accent` from the opposite theme (`#9DB4FF` in light, `#2F5BEA` in dark).
+- **Style:** inverse colors (`--text` background, `--bg` text), `--r-md`, 12px 16px padding, `body` text. The action sits right-aligned in `--accent` from the opposite theme (`--toast-action`: `#64A8FF` in light, `#0066CC` in dark).
 - **Position:** 12px above the tab bar (or above the safe area when there's no tab bar).
 - **Duration:** 5s by default and 8s when there's an Undo action. Only one toast shows at a time; a new toast replaces the old one.
 - **Copy examples:** "Expense deleted · Undo", "Settlement recorded", "Copied IBAN".
@@ -450,7 +464,7 @@ The Charts tab, top to bottom: a currency SegmentedControl when the group has se
 - **Colors:** series use the category colors in §2.4. Members use avatar colors.
 - **Gridlines and axes:** horizontal gridlines only, 1px `--border`. Axis text is `caption` in `--text-muted`, with no axis lines.
 - **Bars:** By person is a horizontal bar per person in their avatar color, end corners 4px radius, 60% band width; names on the left in `caption` muted.
-- **Donut:** 2px `--surface` stroke between slices, starting at 12 o'clock, with a thin ring (`74%`–`92%`) so the centred "TOTAL" `label` and total in `amount-chart` (stepping down to `title`/`headline` for long totals) have generous breathing room inside the ring.
+- **Donut:** 2px `--surface` stroke between slices, starting at 12 o'clock, with a thin ring (`74%`–`92%`) so the centred "Total" `label` and total in `amount-chart` (stepping down to `title`/`headline` for long totals) have generous breathing room inside the ring.
 - **Daily burn line:** 2px `--accent` monotone line, a 12%-opacity area fill, and an emphasized 5px endpoint dot (with a 2px `--surface` ring) on the last point. The personal *spent by me* series is a dashed `--text-muted` line. Y-axis ticks are compact currency ("$1.2K"); days without spend are plotted as zero. A caption names the biggest day.
 - **Motion:** charts animate in briefly; under `prefers-reduced-motion` they don't animate.
 - **Tooltips:** `--surface`, `--r-md`, popover shadow, tabular figures.
@@ -465,7 +479,7 @@ The Charts tab, top to bottom: a currency SegmentedControl when the group has se
 - **Theme:** always light, independent of the device theme, so shared images look consistent. Colors are read from the tokens under the `.theme-light` class in `tokens.css`, never hard-coded.
 - **Names:** real display names, never "You": the image is for other people.
 - **Layout:**
-  1. Cobalt (`--accent`) header band, 280px tall. It holds the group photo (128px circle with a 6px white ring), the group name (64px / 800, white), and the trip dates (28px / 500, white at 80%).
+  1. Blue (`--accent`) header band, 280px tall. It holds the group photo (128px circle with a 6px white ring), the group name (64px / 800, white), and the trip dates (28px / 500, white at 80%).
   2. Two stat blocks side by side on `--surface` cards: **Total spent** and **Spent by me**, each with a `label` and the amount at 72px / 800 (shrunk to fit), in the group's current currency; other currencies follow as "+ $120.00" lines at 28px muted.
   3. **Settle up:** up to 5 simplified transfers ("Ola → Marek €48.20") at 32px, with avatars. If there are more, "+2 more in Splittr".
   4. **By category:** a single horizontal stacked bar (48px tall, `--r-full`, 3px `--surface` gaps) with a two-column legend of the top 4 categories plus "Other" and their percentages (main currency; the header adds the code when there are several).
@@ -498,7 +512,7 @@ The Charts tab, top to bottom: a currency SegmentedControl when the group has se
    @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { /* dark values */ color-scheme: dark; } }
    :root[data-theme="dark"] { /* dark values */ color-scheme: dark; }
    ```
-2. Expose them to Tailwind as theme colors and radii (e.g. `bg-surface`, `text-muted`, `bg-accent-soft`, `rounded-lg` → `--r-lg`). Components never use Tailwind's default palette (`blue-600`, `gray-100`, …).
+2. Expose them to Tailwind as theme colors and radii (e.g. `bg-surface`, `text-muted`, `bg-accent-soft`, `text-link`, `rounded-lg` → `--r-lg`). Components never use Tailwind's default palette (`blue-600`, `gray-100`, …).
 3. Ship type styles as component classes or utilities (`text-amount-hero`, `text-label`, …) matching §3.
 4. Build shared components in `frontend/src/components/ui/`: `Button`, `Chip`, `SegmentedControl`, `Sheet`, `TabBar`, `AddButton`, `Avatar`, `AvatarStack`, `Amount`, `BalancePill`, `Toast`, `SyncPill`, `ListGroup`, `ListRow`, `ProgressBar`, `Switch`. Screens compose these and never restyle them ad hoc.
 5. **`Amount` component:** it takes `minor: bigint | number` (an integer), `currency`, and an optional `signed` / `effect`. It builds the display string from integer minor units with string operations and gets the separators and symbol position from `Intl.NumberFormat(locale, { style: 'currency', currency }).formatToParts`. It must **never** divide by 100 into a float (see AGENTS.md rule 3). It renders the major part, minor part and symbol as separate spans for the §3 amount anatomy, and gives a full accessible label ("owed to you, 86 euros 40 cents").
