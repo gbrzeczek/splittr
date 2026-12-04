@@ -9,10 +9,12 @@ import { cx } from './cx'
  * Escape. When `confirmDiscard` is set, dismissing asks first, inside the
  * sheet. The commit button belongs at the end of `children`.
  */
-export function Sheet({ open, onClose, title, detent = 'medium', confirmDiscard, children }: {
+export function Sheet({ open, onClose, title, headerAction, detent = 'medium', confirmDiscard, children }: {
   open: boolean
   onClose: () => void
   title: string
+  /** Optional trailing control in the header row (e.g. "Scan receipt"). */
+  headerAction?: ReactNode
   detent?: 'medium' | 'large'
   /** e.g. "Discard expense?" — asked before dismissing unsaved input. */
   confirmDiscard?: string | false
@@ -104,9 +106,12 @@ export function Sheet({ open, onClose, title, detent = 'medium', confirmDiscard,
         >
           <span className="h-[5px] w-9 rounded-full bg-border" aria-hidden />
         </div>
-        <h2 id={titleId} className="shrink-0 px-4 pt-1 pb-3 text-headline">
-          {title}
-        </h2>
+        <div className="flex shrink-0 items-center justify-between gap-2 px-4 pt-1 pb-3">
+          <h2 id={titleId} className="truncate text-headline">
+            {title}
+          </h2>
+          {headerAction}
+        </div>
         {asking ? (
           <div className="flex flex-col gap-3 px-4 pb-safe-sheet">
             <p className="text-body">{confirmDiscard}</p>

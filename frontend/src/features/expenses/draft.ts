@@ -22,7 +22,10 @@ export interface ItemDraft {
   name: string
   amount: string
   type: ItemType
-  members: string[]
+  /** Positive integer quantity per participating member (1 = took part once, 2 = 2×). */
+  members: Record<string, number>
+  /** Optional quantity hint extracted by receipt OCR (e.g. "2× Beer" on the receipt). */
+  hintQty?: number
 }
 
 export interface Draft {
@@ -89,13 +92,40 @@ export function draftFromExpense(x: Expense, memberIds: string[], locale?: strin
     payers: lines(x.payers, x.payer_split_mode),
     shareMode: x.expense_split_mode,
     shares: x.expense_split_mode === 'items' ? lines([], 'even') : lines(x.shares, x.expense_split_mode),
-    items: x.items.map((i) => ({ id: i.id, name: i.name, amount: amountInput(i.amount_minor, x.original_currency, locale), type: i.item_type, members: i.members.map((m) => m.member_id) })),
+    items: x.items.map((i) => ({
+      id: i.id,
+      name: i.name,
+      amount: amountInput(i.amount_minor, x.original_currency, locale),
+      type: i.item_type,
+      members: Object.fromEntries(i.members.filter((m) => m.input > 0).map((m) => [m.member_id, m.input])),
+    })),
     repeat: 'never',
   }
 }
 
-export function newItem(type: ItemType = 'item', members: string[] = []): ItemDraft {
+export function newItem(type: ItemType = 'item', members: Record<string, number> = {}): ItemDraft {
   return { id: uuidv7(), name: '', amount: '', type, members }
+}
+
+/**
+ * Sum of drafted receipt lines in minor units: items + tax + tip − discount.
+ * Returns null if no item has a parseable amount.
+ */
+export function itemsTotalMinor(items: ItemDraft[], currency: string, locale?: string): { itemsSum: number; adjustment: number; total: number } | null {
+  let itemsSum = 0
+  let adjustment = 0
+  let any = false
+  for (const it of items) {
+    if (it.amount.trim() === '') continue
+    const a = parseAmount(it.amount, currency, locale)
+    if (a === null) return null
+    any = true
+    if (it.type === 'item') itemsSum += a
+    else if (it.type === 'discount') adjustment -= a
+    else adjustment += a
+  }
+  if (!any) return null
+  return { itemsSum, adjustment, total: itemsSum + adjustment }
 }
 
 /** The cached ECB cross rate from → to as micros, if known. */
@@ -164,13 +194,16 @@ export function buildTemplate(d: Draft, order: string[], baseCurrency: string, c
         errors.items = 'Check the item amounts.'
         continue
       }
-      if (it.type === 'item' && a > 0 && it.members.length === 0) errors.items = `Choose who had ${it.name.trim() || 'each item'}.`
+      const assigned = order
+        .map((m) => ({ member_id: m, input: Math.floor(it.members[m] ?? 0) }))
+        .filter((e) => e.input > 0)
+      if (it.type === 'item' && a > 0 && assigned.length === 0) errors.items = `Choose who had ${it.name.trim() || 'each item'}.`
       outItems.push({
         id: it.id,
         name: it.name.trim(),
         amount_minor: a,
         item_type: it.type,
-        members: it.type === 'item' ? it.members.filter((m) => order.includes(m)).map((m) => ({ member_id: m, input: 1 })) : [],
+        members: it.type === 'item' ? assigned : [],
       })
     }
     if (!outItems.some((i) => i.item_type === 'item')) errors.items ??= 'Add at least one item.'
