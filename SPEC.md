@@ -85,7 +85,7 @@ A mobile-first, offline-capable, easily installable Progressive Web App (PWA) fo
 ### 2.1 Stack Decisions
 | Layer | Choice | Rationale |
 | :--- | :--- | :--- |
-| **Backend** | **Go** (`net/http` + `chi`), single static binary | ~15–30 MB idle RAM; embeds built PWA assets via `//go:embed`. |
+| **Backend** | **Go 1.26** (`net/http` + `chi`), single static binary | ~15–35 MB idle RAM; embeds built PWA assets via `//go:embed` (build tag `embedui`). |
 | **Database** | **SQLite (WAL mode)** via `modernc.org/sqlite` (pure Go, zero CGO) + `sqlc` + `goose` | Zero extra DB daemon RAM, trivial cross-compilation (`CGO_ENABLED=0`), single-file atomic backups. |
 | **Frontend (PWA)** | **React + TypeScript + Vite + Tailwind CSS + `vite-plugin-pwa`** | Client-side SPA gives full offline control and snappy mobile navigation. |
 | **Local Store** | **Dexie.js (IndexedDB)** | Local source of truth for offline reads, writes, pending outbox mutations, cached FX rates, and offline photo blobs. |
@@ -99,12 +99,17 @@ A mobile-first, offline-capable, easily installable Progressive Web App (PWA) fo
 ```text
 splittr/
 ├── backend/
-│   ├── cmd/splittr/main.go        # HTTP server, background jobs, embeds frontend/dist
+│   ├── cmd/splittr/main.go        # HTTP server, background jobs
+│   ├── sqlc.yaml                  # sqlc config (queries → internal/db/dbq)
 │   ├── internal/
 │   │   ├── api/                   # Handlers, middleware, rate limiter, SSE hub
-│   │   ├── auth/                  # Argon2id passwords, Resend magic links, Passkeys, sessions
-│   │   ├── db/                    # SQLite setup, migrations/, sqlc generated code
+│   │   ├── auth/                  # Argon2id passwords, magic links & resets, Passkeys, sessions, lockouts
+│   │   ├── config/                # Environment configuration (see .env.example)
+│   │   ├── db/                    # SQLite setup, migrations/, queries/, sqlc generated dbq/
 │   │   ├── ledger/                # Integer split math & debt simplification
+│   │   ├── logx/                  # Log helpers (bearer-token redaction)
+│   │   ├── mail/                  # Resend client + persistent daily quota
+│   │   ├── web/                   # SPA file server; embeds frontend/dist with -tags embedui
 │   │   ├── sync/                  # Outbox push, delta pull, audit log writer
 │   │   ├── fx/                    # Frankfurter cron fetcher & rate cache
 │   │   ├── ocr/                   # Image preprocess + native OCR CLI runner + row parser
@@ -115,8 +120,10 @@ splittr/
 │   ├── src/
 │   │   ├── db/                    # Dexie.js schema, outbox queue, sync worker
 │   │   ├── ledger/                # TS mirror of integer split math & debt simplification
-│   │   ├── features/              # auth, groups, expenses, receipts, summaries, charts, exports
-│   │   ├── components/            # Mobile shell, Quick Add sheet, iOS install helper
+│   │   ├── features/              # auth, account, groups, expenses, receipts, summaries, charts, exports
+│   │   ├── components/            # ui/ design-system components, iOS install helper
+│   │   ├── lib/                   # API client, money formatting, theme, locale helpers
+│   │   ├── styles/                # tokens.css (DESIGN.md tokens) + Tailwind theme
 │   │   └── sw.ts                  # Workbox service worker + Push event handler
 │   └── package.json
 ├── shared/
@@ -127,6 +134,8 @@ splittr/
 │   ├── ci.yml                     # Go tests, TS typecheck/unit tests, ledger parity check
 │   └── docker.yml                 # Build/push GHCR image + Tailscale SSH deploy
 ├── Dockerfile                     # Multi-stage: Node build -> Go static build -> slim runtime + OCR CLI
+├── Makefile                       # dev, test, build, sqlc tasks
+├── .env.example                   # Documented server configuration
 ├── SPEC.md                        # This document
 ├── DESIGN.md                      # Phase 0 design system ("Inset")
 └── AGENTS.md                      # Agent & contributor rules
@@ -139,20 +148,26 @@ splittr/
 ### 3.1 Supported Sign-In Methods
 1. **Username (or Email) + Password** *(always available, zero email quota required)*
    - Email is optional at signup; attaching an email enables magic links, password resets, and email invites.
-   - Passwords hashed with **Argon2id** (`golang.org/x/crypto/argon2`, OWASP parameters, 16-byte random salt, constant-time verification).
+   - Passwords hashed with **Argon2id** (`golang.org/x/crypto/argon2`, OWASP parameters m=19 MiB, t=2, p=1, 16-byte random salt, constant-time verification, PHC string format). At most 2 hashes run concurrently to cap memory.
+   - Usernames: 3–32 characters `[a-z0-9_.-]`, case-insensitive (stored lower-case). Passwords: 8–256 characters.
 2. **Email Magic Link (via Resend)** *(for accounts with an email address)*
    - Single-use 256-bit random tokens stored as SHA-256 hashes with 15-minute expiry.
-   - In local dev without `RESEND_API_KEY`, magic links log cleanly to stdout.
+   - The token travels in the URL **fragment** (`/auth/magic#token=…`), which browsers never send to servers or in `Referer`; the app reads it, removes it from the address bar, and POSTs it to `/api/auth/magic-link/verify`.
+   - Requests always answer `202` the same way and email is sent in the background, so responses and timing don't reveal which emails have accounts.
+   - **Password reset** uses the same mechanism with purpose `reset` (`/auth/reset#token=…`); confirming sets the new password, signs out every session and clears the account's lockout.
+   - In local dev without `RESEND_API_KEY`, emails print cleanly to stdout.
 3. **Passkeys (WebAuthn)** *(optional account upgrade)*
    - Supported natively on modern Android/Chrome (Android 9+ with Google Play Services), iOS 16+/Safari, macOS, and Windows 11.
    - Kept optional alongside password & magic link so de-Googled Android devices or older browsers are never locked out.
+   - Implemented with `go-webauthn`: discoverable credentials (usernameless "Sign in with a passkey"), relying party = the host of `SPLITTR_BASE_URL`. Ceremony state lives in SQLite (`webauthn_ceremonies`), referenced by a 5-minute `HttpOnly` cookie holding a random token (stored hashed); each ceremony is single-use. The last passkey can't be removed from an account with no password and no email.
 
 ### 3.2 Brute-Force & Abuse Protection
 Because the server runs behind Cloudflare Tunnel, real client IPs are read from `CF-Connecting-IP` (only trusted because the container publishes no host ports and is reachable solely through the tunnel).
-- **Per-IP rate limiting:** Sliding-window limits on `/api/auth/login`, `/api/auth/register`, `/api/auth/magic-link`, and `/api/guest/*` (e.g., 10 requests / 15 min per IP on auth endpoints).
-- **Per-account progressive backoff & lockout (SQLite-persisted):** Tracks consecutive failures per normalized username/email across restarts; applies progressive cooldowns (e.g., 5 failures → 5 min, 10 → 15 min, 15+ → 60 min).
-- **Anti-enumeration & timing equalization:** Login always returns a generic `"Invalid credentials"` error and performs a dummy Argon2id hash when a username does not exist.
-- **Session management:** 256-bit random tokens in `HttpOnly`, `Secure`, `SameSite=Lax` cookies; stored as SHA-256 hashes in SQLite with sliding expiry, rotated on login/password change, with a *"Sign out all devices"* control.
+- **Per-IP rate limiting:** In-memory sliding-window counters, 10 requests / 15 min per IP for each auth endpoint group (register, login, magic-link request, link verification, passkey login) and, from Phase 2, `/api/guest/*`. Exceeding it returns `429` with `Retry-After`.
+- **Per-account progressive backoff & lockout (SQLite-persisted):** Consecutive failures are tracked in `login_throttles`, keyed by user id for existing accounts and by the normalized identifier for unknown ones, so unknown usernames lock out exactly like real ones. Cooldowns: 5 failures → 5 min, 10 → 15 min, 15+ → 60 min. While locked, login returns `429 locked` without checking the password. Success (or a password reset) clears the counter; idle counters are swept after 24 h.
+- **Anti-enumeration & timing equalization:** Login always returns a generic `"Invalid credentials"` error and verifies against a dummy Argon2id hash when the account does not exist or has no password.
+- **Session management:** 256-bit random tokens in `HttpOnly`, `SameSite=Lax` cookies (`__Host-splittr_session` with `Secure` over https); stored as SHA-256 hashes in SQLite with a 30-day sliding expiry (refreshed at most hourly). Sessions rotate on every sign-in; a password change signs out all other sessions and rotates the current one; *"Sign out all devices"* deletes them all.
+- **Cross-site request protection:** On top of `SameSite=Lax`, state-changing `/api` requests must carry a matching `Origin` (or a non-cross-site `Sec-Fetch-Site`) and a JSON body. Responses set a strict CSP (`script-src 'self'`), `X-Frame-Options: DENY`, `nosniff` and, over https, HSTS.
 - **Authorized media serving:** Group photos and receipt attachments are **never** served as public static files; every file request verifies active group membership (or valid guest token) in SQLite.
 - **Bearer token hygiene:** Invite tokens and guest-view tokens use 256-bit cryptographic randomness, are stored hashed (SHA-256), are revocable, and are redacted from server logs.
 
@@ -167,8 +182,14 @@ Because the server runs behind Cloudflare Tunnel, real client IPs are read from 
 - Every synced entity carries `version INTEGER`, `updated_at INTEGER` (unix ms), and `deleted_at INTEGER NULL` (soft delete).
 
 ### Core Tables
-- **`users`**: `id`, `username` (unique, case-insensitive), `email` (nullable, unique when set), `password_hash` (nullable if magic-link-only), `name`, `avatar_path`, `default_currency`, `payment_info_json`, `failed_login_count`, `locked_until`, `created_at`, `updated_at`.
-- **`sessions`**, **`magic_links`**, **`passkeys`**, **`push_subscriptions`**.
+- **`users`**: `id`, `username` (unique, case-insensitive), `email` (nullable, unique when set), `password_hash` (nullable if magic-link-only), `name`, `avatar_path`, `default_currency`, `payment_info_json`, `webauthn_handle` (random 32-byte WebAuthn user handle), `created_at`, `updated_at`.
+- **`login_throttles`**: `key` (`u:<user id>` or `i:<identifier>`), `failed_count`, `locked_until`, `updated_at`.
+- **`sessions`**: `id`, `token_hash`, `user_id`, `user_agent`, `created_at`, `last_seen_at`, `expires_at`.
+- **`magic_links`**: `id`, `token_hash`, `user_id`, `purpose` (`login` | `reset`), `created_at`, `expires_at`, `used_at`.
+- **`passkeys`**: `id`, `user_id`, `credential_id`, `credential_json`, `name`, `created_at`, `last_used_at`.
+- **`webauthn_ceremonies`**: `token_hash`, `user_id`, `kind` (`register` | `login`), `session_json`, `expires_at`.
+- **`mail_quota`**: `day` (UTC), `sent` — persistent `MAIL_DAILY_LIMIT` counter.
+- **`push_subscriptions`** *(Phase 4)*.
 - **`groups`**: `id`, `name`, `kind` (`trip` | `household` | `other`), `photo_path`, `default_currency`, `trip_start_date`, `trip_end_date`, `default_split_member_ids_json`, `guest_token_hash`, `created_by`, `version`, `updated_at`, `deleted_at`.
 - **`group_members`**: `id`, `group_id`, `user_id` (*NULL for placeholder friends*), `display_name`, `role` (`owner` | `member`), `personal_budget_minor` (*private to `user_id`*), `joined_at`, `left_at` (*soft-leave*), `version`, `updated_at`, `deleted_at`.
 - **`group_invites`**: `id`, `group_id`, `token_hash`, `email` (*optional*), `claim_member_id` (*optional*), `created_by`, `expires_at`, `accepted_by`, `accepted_at`.
@@ -196,9 +217,13 @@ Because the server runs behind Cloudflare Tunnel, real client IPs are read from 
 5. **Offline attachments:** Compressed client-side to WebP (~150–300 KB), stored as blobs in IndexedDB while offline, and uploaded in the background on reconnect.
 
 ### 5.2 Deterministic Ledger Math
-- **Penny remainder allocation:** Largest Remainder Method (Hamilton) with deterministic tie-breaking seeded by `expense_id` so every split sums to `base_amount_minor` to the exact minor unit without consistently penalizing the same member.
-- **Debt simplification:** Computes net balances (`paid - share + settlements_paid - settlements_received`), applies exact zero-sum subset splitting for groups ≤ 12 members, and greedy min-cash-flow matching otherwise.
-- **Cross-language parity:** Both Go (`backend/internal/ledger`) and TypeScript (`frontend/src/ledger`) must pass the exact same `shared/ledger_vectors.json` test suite.
+- **Range:** amounts, weights and inputs are integers within ±(2^53 − 1) (JavaScript's safe range) so both languages agree; intermediate products use 128-bit/BigInt math.
+- **Penny remainder allocation:** Largest Remainder Method (Hamilton): each member gets `floor(total × weight / Σweights)`; leftover units go one each to the largest remainders. Equal remainders are ordered by 32-bit FNV-1a of `seed + "\0" + member_id`, then by member id, so the rounded-up member varies by expense. Negative totals allocate the magnitude and negate. Every split sums exactly to its total.
+- **Split modes** (for payers and participants): `even` (equal weights), `exact` (minor units; must sum to the total), `percent` (parts per million, 100% = 1,000,000; must sum to exactly 1,000,000), `shares` (integer weights). `items` (participants only): each item is allocated by member quantity, then the net adjustment (tax + tip − discount) is allocated in proportion to each member's item subtotal; the result must equal the expense amount.
+- **Seeds:** `<expense_id>:payers`, `<expense_id>:shares`, `<expense_id>:shares:<item_id>`, `<expense_id>:shares:adj`.
+- **Multi-currency:** `base_amount_minor = round_half_away_from_zero(original × fx_rate_micros × 10^base_scale / (10^6 × 10^original_scale))`, using the ISO-4217 minor-unit table. Splits are computed in the original currency (where exact inputs are entered), then the locked base amount is re-allocated with the original-currency amounts as weights (seeds `…:payers:base`, `…:shares:base`), so base splits sum exactly to `base_amount_minor`.
+- **Debt simplification:** Computes net balances (`paid - share + settlements_paid - settlements_received`). With ≤ 12 non-zero balances, a bitmask DP finds the maximum partition into zero-sum subsets (minimising transfers); each subset, or the whole set above 12, is settled greedily (largest creditor paid by largest debtor, ties by member id).
+- **Cross-language parity:** Both Go (`backend/internal/ledger`) and TypeScript (`frontend/src/ledger`) must pass the exact same `shared/ledger_vectors.json` test suite (hand-calculated expectations) plus randomized invariant checks.
 
 ---
 
@@ -219,11 +244,11 @@ Follows the established server pattern from `HeartfeltMessages` and `sheetsolver
 
 ## 7. Phased Roadmap
 
-### Phase 0 — Design System *(Dedicated Design Session)*
+### Phase 0 — Design System *(complete)*
 - Establish visual direction, color palette (light & dark mode), typography, spacing, iconography, mobile navigation ergonomics, Quick Add bottom sheet layout, receipt avatar-chip patterns, and PNG summary card styling.
 - **Exit criterion:** Approved `DESIGN.md` committed to the repository.
 
-### Phase 1 — Repo Scaffold, Auth, PWA Shell & Ledger Core
+### Phase 1 — Repo Scaffold, Auth, PWA Shell & Ledger Core *(complete)*
 - Scaffold Go backend (`chi`, `modernc.org/sqlite`, `goose`, `sqlc`) and Vite + React + Tailwind + `vite-plugin-pwa` frontend applying `DESIGN.md`.
 - Implement full Auth: Username/Email + Password (Argon2id + layered brute-force protection), Resend magic links (with dev stdout fallback & daily quota guard), Passkeys (WebAuthn), and session management.
 - Implement mobile shell + dismissible iOS Safari "Add to Home Screen" helper.

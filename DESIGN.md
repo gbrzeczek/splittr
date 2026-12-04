@@ -88,7 +88,7 @@ Category colors are decorative. Category names are always shown as text next to 
 ### 2.5 Theme switching
 
 - Default: follow the system (`prefers-color-scheme`).
-- Override: **More → Appearance → System / Light / Dark**, stored per device in `localStorage` and applied as `data-theme="light|dark"` on `<html>` before first paint (inline script in `index.html`).
+- Override: **More → Appearance → System / Light / Dark** (also in Account), stored per device in `localStorage` (`splittr.theme`) and applied as `data-theme="light|dark"` on `<html>` before first paint by a tiny blocking script in `<head>` (`/theme-init.js`). It is a separate file rather than inline so the Content Security Policy needs no `'unsafe-inline'` for scripts.
 - Set `<meta name="theme-color">` for both schemes (`#F2F3F7` light, `#0B0C10` dark) and `color-scheme: light dark`.
 - iOS standalone: `apple-mobile-web-app-status-bar-style` = `default` (keeps status-bar text readable in both themes).
 
