@@ -522,6 +522,9 @@ func (s *Service) updateMember(ctx context.Context, q *dbq.Queries, user dbq.Use
 	var p struct {
 		DisplayName opt[string] `json:"display_name"`
 		Left        opt[bool]   `json:"left"`
+		// Private to the member's own account (SPEC §1.4, §1.5).
+		PersonalBudget opt[*Budget] `json:"personal_budget"`
+		PushMuted      opt[bool]    `json:"push_muted"`
 	}
 	if err := decodePayload(m.Payload, &p); err != nil {
 		return 0, nil, err
@@ -548,11 +551,40 @@ func (s *Service) updateMember(ctx context.Context, q *dbq.Queries, user dbq.Use
 			return 0, nil, errForbidden("Members leave a group themselves.")
 		}
 	}
+	if (p.PersonalBudget.Set || p.PushMuted.Set) && !self {
+		return 0, nil, errForbidden("Budgets and notification settings are private to each member.")
+	}
+	if p.PersonalBudget.Set && p.PersonalBudget.Val != nil {
+		if err := p.PersonalBudget.Val.validate(); err != nil {
+			return 0, nil, err
+		}
+	}
 	conflict, err := s.conflictWith(ctx, q, user, m, mem.Version)
 	if err != nil {
 		return 0, nil, err
 	}
 	now := s.nowMs()
+	if p.PersonalBudget.Set {
+		var amount sql.NullInt64
+		var cur sql.NullString
+		if b := p.PersonalBudget.Val; b != nil {
+			amount, cur = sql.NullInt64{Int64: b.AmountMinor, Valid: true}, sql.NullString{String: b.Currency, Valid: true}
+		}
+		if amount != mem.PersonalBudgetMinor || cur != mem.PersonalBudgetCurrency {
+			if err := q.SetMemberBudget(ctx, dbq.SetMemberBudgetParams{PersonalBudgetMinor: amount, PersonalBudgetCurrency: cur, UpdatedAt: now, ID: mem.ID}); err != nil {
+				return 0, nil, err
+			}
+		}
+	}
+	if p.PushMuted.Set && p.PushMuted.Val != (mem.PushMuted != 0) {
+		muted := int64(0)
+		if p.PushMuted.Val {
+			muted = 1
+		}
+		if err := q.SetMemberPushMuted(ctx, dbq.SetMemberPushMutedParams{PushMuted: muted, UpdatedAt: now, ID: mem.ID}); err != nil {
+			return 0, nil, err
+		}
+	}
 	if p.DisplayName.Set && name != mem.DisplayName {
 		if err := q.UpdateMemberName(ctx, dbq.UpdateMemberNameParams{DisplayName: name, UpdatedAt: now, ID: mem.ID}); err != nil {
 			return 0, nil, err
@@ -574,9 +606,13 @@ func (s *Service) updateMember(ctx context.Context, q *dbq.Queries, user dbq.Use
 	if after.Version == mem.Version {
 		return 0, conflict, nil // nothing changed
 	}
+	// Private changes alone (budget, mute) are synced to the member's
+	// devices but never written to the group's audit log.
+	public := after.DisplayName != mem.DisplayName || after.LeftAt != mem.LeftAt || after.Role != mem.Role
 	seq, err := record(ctx, q, now, change{
 		groupID: mem.GroupID, entityType: EntityMember, entityID: mem.ID, action: ActionUpdate,
 		actor: user.ID, before: toMember(mem, ""), after: toMember(after, ""), mutationID: m.MutationID,
+		noAudit: !public,
 	})
 	if err != nil {
 		return 0, nil, err

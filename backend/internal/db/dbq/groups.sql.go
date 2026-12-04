@@ -231,7 +231,7 @@ func (q *Queries) GetInviteByTokenHash(ctx context.Context, tokenHash []byte) (G
 }
 
 const getMember = `-- name: GetMember :one
-SELECT id, group_id, user_id, display_name, role, personal_budget_minor, joined_at, left_at, version, updated_at, deleted_at FROM group_members WHERE id = ?
+SELECT id, group_id, user_id, display_name, role, personal_budget_minor, joined_at, left_at, version, updated_at, deleted_at, personal_budget_currency, push_muted FROM group_members WHERE id = ?
 `
 
 func (q *Queries) GetMember(ctx context.Context, id string) (GroupMember, error) {
@@ -249,12 +249,14 @@ func (q *Queries) GetMember(ctx context.Context, id string) (GroupMember, error)
 		&i.Version,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.PersonalBudgetCurrency,
+		&i.PushMuted,
 	)
 	return i, err
 }
 
 const getMembershipByUser = `-- name: GetMembershipByUser :one
-SELECT id, group_id, user_id, display_name, role, personal_budget_minor, joined_at, left_at, version, updated_at, deleted_at FROM group_members WHERE group_id = ? AND user_id = ?
+SELECT id, group_id, user_id, display_name, role, personal_budget_minor, joined_at, left_at, version, updated_at, deleted_at, personal_budget_currency, push_muted FROM group_members WHERE group_id = ? AND user_id = ?
 `
 
 type GetMembershipByUserParams struct {
@@ -277,6 +279,8 @@ func (q *Queries) GetMembershipByUser(ctx context.Context, arg GetMembershipByUs
 		&i.Version,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.PersonalBudgetCurrency,
+		&i.PushMuted,
 	)
 	return i, err
 }
@@ -638,7 +642,7 @@ func (q *Queries) ListGroupsForUser(ctx context.Context, userID sql.NullString) 
 }
 
 const listMembers = `-- name: ListMembers :many
-SELECT id, group_id, user_id, display_name, role, personal_budget_minor, joined_at, left_at, version, updated_at, deleted_at FROM group_members WHERE group_id = ? ORDER BY joined_at, id
+SELECT id, group_id, user_id, display_name, role, personal_budget_minor, joined_at, left_at, version, updated_at, deleted_at, personal_budget_currency, push_muted FROM group_members WHERE group_id = ? ORDER BY joined_at, id
 `
 
 func (q *Queries) ListMembers(ctx context.Context, groupID string) ([]GroupMember, error) {
@@ -662,6 +666,8 @@ func (q *Queries) ListMembers(ctx context.Context, groupID string) ([]GroupMembe
 			&i.Version,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.PersonalBudgetCurrency,
+			&i.PushMuted,
 		); err != nil {
 			return nil, err
 		}
@@ -699,7 +705,7 @@ func (q *Queries) MemberExists(ctx context.Context, id string) (bool, error) {
 }
 
 const oldestActiveRegisteredMember = `-- name: OldestActiveRegisteredMember :one
-SELECT id, group_id, user_id, display_name, role, personal_budget_minor, joined_at, left_at, version, updated_at, deleted_at FROM group_members
+SELECT id, group_id, user_id, display_name, role, personal_budget_minor, joined_at, left_at, version, updated_at, deleted_at, personal_budget_currency, push_muted FROM group_members
 WHERE group_id = ? AND user_id IS NOT NULL AND left_at IS NULL AND deleted_at IS NULL AND id != ?
 ORDER BY joined_at, id LIMIT 1
 `
@@ -724,6 +730,8 @@ func (q *Queries) OldestActiveRegisteredMember(ctx context.Context, arg OldestAc
 		&i.Version,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.PersonalBudgetCurrency,
+		&i.PushMuted,
 	)
 	return i, err
 }
@@ -812,6 +820,27 @@ func (q *Queries) SetGroupPhoto(ctx context.Context, arg SetGroupPhotoParams) er
 	return err
 }
 
+const setMemberBudget = `-- name: SetMemberBudget :exec
+UPDATE group_members SET personal_budget_minor = ?, personal_budget_currency = ?, version = version + 1, updated_at = ? WHERE id = ?
+`
+
+type SetMemberBudgetParams struct {
+	PersonalBudgetMinor    sql.NullInt64
+	PersonalBudgetCurrency sql.NullString
+	UpdatedAt              int64
+	ID                     string
+}
+
+func (q *Queries) SetMemberBudget(ctx context.Context, arg SetMemberBudgetParams) error {
+	_, err := q.db.ExecContext(ctx, setMemberBudget,
+		arg.PersonalBudgetMinor,
+		arg.PersonalBudgetCurrency,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	return err
+}
+
 const setMemberDeleted = `-- name: SetMemberDeleted :exec
 UPDATE group_members SET deleted_at = ?, version = version + 1, updated_at = ? WHERE id = ?
 `
@@ -845,6 +874,21 @@ func (q *Queries) SetMemberLeft(ctx context.Context, arg SetMemberLeftParams) er
 		arg.UpdatedAt,
 		arg.ID,
 	)
+	return err
+}
+
+const setMemberPushMuted = `-- name: SetMemberPushMuted :exec
+UPDATE group_members SET push_muted = ?, version = version + 1, updated_at = ? WHERE id = ?
+`
+
+type SetMemberPushMutedParams struct {
+	PushMuted int64
+	UpdatedAt int64
+	ID        string
+}
+
+func (q *Queries) SetMemberPushMuted(ctx context.Context, arg SetMemberPushMutedParams) error {
+	_, err := q.db.ExecContext(ctx, setMemberPushMuted, arg.PushMuted, arg.UpdatedAt, arg.ID)
 	return err
 }
 

@@ -22,6 +22,11 @@ type Config struct {
 	ResendAPIKey   string
 	MailFrom       string
 	MailDailyLimit int
+
+	// Web Push (VAPID). Push is off unless both keys are set.
+	VAPIDPublicKey  string
+	VAPIDPrivateKey string
+	VAPIDSubject    string // mailto: address or https URL; defaults to BaseURL
 }
 
 // CookieSecure reports whether cookies must carry the Secure attribute.
@@ -45,14 +50,17 @@ func Load(getenv func(string) string) (Config, error) {
 		return def
 	}
 	c := Config{
-		Addr:           get("SPLITTR_ADDR", ":8080"),
-		DBPath:         get("SPLITTR_DB_PATH", "data/db/splittr.db"),
-		MediaDir:       get("SPLITTR_MEDIA_DIR", "data/media"),
-		ClientIPHeader: get("SPLITTR_CLIENT_IP_HEADER", ""),
-		WebDir:         get("SPLITTR_WEB_DIR", ""),
-		FXURL:          get("SPLITTR_FX_URL", "https://api.frankfurter.dev/v1"),
-		ResendAPIKey:   get("RESEND_API_KEY", ""),
-		MailFrom:       get("MAIL_FROM", ""),
+		Addr:            get("SPLITTR_ADDR", ":8080"),
+		DBPath:          get("SPLITTR_DB_PATH", "data/db/splittr.db"),
+		MediaDir:        get("SPLITTR_MEDIA_DIR", "data/media"),
+		ClientIPHeader:  get("SPLITTR_CLIENT_IP_HEADER", ""),
+		WebDir:          get("SPLITTR_WEB_DIR", ""),
+		FXURL:           get("SPLITTR_FX_URL", "https://api.frankfurter.dev/v1"),
+		ResendAPIKey:    get("RESEND_API_KEY", ""),
+		MailFrom:        get("MAIL_FROM", ""),
+		VAPIDPublicKey:  get("VAPID_PUBLIC_KEY", ""),
+		VAPIDPrivateKey: get("VAPID_PRIVATE_KEY", ""),
+		VAPIDSubject:    get("VAPID_SUBJECT", ""),
 	}
 	raw := get("SPLITTR_BASE_URL", "http://localhost:5173")
 	u, err := url.Parse(raw)
@@ -63,6 +71,13 @@ func Load(getenv func(string) string) (Config, error) {
 	c.BaseURL = u
 	if c.FXURL == "off" {
 		c.FXURL = ""
+	}
+
+	if (c.VAPIDPublicKey == "") != (c.VAPIDPrivateKey == "") {
+		return Config{}, fmt.Errorf("set both VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY, or neither")
+	}
+	if c.VAPIDSubject == "" {
+		c.VAPIDSubject = c.Origin()
 	}
 
 	limit, err := strconv.Atoi(get("MAIL_DAILY_LIMIT", "90"))

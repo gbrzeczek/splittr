@@ -24,6 +24,7 @@ import (
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
 	"github.com/gbrzeczek/splittr/backend/internal/groups"
 	"github.com/gbrzeczek/splittr/backend/internal/mail"
+	"github.com/gbrzeczek/splittr/backend/internal/push"
 	"github.com/gbrzeczek/splittr/backend/internal/storage"
 )
 
@@ -54,12 +55,15 @@ type env struct {
 	mail   *outbox
 	cfg    config.Config
 	clock  *time.Time
+	push   *push.Dispatcher
 }
 
 type opts struct {
 	dbPath    string
 	mailLimit int
 	ipHeader  string
+	// push configures VAPID keys and a dispatcher (env.push).
+	push bool
 }
 
 func newEnv(t *testing.T, o opts) *env {
@@ -104,7 +108,18 @@ func newEnv(t *testing.T, o opts) *env {
 	a.Go = func(f func()) { f() }
 	g := groups.NewService(sqlDB, cfg, mailer, storage.New(filepath.Join(t.TempDir(), "media")), log)
 	g.Now = a.Now
-	srv.Config.Handler = New(cfg, a, g, log, nil)
+	var p *push.Dispatcher
+	if o.push {
+		pub, priv, err := push.GenerateKeys()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.VAPIDPublicKey, cfg.VAPIDPrivateKey, cfg.VAPIDSubject = pub, priv, "mailto:ops@example.com"
+		p = push.New(sqlDB, push.Config{PublicKey: pub, PrivateKey: priv, Subject: cfg.VAPIDSubject}, log)
+		p.Now = a.Now
+		env.push = p
+	}
+	srv.Config.Handler = New(cfg, a, g, p, log, nil)
 	srv.Start()
 	t.Cleanup(srv.Close)
 	env.srv, env.db, env.auth, env.cfg, env.groups = srv, sqlDB, a, cfg, g

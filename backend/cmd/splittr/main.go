@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -19,11 +20,22 @@ import (
 	"github.com/gbrzeczek/splittr/backend/internal/fx"
 	"github.com/gbrzeczek/splittr/backend/internal/groups"
 	"github.com/gbrzeczek/splittr/backend/internal/mail"
+	"github.com/gbrzeczek/splittr/backend/internal/push"
 	"github.com/gbrzeczek/splittr/backend/internal/storage"
 	"github.com/gbrzeczek/splittr/backend/internal/web"
 )
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "vapid-keys" {
+		// Prints a new VAPID key pair for VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY.
+		pub, priv, err := push.GenerateKeys()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Printf("VAPID_PUBLIC_KEY=%s\nVAPID_PRIVATE_KEY=%s\n", pub, priv)
+		return
+	}
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	if err := run(log); err != nil {
 		log.Error("fatal", "err", err)
@@ -66,7 +78,14 @@ func run(log *slog.Logger) error {
 		webHandler = web.Placeholder()
 	}
 
-	handler := api.New(cfg, authSvc, groupSvc, log, webHandler)
+	pusher := push.New(sqlDB, push.Config{PublicKey: cfg.VAPIDPublicKey, PrivateKey: cfg.VAPIDPrivateKey, Subject: cfg.VAPIDSubject}, log)
+	if pusher.Enabled() {
+		go pusher.Run(ctx)
+	} else {
+		log.Warn("VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY not set: Web Push notifications are off")
+	}
+
+	handler := api.New(cfg, authSvc, groupSvc, pusher, log, webHandler)
 	srv := &http.Server{
 		Addr:              cfg.Addr,
 		Handler:           handler,

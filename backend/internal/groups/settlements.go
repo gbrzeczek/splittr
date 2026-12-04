@@ -8,6 +8,7 @@ import (
 
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
 	"github.com/gbrzeczek/splittr/backend/internal/ledger"
+	"github.com/gbrzeczek/splittr/backend/internal/push"
 )
 
 const maxNoteLen = 200
@@ -152,6 +153,7 @@ func (s *Service) createSettlement(ctx context.Context, q *dbq.Queries, user dbq
 		return 0, err
 	}
 	n.add(g.ID, seq)
+	n.alert(push.SettlementCreated, g.ID, after.ID, user.ID)
 	return seq, nil
 }
 

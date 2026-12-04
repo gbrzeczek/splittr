@@ -1036,7 +1036,7 @@ func (q *Queries) ListGroupShares(ctx context.Context, groupID string) ([]Expens
 }
 
 const listMembershipsByUser = `-- name: ListMembershipsByUser :many
-SELECT id, group_id, user_id, display_name, role, personal_budget_minor, joined_at, left_at, version, updated_at, deleted_at FROM group_members WHERE user_id = ? AND left_at IS NULL AND deleted_at IS NULL
+SELECT id, group_id, user_id, display_name, role, personal_budget_minor, joined_at, left_at, version, updated_at, deleted_at, personal_budget_currency, push_muted FROM group_members WHERE user_id = ? AND left_at IS NULL AND deleted_at IS NULL
 `
 
 func (q *Queries) ListMembershipsByUser(ctx context.Context, userID sql.NullString) ([]GroupMember, error) {
@@ -1060,6 +1060,8 @@ func (q *Queries) ListMembershipsByUser(ctx context.Context, userID sql.NullStri
 			&i.Version,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.PersonalBudgetCurrency,
+			&i.PushMuted,
 		); err != nil {
 			return nil, err
 		}

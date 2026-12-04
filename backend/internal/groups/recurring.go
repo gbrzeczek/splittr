@@ -9,6 +9,7 @@ import (
 
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
 	"github.com/gbrzeczek/splittr/backend/internal/fx"
+	"github.com/gbrzeczek/splittr/backend/internal/push"
 )
 
 // Recurring cadences.
@@ -346,11 +347,13 @@ func (s *Service) runRule(ctx context.Context, q *dbq.Queries, id, today string,
 			}
 			return s.stopRule(ctx, q, r, occ, n)
 		}
-		seq, err := s.insertExpenseWithRules(ctx, q, g, rules, newID(), t, r)
+		id := newID()
+		seq, err := s.insertExpenseWithRules(ctx, q, g, rules, id, t, r)
 		if err != nil {
 			return err
 		}
 		n.add(g.ID, seq)
+		n.alert(push.ExpenseCreated, g.ID, id, "")
 		occ++
 	}
 	if occ == r.Occurrences {

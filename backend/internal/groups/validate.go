@@ -116,3 +116,21 @@ func (f *groupFields) validate() error {
 	f.defaultSplit = out
 	return nil
 }
+
+// Budget is a member's private spending target for a group (SPEC §1.4),
+// counted against what they spent in one currency.
+type Budget struct {
+	AmountMinor int64  `json:"amount_minor"`
+	Currency    string `json:"currency"`
+}
+
+func (b *Budget) validate() error {
+	b.Currency = strings.ToUpper(strings.TrimSpace(b.Currency))
+	if !ledger.ValidCurrency(b.Currency) {
+		return fieldErr("personal_budget", "invalid", "Choose a valid currency.")
+	}
+	if b.AmountMinor <= 0 || b.AmountMinor > ledger.MaxSafe {
+		return fieldErr("personal_budget", "invalid", "Enter a budget above zero.")
+	}
+	return nil
+}

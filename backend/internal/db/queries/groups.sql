@@ -151,3 +151,9 @@ LIMIT ?;
 -- (re)joined or was otherwise updated, and the client gets a full snapshot.
 SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM sync_log
 WHERE entity_type = 'group_member' AND entity_id = ?;
+
+-- name: SetMemberBudget :exec
+UPDATE group_members SET personal_budget_minor = ?, personal_budget_currency = ?, version = version + 1, updated_at = ? WHERE id = ?;
+
+-- name: SetMemberPushMuted :exec
+UPDATE group_members SET push_muted = ?, version = version + 1, updated_at = ? WHERE id = ?;

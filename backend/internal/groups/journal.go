@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
+	"github.com/gbrzeczek/splittr/backend/internal/push"
 )
 
 // Entity types in the journal and the sync protocol.
@@ -90,6 +91,12 @@ func record(ctx context.Context, q *dbq.Queries, now int64, c change) (int64, er
 type notifications struct {
 	seq   map[string]int64
 	extra map[string][]string
+	// alerts are Web Push notifications to send once committed.
+	alerts []push.Event
+}
+
+func (n *notifications) alert(kind, groupID, entityID, actor string) {
+	n.alerts = append(n.alerts, push.Event{Kind: kind, GroupID: groupID, EntityID: entityID, ActorUserID: actor})
 }
 
 func (n *notifications) add(groupID string, seq int64, extra ...string) {
@@ -105,5 +112,8 @@ func (n *notifications) add(groupID string, seq int64, extra ...string) {
 func (s *Service) flush(n *notifications) {
 	for g, seq := range n.seq {
 		s.Notify(g, seq, n.extra[g])
+	}
+	for _, a := range n.alerts {
+		s.Alert(a)
 	}
 }

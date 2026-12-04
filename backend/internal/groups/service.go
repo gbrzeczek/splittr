@@ -19,6 +19,7 @@ import (
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
 	"github.com/gbrzeczek/splittr/backend/internal/fx"
 	"github.com/gbrzeczek/splittr/backend/internal/mail"
+	"github.com/gbrzeczek/splittr/backend/internal/push"
 	"github.com/gbrzeczek/splittr/backend/internal/storage"
 )
 
@@ -58,6 +59,9 @@ type Service struct {
 	// group's newest sync sequence. extra lists accounts that should hear
 	// about it although they are no longer active members (they just left).
 	Notify func(groupID string, seq int64, extra []string)
+	// Alert is called after commit for changes members get a Web Push
+	// notification about (new or edited expenses, new payments).
+	Alert func(push.Event)
 }
 
 // NewService creates the group service.
@@ -66,6 +70,7 @@ func NewService(db *sql.DB, cfg config.Config, m Mailer, media *storage.Store, l
 		db: db, q: dbq.New(db), cfg: cfg, mail: m, media: media, log: log,
 		Now:    time.Now,
 		Notify: func(string, int64, []string) {},
+		Alert:  func(push.Event) {},
 	}
 }
 
@@ -108,8 +113,9 @@ type Group struct {
 	DeletedAt       *int64  `json:"deleted_at"`
 }
 
-// Member is a group member. PersonalBudgetMinor is only ever filled in for
-// the viewer's own membership (it is private to that account).
+// Member is a group member. The private fields (personal budget and the
+// notification mute) are only ever filled in for the viewer's own
+// membership.
 type Member struct {
 	ID                  string  `json:"id"`
 	GroupID             string  `json:"group_id"`
@@ -117,11 +123,15 @@ type Member struct {
 	DisplayName         string  `json:"display_name"`
 	Role                string  `json:"role"`
 	PersonalBudgetMinor *int64  `json:"personal_budget_minor"`
-	JoinedAt            int64   `json:"joined_at"`
-	LeftAt              *int64  `json:"left_at"`
-	Version             int64   `json:"version"`
-	UpdatedAt           int64   `json:"updated_at"`
-	DeletedAt           *int64  `json:"deleted_at"`
+	// PersonalBudgetCurrency is the currency the private budget counts in.
+	PersonalBudgetCurrency *string `json:"personal_budget_currency"`
+	// PushMuted mutes this group's Web Push notifications (own row only).
+	PushMuted *bool  `json:"push_muted,omitempty"`
+	JoinedAt  int64  `json:"joined_at"`
+	LeftAt    *int64 `json:"left_at"`
+	Version   int64  `json:"version"`
+	UpdatedAt int64  `json:"updated_at"`
+	DeletedAt *int64 `json:"deleted_at"`
 	// PaymentInfo is the account's payment details (registered members
 	// only; never in audit snapshots or the guest view).
 	PaymentInfo []PaymentHandle `json:"payment_info,omitempty"`
@@ -178,6 +188,9 @@ func toMember(m dbq.GroupMember, viewer string) Member {
 	}
 	if viewer != "" && m.UserID.Valid && m.UserID.String == viewer {
 		out.PersonalBudgetMinor = nullInt(m.PersonalBudgetMinor)
+		out.PersonalBudgetCurrency = nullStr(m.PersonalBudgetCurrency)
+		muted := m.PushMuted != 0
+		out.PushMuted = &muted
 	}
 	return out
 }
