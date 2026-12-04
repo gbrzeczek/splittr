@@ -1,0 +1,135 @@
+{
+  "description": "Golden vectors for Splittr's deterministic ledger math. Run by backend/internal/ledger (go test) and frontend/src/ledger (vitest). All money values are integer minor units. Expected values are hand-calculated; tie-break orders were checked with an independent FNV-1a implementation.",
+  "minor_units": [
+    { "currency": "EUR", "expected": 2 },
+    { "currency": "PLN", "expected": 2 },
+    { "currency": "USD", "expected": 2 },
+    { "currency": "JPY", "expected": 0 },
+    { "currency": "KRW", "expected": 0 },
+    { "currency": "KWD", "expected": 3 },
+    { "currency": "BHD", "expected": 3 },
+    { "currency": "CLF", "expected": 4 },
+    { "currency": "XYZ", "expected": 2 }
+  ],
+  "convert": [
+    { "name": "same currency ignores rate", "amount": 1234, "from": "EUR", "to": "EUR", "rate_micros": 999, "expected": 1234 },
+    { "name": "USD to EUR rounds down", "amount": 9600, "from": "USD", "to": "EUR", "rate_micros": 921042, "expected": 8842 },
+    { "name": "JPY to EUR half rounds away from zero", "amount": 1500, "from": "JPY", "to": "EUR", "rate_micros": 6150, "expected": 923 },
+    { "name": "EUR to JPY", "amount": 1000, "from": "EUR", "to": "JPY", "rate_micros": 162600000, "expected": 1626 },
+    { "name": "EUR to KWD (3 decimals)", "amount": 1050, "from": "EUR", "to": "KWD", "rate_micros": 330000, "expected": 3465 },
+    { "name": "positive half", "amount": 3, "from": "EUR", "to": "USD", "rate_micros": 500000, "expected": 2 },
+    { "name": "negative half", "amount": -3, "from": "EUR", "to": "USD", "rate_micros": 500000, "expected": -2 },
+    { "name": "zero rate", "amount": 100, "from": "EUR", "to": "USD", "rate_micros": 0, "error": "invalid_input" },
+    { "name": "malformed currency", "amount": 100, "from": "eur", "to": "USD", "rate_micros": 1000000, "error": "invalid_input" }
+  ],
+  "allocate": [
+    { "name": "even, no remainder", "total": 900, "seed": "s1", "parts": [{ "id": "a", "weight": 1 }, { "id": "b", "weight": 1 }, { "id": "c", "weight": 1 }], "expected": [300, 300, 300] },
+    { "name": "weighted, exact", "total": 1000, "seed": "s1", "parts": [{ "id": "a", "weight": 1 }, { "id": "b", "weight": 3 }], "expected": [250, 750] },
+    { "name": "largest remainder wins", "total": 10, "seed": "s1", "parts": [{ "id": "a", "weight": 3 }, { "id": "b", "weight": 3 }, { "id": "c", "weight": 1 }], "expected": [4, 4, 2] },
+    { "name": "negative total mirrors positive", "total": -10, "seed": "s1", "parts": [{ "id": "a", "weight": 3 }, { "id": "b", "weight": 3 }, { "id": "c", "weight": 1 }], "expected": [-4, -4, -2] },
+    { "name": "tie broken by seed s1", "total": 100, "seed": "s1", "parts": [{ "id": "a", "weight": 1 }, { "id": "b", "weight": 1 }, { "id": "c", "weight": 1 }], "expected": [33, 33, 34] },
+    { "name": "tie broken by seed s2", "total": 100, "seed": "s2", "parts": [{ "id": "a", "weight": 1 }, { "id": "b", "weight": 1 }, { "id": "c", "weight": 1 }], "expected": [34, 33, 33] },
+    { "name": "two leftover units", "total": 101, "seed": "s1", "parts": [{ "id": "a", "weight": 1 }, { "id": "b", "weight": 1 }, { "id": "c", "weight": 1 }], "expected": [33, 34, 34] },
+    { "name": "zero weight never rounds up", "total": 5, "seed": "z", "parts": [{ "id": "a", "weight": 0 }, { "id": "b", "weight": 1 }, { "id": "c", "weight": 1 }], "expected": [0, 2, 3] },
+    { "name": "zero total", "total": 0, "seed": "s1", "parts": [{ "id": "a", "weight": 1 }, { "id": "b", "weight": 2 }], "expected": [0, 0] },
+    { "name": "max safe values need 128-bit math", "total": 9007199254740991, "seed": "s1", "parts": [{ "id": "a", "weight": 9007199254740991 }, { "id": "b", "weight": 1 }], "expected": [9007199254740990, 1] },
+    { "name": "all weights zero", "total": 10, "seed": "s1", "parts": [{ "id": "a", "weight": 0 }], "error": "invalid_input" },
+    { "name": "no parts", "total": 10, "seed": "s1", "parts": [], "error": "invalid_input" }
+  ],
+  "split": [
+    { "name": "even with tie", "total": 1000, "mode": "even", "seed": "s1", "entries": [{ "member_id": "a", "input": 0 }, { "member_id": "b", "input": 0 }, { "member_id": "c", "input": 0 }], "expected": [{ "member_id": "a", "amount": 333 }, { "member_id": "b", "amount": 333 }, { "member_id": "c", "amount": 334 }] },
+    { "name": "exact", "total": 1000, "mode": "exact", "seed": "s1", "entries": [{ "member_id": "a", "input": 600 }, { "member_id": "b", "input": 400 }], "expected": [{ "member_id": "a", "amount": 600 }, { "member_id": "b", "amount": 400 }] },
+    { "name": "exact mismatch", "total": 1000, "mode": "exact", "seed": "s1", "entries": [{ "member_id": "a", "input": 600 }, { "member_id": "b", "input": 300 }], "error": "exact_mismatch" },
+    { "name": "percent halves", "total": 1000, "mode": "percent", "seed": "s1", "entries": [{ "member_id": "a", "input": 500000 }, { "member_id": "b", "input": 500000 }], "expected": [{ "member_id": "a", "amount": 500 }, { "member_id": "b", "amount": 500 }] },
+    { "name": "percent thirds", "total": 100, "mode": "percent", "seed": "s1", "entries": [{ "member_id": "a", "input": 333334 }, { "member_id": "b", "input": 333333 }, { "member_id": "c", "input": 333333 }], "expected": [{ "member_id": "a", "amount": 34 }, { "member_id": "b", "amount": 33 }, { "member_id": "c", "amount": 33 }] },
+    { "name": "percent mismatch", "total": 1000, "mode": "percent", "seed": "s1", "entries": [{ "member_id": "a", "input": 500000 }, { "member_id": "b", "input": 400000 }], "error": "percent_mismatch" },
+    { "name": "shares", "total": 1000, "mode": "shares", "seed": "s1", "entries": [{ "member_id": "a", "input": 2 }, { "member_id": "b", "input": 1 }, { "member_id": "c", "input": 1 }], "expected": [{ "member_id": "a", "amount": 500 }, { "member_id": "b", "amount": 250 }, { "member_id": "c", "amount": 250 }] },
+    { "name": "shares all zero", "total": 1000, "mode": "shares", "seed": "s1", "entries": [{ "member_id": "a", "input": 0 }], "error": "no_participants" },
+    { "name": "no entries", "total": 1000, "mode": "even", "seed": "s1", "entries": [], "error": "no_participants" },
+    { "name": "duplicate member", "total": 1000, "mode": "even", "seed": "s1", "entries": [{ "member_id": "a", "input": 0 }, { "member_id": "a", "input": 0 }], "error": "invalid_input" },
+    { "name": "negative input", "total": 1000, "mode": "shares", "seed": "s1", "entries": [{ "member_id": "a", "input": -1 }], "error": "invalid_input" },
+    { "name": "unknown mode", "total": 1000, "mode": "magic", "seed": "s1", "entries": [{ "member_id": "a", "input": 0 }], "error": "invalid_input" }
+  ],
+  "split_items": [
+    { "name": "quantities plus proportional tax and tip", "seed": "r1", "adjustment": 420,
+      "items": [
+        { "id": "beer", "amount": 1200, "members": [{ "member_id": "a", "input": 2 }, { "member_id": "b", "input": 1 }] },
+        { "id": "pizza", "amount": 3000, "members": [{ "member_id": "a", "input": 1 }, { "member_id": "b", "input": 1 }, { "member_id": "c", "input": 1 }] }
+      ],
+      "expected": [{ "member_id": "a", "amount": 1980 }, { "member_id": "b", "amount": 1540 }, { "member_id": "c", "amount": 1100 }] },
+    { "name": "discount reduces proportionally", "seed": "r1", "adjustment": -420,
+      "items": [
+        { "id": "beer", "amount": 1200, "members": [{ "member_id": "a", "input": 2 }, { "member_id": "b", "input": 1 }] },
+        { "id": "pizza", "amount": 3000, "members": [{ "member_id": "a", "input": 1 }, { "member_id": "b", "input": 1 }, { "member_id": "c", "input": 1 }] }
+      ],
+      "expected": [{ "member_id": "a", "amount": 1620 }, { "member_id": "b", "amount": 1260 }, { "member_id": "c", "amount": 900 }] },
+    { "name": "zero-amount items are skipped", "seed": "r1", "adjustment": 0,
+      "items": [
+        { "id": "free", "amount": 0, "members": [] },
+        { "id": "soup", "amount": 500, "members": [{ "member_id": "b", "input": 1 }] }
+      ],
+      "expected": [{ "member_id": "b", "amount": 500 }] },
+    { "name": "no items", "seed": "r1", "adjustment": 0, "items": [], "error": "no_participants" },
+    { "name": "item without members", "seed": "r1", "adjustment": 0, "items": [{ "id": "x", "amount": 100, "members": [] }], "error": "no_participants" }
+  ],
+  "expense": [
+    { "name": "single payer, even split",
+      "input": { "id": "e1", "original_amount": 900, "original_currency": "EUR", "base_currency": "EUR", "fx_rate_micros": 1000000,
+        "payer_mode": "even", "payers": [{ "member_id": "a", "input": 0 }],
+        "share_mode": "even", "shares": [{ "member_id": "a", "input": 0 }, { "member_id": "b", "input": 0 }, { "member_id": "c", "input": 0 }] },
+      "expected": { "base_amount": 900, "payers": [{ "member_id": "a", "amount": 900 }], "shares": [{ "member_id": "a", "amount": 300 }, { "member_id": "b", "amount": 300 }, { "member_id": "c", "amount": 300 }] } },
+    { "name": "multi-payer, multi-currency rebase",
+      "input": { "id": "e2", "original_amount": 9600, "original_currency": "USD", "base_currency": "EUR", "fx_rate_micros": 921042,
+        "payer_mode": "exact", "payers": [{ "member_id": "a", "input": 6000 }, { "member_id": "b", "input": 3600 }],
+        "share_mode": "even", "shares": [{ "member_id": "a", "input": 0 }, { "member_id": "b", "input": 0 }] },
+      "expected": { "base_amount": 8842, "payers": [{ "member_id": "a", "amount": 5526 }, { "member_id": "b", "amount": 3316 }], "shares": [{ "member_id": "a", "amount": 4421 }, { "member_id": "b", "amount": 4421 }] } },
+    { "name": "itemized",
+      "input": { "id": "e3", "original_amount": 4620, "original_currency": "EUR", "base_currency": "EUR", "fx_rate_micros": 1000000,
+        "payer_mode": "even", "payers": [{ "member_id": "c", "input": 0 }],
+        "share_mode": "items", "adjustment": 420, "items": [
+          { "id": "beer", "amount": 1200, "members": [{ "member_id": "a", "input": 2 }, { "member_id": "b", "input": 1 }] },
+          { "id": "pizza", "amount": 3000, "members": [{ "member_id": "a", "input": 1 }, { "member_id": "b", "input": 1 }, { "member_id": "c", "input": 1 }] }
+        ] },
+      "expected": { "base_amount": 4620, "payers": [{ "member_id": "c", "amount": 4620 }], "shares": [{ "member_id": "a", "amount": 1980 }, { "member_id": "b", "amount": 1540 }, { "member_id": "c", "amount": 1100 }] } },
+    { "name": "itemized total must match",
+      "input": { "id": "e4", "original_amount": 5000, "original_currency": "EUR", "base_currency": "EUR", "fx_rate_micros": 1000000,
+        "payer_mode": "even", "payers": [{ "member_id": "c", "input": 0 }],
+        "share_mode": "items", "adjustment": 0, "items": [{ "id": "soup", "amount": 500, "members": [{ "member_id": "b", "input": 1 }] }] },
+      "error": "exact_mismatch" },
+    { "name": "zero amount",
+      "input": { "id": "e5", "original_amount": 0, "original_currency": "EUR", "base_currency": "EUR", "fx_rate_micros": 1000000,
+        "payer_mode": "even", "payers": [{ "member_id": "a", "input": 0 }], "share_mode": "even", "shares": [{ "member_id": "a", "input": 0 }] },
+      "error": "invalid_input" }
+  ],
+  "balances": [
+    { "name": "expense and settlement",
+      "members": ["a", "b", "c"],
+      "expenses": [{ "base_amount": 900, "payers": [{ "member_id": "a", "amount": 900 }], "shares": [{ "member_id": "a", "amount": 300 }, { "member_id": "b", "amount": 300 }, { "member_id": "c", "amount": 300 }] }],
+      "settlements": [{ "from": "b", "to": "a", "amount": 300 }],
+      "expected": [{ "member_id": "a", "net": 300 }, { "member_id": "b", "net": 0 }, { "member_id": "c", "net": -300 }] },
+    { "name": "member with no activity is listed",
+      "members": ["z"], "expenses": [], "settlements": [],
+      "expected": [{ "member_id": "z", "net": 0 }] },
+    { "name": "self settlement",
+      "members": ["a"], "expenses": [], "settlements": [{ "from": "a", "to": "a", "amount": 5 }],
+      "error": "invalid_input" }
+  ],
+  "simplify": [
+    { "name": "nothing to settle", "balances": [{ "member_id": "a", "net": 0 }], "expected": [] },
+    { "name": "one transfer", "balances": [{ "member_id": "a", "net": 300 }, { "member_id": "b", "net": 0 }, { "member_id": "c", "net": -300 }], "expected": [{ "from": "c", "to": "a", "amount": 300 }] },
+    { "name": "equal debtors settle by id", "balances": [{ "member_id": "a", "net": 100 }, { "member_id": "c", "net": -50 }, { "member_id": "b", "net": -50 }], "expected": [{ "from": "b", "to": "a", "amount": 50 }, { "from": "c", "to": "a", "amount": 50 }] },
+    { "name": "zero-sum partition beats greedy", "balances": [{ "member_id": "a", "net": 4 }, { "member_id": "b", "net": 3 }, { "member_id": "c", "net": -3 }, { "member_id": "d", "net": -2 }, { "member_id": "e", "net": -2 }], "expected": [{ "from": "d", "to": "a", "amount": 2 }, { "from": "e", "to": "a", "amount": 2 }, { "from": "c", "to": "b", "amount": 3 }] },
+    { "name": "above 12 members falls back to greedy",
+      "balances": [
+        { "member_id": "m01", "net": 12 }, { "member_id": "m02", "net": -1 }, { "member_id": "m03", "net": -1 }, { "member_id": "m04", "net": -1 }, { "member_id": "m05", "net": -1 },
+        { "member_id": "m06", "net": -1 }, { "member_id": "m07", "net": -1 }, { "member_id": "m08", "net": -1 }, { "member_id": "m09", "net": -1 }, { "member_id": "m10", "net": -1 },
+        { "member_id": "m11", "net": -1 }, { "member_id": "m12", "net": -1 }, { "member_id": "m13", "net": -1 }
+      ],
+      "expected": [
+        { "from": "m02", "to": "m01", "amount": 1 }, { "from": "m03", "to": "m01", "amount": 1 }, { "from": "m04", "to": "m01", "amount": 1 }, { "from": "m05", "to": "m01", "amount": 1 },
+        { "from": "m06", "to": "m01", "amount": 1 }, { "from": "m07", "to": "m01", "amount": 1 }, { "from": "m08", "to": "m01", "amount": 1 }, { "from": "m09", "to": "m01", "amount": 1 },
+        { "from": "m10", "to": "m01", "amount": 1 }, { "from": "m11", "to": "m01", "amount": 1 }, { "from": "m12", "to": "m01", "amount": 1 }, { "from": "m13", "to": "m01", "amount": 1 }
+      ] },
+    { "name": "unbalanced", "balances": [{ "member_id": "a", "net": 1 }], "error": "unbalanced" }
+  ]
+}

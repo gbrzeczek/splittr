@@ -1,0 +1,557 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/gbrzeczek/splittr/backend/internal/auth"
+	"github.com/gbrzeczek/splittr/backend/internal/config"
+	"github.com/gbrzeczek/splittr/backend/internal/db"
+	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
+	"github.com/gbrzeczek/splittr/backend/internal/mail"
+)
+
+type outbox struct {
+	mu   sync.Mutex
+	msgs []mail.Message
+}
+
+func (o *outbox) Send(_ context.Context, m mail.Message) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.msgs = append(o.msgs, m)
+	return nil
+}
+
+func (o *outbox) all() []mail.Message {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return append([]mail.Message(nil), o.msgs...)
+}
+
+type env struct {
+	t     *testing.T
+	srv   *httptest.Server
+	db    *sql.DB
+	auth  *auth.Service
+	mail  *outbox
+	cfg   config.Config
+	clock *time.Time
+}
+
+type opts struct {
+	dbPath    string
+	mailLimit int
+	ipHeader  string
+}
+
+func newEnv(t *testing.T, o opts) *env {
+	t.Helper()
+	if o.dbPath == "" {
+		o.dbPath = filepath.Join(t.TempDir(), "test.db")
+	}
+	if o.mailLimit == 0 {
+		o.mailLimit = 90
+	}
+	env := &env{t: t, mail: &outbox{}}
+	srv := httptest.NewUnstartedServer(nil)
+	cfg, err := config.Load(func(k string) string {
+		switch k {
+		case "SPLITTR_BASE_URL":
+			_, port, _ := strings.Cut(srv.Listener.Addr().String(), ":")
+			return "http://localhost:" + port
+		case "SPLITTR_CLIENT_IP_HEADER":
+			return o.ipHeader
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.MailDailyLimit = o.mailLimit
+	sqlDB, err := db.Open(context.Background(), o.dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sqlDB.Close() })
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	mailer := mail.New(dbq.New(sqlDB), "", "", cfg.MailDailyLimit, log).WithTransport(env.mail)
+	a, err := auth.NewService(sqlDB, cfg, mailer, log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	env.clock = &now
+	a.Now = func() time.Time { return *env.clock }
+	mailer.Now = a.Now
+	a.Go = func(f func()) { f() }
+	srv.Config.Handler = New(cfg, a, log, nil)
+	srv.Start()
+	t.Cleanup(srv.Close)
+	env.srv, env.db, env.auth, env.cfg = srv, sqlDB, a, cfg
+	return env
+}
+
+type client struct {
+	e    *env
+	http *http.Client
+	hdr  map[string]string
+}
+
+func (e *env) client() *client {
+	jar, _ := cookiejar.New(nil)
+	return &client{e: e, http: &http.Client{Jar: jar}, hdr: map[string]string{}}
+}
+
+type resp struct {
+	status int
+	body   map[string]any
+	raw    []byte
+	header http.Header
+}
+
+func (r resp) errCode() string {
+	if e, ok := r.body["error"].(map[string]any); ok {
+		c, _ := e["code"].(string)
+		return c
+	}
+	return ""
+}
+
+func (c *client) do(method, path string, body any) resp {
+	c.e.t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequest(method, c.e.srv.URL+path, rd)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	req.Header.Set("Origin", c.e.cfg.Origin())
+	for k, v := range c.hdr {
+		if v == "" {
+			req.Header.Del(k)
+		} else {
+			req.Header.Set(k, v)
+		}
+	}
+	res, err := c.http.Do(req)
+	if err != nil {
+		c.e.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(res.Body)
+	out := resp{status: res.StatusCode, raw: raw, header: res.Header}
+	_ = json.Unmarshal(raw, &out.body)
+	return out
+}
+
+func (c *client) register(username, password, email string) resp {
+	return c.do("POST", "/api/auth/register", map[string]string{"username": username, "password": password, "email": email})
+}
+
+func TestRegisterLoginMe(t *testing.T) {
+	e := newEnv(t, opts{})
+	c := e.client()
+
+	if r := c.do("GET", "/api/me", nil); r.status != 401 || r.errCode() != "unauthenticated" {
+		t.Fatalf("me before login: %d %s", r.status, r.raw)
+	}
+	r := c.register("Alice", "correct horse", "Alice@Example.com")
+	if r.status != 200 || r.body["username"] != "alice" || r.body["email"] != "alice@example.com" {
+		t.Fatalf("register: %d %s", r.status, r.raw)
+	}
+	if r := c.do("GET", "/api/me", nil); r.status != 200 || r.body["username"] != "alice" || r.body["has_password"] != true {
+		t.Fatalf("me: %d %s", r.status, r.raw)
+	}
+	if strings.Contains(string(c.do("GET", "/api/me", nil).raw), "password_hash") {
+		t.Fatal("me leaks password hash")
+	}
+
+	// Duplicate username (case-insensitive) and email.
+	c2 := e.client()
+	if r := c2.register("ALICE", "another pass", ""); r.status != 422 || r.errCode() != "taken" {
+		t.Fatalf("dup username: %d %s", r.status, r.raw)
+	}
+	if r := c2.register("bob", "another pass", "alice@example.com"); r.status != 422 || r.errCode() != "taken" {
+		t.Fatalf("dup email: %d %s", r.status, r.raw)
+	}
+	if r := c2.register("bob", "short", ""); r.status != 422 || r.errCode() != "too_short" {
+		t.Fatalf("short password: %d %s", r.status, r.raw)
+	}
+
+	// Login by username and by email.
+	for _, id := range []string{"alice", "ALICE@example.com"} {
+		c3 := e.client()
+		if r := c3.do("POST", "/api/auth/login", map[string]string{"identifier": id, "password": "correct horse"}); r.status != 200 {
+			t.Fatalf("login %s: %d %s", id, r.status, r.raw)
+		}
+		if r := c3.do("GET", "/api/me", nil); r.status != 200 {
+			t.Fatalf("me after login: %d", r.status)
+		}
+	}
+
+	// Logout ends the session.
+	if r := c.do("POST", "/api/auth/logout", nil); r.status != 204 {
+		t.Fatalf("logout: %d", r.status)
+	}
+	if r := c.do("GET", "/api/me", nil); r.status != 401 {
+		t.Fatalf("me after logout: %d", r.status)
+	}
+}
+
+func TestLoginErrorsAreGeneric(t *testing.T) {
+	e := newEnv(t, opts{})
+	e.client().register("alice", "correct horse", "")
+	c := e.client()
+	wrong := c.do("POST", "/api/auth/login", map[string]string{"identifier": "alice", "password": "nope nope"})
+	unknown := c.do("POST", "/api/auth/login", map[string]string{"identifier": "nobody", "password": "nope nope"})
+	if wrong.status != 401 || unknown.status != 401 || string(wrong.raw) != string(unknown.raw) {
+		t.Fatalf("responses differ: %d %s / %d %s", wrong.status, wrong.raw, unknown.status, unknown.raw)
+	}
+}
+
+func TestLockoutPersistsAndCoversUnknownAccounts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lock.db")
+	e := newEnv(t, opts{dbPath: path})
+	e.client().register("alice", "correct horse", "")
+
+	for _, ident := range []string{"alice", "ghost"} {
+		c := e.client()
+		for i := 0; i < 5; i++ {
+			// Different client IPs per attempt are not needed: the IP limit is 10.
+			if r := c.do("POST", "/api/auth/login", map[string]string{"identifier": ident, "password": "wrong pass"}); r.status != 401 {
+				t.Fatalf("%s attempt %d: %d %s", ident, i, r.status, r.raw)
+			}
+		}
+		e.srv.Close() // fresh rate limiter per identifier
+		e = newEnv(t, opts{dbPath: path})
+		c = e.client()
+		r := c.do("POST", "/api/auth/login", map[string]string{"identifier": ident, "password": "correct horse"})
+		if r.status != 429 || r.errCode() != "locked" || r.header.Get("Retry-After") == "" {
+			t.Fatalf("%s should be locked across restarts: %d %s", ident, r.status, r.raw)
+		}
+	}
+
+	// After the 5-minute cooldown the right password works and clears the counter.
+	*e.clock = e.clock.Add(6 * time.Minute)
+	c := e.client()
+	if r := c.do("POST", "/api/auth/login", map[string]string{"identifier": "alice", "password": "correct horse"}); r.status != 200 {
+		t.Fatalf("login after cooldown: %d %s", r.status, r.raw)
+	}
+	q := dbq.New(e.db)
+	if _, err := q.GetLoginThrottle(context.Background(), "i:ghost"); err != nil {
+		t.Fatalf("unknown identifier throttle should exist: %v", err)
+	}
+}
+
+func TestCooldownIsProgressive(t *testing.T) {
+	e := newEnv(t, opts{})
+	e.client().register("alice", "correct horse", "")
+	ctx := context.Background()
+	fail := func() error { _, err := e.auth.Login(ctx, "alice", "wrong pass"); return err }
+	for i := 0; i < 5; i++ {
+		_ = fail()
+	}
+	for _, want := range []time.Duration{5 * time.Minute, 5 * time.Minute, 5 * time.Minute, 5 * time.Minute, 5 * time.Minute, 15 * time.Minute} {
+		*e.clock = e.clock.Add(want + time.Second)
+		_ = fail()
+	}
+	_, err := e.auth.Login(ctx, "alice", "correct horse")
+	le, ok := err.(*auth.LockedError)
+	if !ok || le.RetryAfter <= 5*time.Minute {
+		t.Fatalf("after 10+ failures expected a 15-minute lock, got %v", err)
+	}
+}
+
+func TestRateLimitPerIP(t *testing.T) {
+	e := newEnv(t, opts{ipHeader: "CF-Connecting-IP"})
+	c := e.client()
+	c.hdr["CF-Connecting-IP"] = "203.0.113.7"
+	for i := 0; i < 10; i++ {
+		if r := c.do("POST", "/api/auth/login", map[string]string{"identifier": "u" + string(rune('a'+i)), "password": "whatever1"}); r.status != 401 {
+			t.Fatalf("attempt %d: %d", i, r.status)
+		}
+	}
+	r := c.do("POST", "/api/auth/login", map[string]string{"identifier": "zz", "password": "whatever1"})
+	if r.status != 429 || r.errCode() != "rate_limited" {
+		t.Fatalf("11th attempt: %d %s", r.status, r.raw)
+	}
+	c.hdr["CF-Connecting-IP"] = "203.0.113.8"
+	if r := c.do("POST", "/api/auth/login", map[string]string{"identifier": "zz", "password": "whatever1"}); r.status != 401 {
+		t.Fatalf("other IP should not be limited: %d", r.status)
+	}
+}
+
+func TestCrossSiteRequestsRefused(t *testing.T) {
+	e := newEnv(t, opts{})
+	c := e.client()
+	c.hdr["Origin"] = "https://evil.example"
+	if r := c.register("alice", "correct horse", ""); r.status != 403 || r.errCode() != "bad_origin" {
+		t.Fatalf("foreign origin: %d %s", r.status, r.raw)
+	}
+	c.hdr["Origin"] = ""
+	c.hdr["Sec-Fetch-Site"] = "cross-site"
+	if r := c.register("alice", "correct horse", ""); r.status != 403 {
+		t.Fatalf("cross-site fetch: %d %s", r.status, r.raw)
+	}
+	c.hdr["Sec-Fetch-Site"] = ""
+	c.hdr["Content-Type"] = "text/plain"
+	if r := c.register("alice", "correct horse", ""); r.status != 415 {
+		t.Fatalf("form post: %d %s", r.status, r.raw)
+	}
+}
+
+var linkRe = regexp.MustCompile(`/auth/(magic|reset)#token=([A-Za-z0-9_-]+)`)
+
+func lastLink(t *testing.T, e *env) (string, string) {
+	t.Helper()
+	msgs := e.mail.all()
+	if len(msgs) == 0 {
+		t.Fatal("no email sent")
+	}
+	m := linkRe.FindStringSubmatch(msgs[len(msgs)-1].Text)
+	if m == nil {
+		t.Fatalf("no link in %q", msgs[len(msgs)-1].Text)
+	}
+	return m[1], m[2]
+}
+
+func TestMagicLink(t *testing.T) {
+	e := newEnv(t, opts{})
+	e.client().register("alice", "correct horse", "alice@example.com")
+	c := e.client()
+
+	known := c.do("POST", "/api/auth/magic-link", map[string]string{"email": "Alice@example.com"})
+	unknown := c.do("POST", "/api/auth/magic-link", map[string]string{"email": "nobody@example.com"})
+	if known.status != 202 || string(known.raw) != string(unknown.raw) {
+		t.Fatalf("magic-link responses differ: %s / %s", known.raw, unknown.raw)
+	}
+	if n := len(e.mail.all()); n != 1 {
+		t.Fatalf("want 1 email, got %d", n)
+	}
+	kind, token := lastLink(t, e)
+	if kind != "magic" {
+		t.Fatalf("kind %s", kind)
+	}
+	var stored int
+	e.db.QueryRow(`SELECT COUNT(*) FROM magic_links WHERE token_hash = ?`, []byte(token)).Scan(&stored)
+	if stored != 0 {
+		t.Fatal("raw token stored in the database")
+	}
+
+	if r := c.do("POST", "/api/auth/magic-link/verify", map[string]string{"token": token}); r.status != 200 {
+		t.Fatalf("verify: %d %s", r.status, r.raw)
+	}
+	if r := c.do("GET", "/api/me", nil); r.status != 200 {
+		t.Fatalf("me: %d", r.status)
+	}
+	if r := e.client().do("POST", "/api/auth/magic-link/verify", map[string]string{"token": token}); r.status != 400 || r.errCode() != "invalid_token" {
+		t.Fatalf("reuse: %d %s", r.status, r.raw)
+	}
+
+	// Expiry.
+	c.do("POST", "/api/auth/magic-link", map[string]string{"email": "alice@example.com"})
+	_, token = lastLink(t, e)
+	*e.clock = e.clock.Add(16 * time.Minute)
+	if r := e.client().do("POST", "/api/auth/magic-link/verify", map[string]string{"token": token}); r.errCode() != "invalid_token" {
+		t.Fatalf("expired: %d %s", r.status, r.raw)
+	}
+}
+
+func TestMailDailyLimit(t *testing.T) {
+	e := newEnv(t, opts{mailLimit: 2})
+	e.client().register("alice", "correct horse", "alice@example.com")
+	c := e.client()
+	for i := 0; i < 4; i++ {
+		if r := c.do("POST", "/api/auth/magic-link", map[string]string{"email": "alice@example.com"}); r.status != 202 {
+			t.Fatalf("request %d: %d", i, r.status)
+		}
+	}
+	if n := len(e.mail.all()); n != 2 {
+		t.Fatalf("want 2 emails under the daily limit, got %d", n)
+	}
+	*e.clock = e.clock.Add(24 * time.Hour)
+	c.do("POST", "/api/auth/magic-link", map[string]string{"email": "alice@example.com"})
+	if n := len(e.mail.all()); n != 3 {
+		t.Fatalf("limit should reset the next day, got %d", n)
+	}
+}
+
+func TestPasswordResetSignsOutEverywhere(t *testing.T) {
+	e := newEnv(t, opts{})
+	a := e.client()
+	a.register("alice", "correct horse", "alice@example.com")
+	b := e.client()
+	b.do("POST", "/api/auth/password-reset", map[string]string{"email": "alice@example.com"})
+	kind, token := lastLink(t, e)
+	if kind != "reset" {
+		t.Fatalf("kind %s", kind)
+	}
+	// A reset token is not a sign-in token.
+	if r := b.do("POST", "/api/auth/magic-link/verify", map[string]string{"token": token}); r.errCode() != "invalid_token" {
+		t.Fatalf("reset token accepted as magic link: %d", r.status)
+	}
+	if r := b.do("POST", "/api/auth/password-reset/confirm", map[string]string{"token": token, "password": "new password!"}); r.status != 200 {
+		t.Fatalf("confirm: %d %s", r.status, r.raw)
+	}
+	if r := a.do("GET", "/api/me", nil); r.status != 401 {
+		t.Fatalf("old session survived reset: %d", r.status)
+	}
+	if r := b.do("GET", "/api/me", nil); r.status != 200 {
+		t.Fatalf("new session: %d", r.status)
+	}
+	if r := e.client().do("POST", "/api/auth/login", map[string]string{"identifier": "alice", "password": "new password!"}); r.status != 200 {
+		t.Fatalf("login with new password: %d", r.status)
+	}
+}
+
+func TestChangePasswordAndLogoutAll(t *testing.T) {
+	e := newEnv(t, opts{})
+	a := e.client()
+	a.register("alice", "correct horse", "")
+	b := e.client()
+	b.do("POST", "/api/auth/login", map[string]string{"identifier": "alice", "password": "correct horse"})
+
+	if r := a.do("POST", "/api/auth/password", map[string]string{"current_password": "wrong", "new_password": "battery staple"}); r.status != 422 || r.errCode() != "wrong" {
+		t.Fatalf("wrong current: %d %s", r.status, r.raw)
+	}
+	if r := a.do("POST", "/api/auth/password", map[string]string{"current_password": "correct horse", "new_password": "battery staple"}); r.status != 204 {
+		t.Fatalf("change: %d %s", r.status, r.raw)
+	}
+	if r := a.do("GET", "/api/me", nil); r.status != 200 {
+		t.Fatalf("current device should stay signed in: %d", r.status)
+	}
+	if r := b.do("GET", "/api/me", nil); r.status != 401 {
+		t.Fatalf("other device should be signed out: %d", r.status)
+	}
+
+	b.do("POST", "/api/auth/login", map[string]string{"identifier": "alice", "password": "battery staple"})
+	if r := a.do("POST", "/api/auth/logout-all", nil); r.status != 204 {
+		t.Fatalf("logout-all: %d", r.status)
+	}
+	for _, c := range []*client{a, b} {
+		if r := c.do("GET", "/api/me", nil); r.status != 401 {
+			t.Fatalf("session survived logout-all: %d", r.status)
+		}
+	}
+}
+
+func TestSessionExpiresAndSlides(t *testing.T) {
+	e := newEnv(t, opts{})
+	c := e.client()
+	c.register("alice", "correct horse", "")
+	*e.clock = e.clock.Add(29 * 24 * time.Hour)
+	if r := c.do("GET", "/api/me", nil); r.status != 200 {
+		t.Fatalf("day 29: %d", r.status)
+	}
+	*e.clock = e.clock.Add(29 * 24 * time.Hour) // slid forward on the last request
+	if r := c.do("GET", "/api/me", nil); r.status != 200 {
+		t.Fatalf("day 58 after slide: %d", r.status)
+	}
+	*e.clock = e.clock.Add(31 * 24 * time.Hour)
+	if r := c.do("GET", "/api/me", nil); r.status != 401 {
+		t.Fatalf("expired session accepted: %d", r.status)
+	}
+}
+
+func TestSessionTokensStoredHashed(t *testing.T) {
+	e := newEnv(t, opts{})
+	c := e.client()
+	c.register("alice", "correct horse", "")
+	u, _ := http.NewRequest("GET", e.srv.URL, nil)
+	var token string
+	for _, ck := range c.http.Jar.Cookies(u.URL) {
+		if ck.Name == "splittr_session" {
+			token = ck.Value
+		}
+	}
+	if token == "" {
+		t.Fatal("no session cookie")
+	}
+	var n int
+	e.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE token_hash = ?`, auth.HashToken(token)).Scan(&n)
+	if n != 1 {
+		t.Fatal("session not found by hash")
+	}
+	e.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE token_hash = ?`, []byte(token)).Scan(&n)
+	if n != 0 {
+		t.Fatal("raw token stored")
+	}
+}
+
+func TestPasskeyCeremonies(t *testing.T) {
+	e := newEnv(t, opts{})
+	c := e.client()
+	if r := c.do("POST", "/api/auth/passkeys/register/begin", nil); r.status != 401 {
+		t.Fatalf("register begin needs a session: %d", r.status)
+	}
+	c.register("alice", "correct horse", "")
+	r := c.do("POST", "/api/auth/passkeys/register/begin", nil)
+	pk, _ := r.body["publicKey"].(map[string]any)
+	if r.status != 200 || pk == nil || pk["challenge"] == nil {
+		t.Fatalf("register begin: %d %s", r.status, r.raw)
+	}
+	if rp, _ := pk["rp"].(map[string]any); rp["id"] != "localhost" {
+		t.Fatalf("rp id: %v", pk["rp"])
+	}
+	if r := c.do("POST", "/api/auth/passkeys/register/finish", map[string]string{"id": "x"}); r.status != 400 || r.errCode() != "passkey_failed" {
+		t.Fatalf("bogus registration: %d %s", r.status, r.raw)
+	}
+	// The ceremony is single-use.
+	if r := c.do("POST", "/api/auth/passkeys/register/finish", map[string]string{"id": "x"}); r.errCode() != "passkey_failed" {
+		t.Fatalf("replayed ceremony: %d %s", r.status, r.raw)
+	}
+
+	anon := e.client()
+	r = anon.do("POST", "/api/auth/passkeys/login/begin", nil)
+	if r.status != 200 || r.body["publicKey"] == nil {
+		t.Fatalf("login begin: %d %s", r.status, r.raw)
+	}
+	if r := anon.do("POST", "/api/auth/passkeys/login/finish", map[string]string{"id": "x"}); r.status != 400 || r.errCode() != "passkey_failed" {
+		t.Fatalf("bogus assertion: %d %s", r.status, r.raw)
+	}
+	if r := anon.do("GET", "/api/me", nil); r.status != 401 {
+		t.Fatal("failed passkey login created a session")
+	}
+	if r := c.do("GET", "/api/auth/passkeys", nil); r.status != 200 || string(bytes.TrimSpace(r.raw)) != "[]" {
+		t.Fatalf("list: %d %s", r.status, r.raw)
+	}
+}
+
+func TestUpdateProfile(t *testing.T) {
+	e := newEnv(t, opts{})
+	c := e.client()
+	c.register("alice", "correct horse", "")
+	if r := c.do("PATCH", "/api/me", map[string]string{"name": "Alice K", "default_currency": "pln"}); r.status != 200 || r.body["default_currency"] != "PLN" || r.body["name"] != "Alice K" {
+		t.Fatalf("update: %d %s", r.status, r.raw)
+	}
+	if r := c.do("PATCH", "/api/me", map[string]string{"name": "Alice", "default_currency": "euro"}); r.status != 422 {
+		t.Fatalf("bad currency accepted: %d", r.status)
+	}
+	if r := c.do("PATCH", "/api/me", map[string]any{"name": "Alice", "default_currency": "EUR", "username": "root"}); r.status != 400 {
+		t.Fatalf("unknown field accepted: %d", r.status)
+	}
+}
+
+func TestUnknownAPIRouteIsJSON404(t *testing.T) {
+	e := newEnv(t, opts{})
+	if r := e.client().do("GET", "/api/nope", nil); r.status != 404 || r.errCode() != "not_found" {
+		t.Fatalf("%d %s", r.status, r.raw)
+	}
+}

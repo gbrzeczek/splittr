@@ -1,0 +1,69 @@
+// Package config reads Splittr's runtime configuration from the environment.
+package config
+
+import (
+	"fmt"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+)
+
+// Config is the server configuration. See .env.example for documentation.
+type Config struct {
+	Addr           string   // listen address, e.g. ":8080"
+	BaseURL        *url.URL // public origin, used for links, cookies, WebAuthn and Origin checks
+	DBPath         string
+	MediaDir       string
+	ClientIPHeader string // e.g. "CF-Connecting-IP"; empty = use the TCP peer address
+	WebDir         string // serve the SPA from this directory instead of the embedded build
+
+	ResendAPIKey   string
+	MailFrom       string
+	MailDailyLimit int
+}
+
+// CookieSecure reports whether cookies must carry the Secure attribute.
+func (c Config) CookieSecure() bool { return c.BaseURL.Scheme == "https" }
+
+// Origin returns the scheme://host[:port] of BaseURL.
+func (c Config) Origin() string { return c.BaseURL.Scheme + "://" + c.BaseURL.Host }
+
+// MailEnabled reports whether real email can be sent through Resend.
+func (c Config) MailEnabled() bool { return c.ResendAPIKey != "" && c.MailFrom != "" }
+
+// FromEnv loads the configuration from environment variables.
+func FromEnv() (Config, error) { return Load(os.Getenv) }
+
+// Load builds a Config using getenv for lookups.
+func Load(getenv func(string) string) (Config, error) {
+	get := func(k, def string) string {
+		if v := strings.TrimSpace(getenv(k)); v != "" {
+			return v
+		}
+		return def
+	}
+	c := Config{
+		Addr:           get("SPLITTR_ADDR", ":8080"),
+		DBPath:         get("SPLITTR_DB_PATH", "data/db/splittr.db"),
+		MediaDir:       get("SPLITTR_MEDIA_DIR", "data/media"),
+		ClientIPHeader: get("SPLITTR_CLIENT_IP_HEADER", ""),
+		WebDir:         get("SPLITTR_WEB_DIR", ""),
+		ResendAPIKey:   get("RESEND_API_KEY", ""),
+		MailFrom:       get("MAIL_FROM", ""),
+	}
+	raw := get("SPLITTR_BASE_URL", "http://localhost:5173")
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || (u.Path != "" && u.Path != "/") {
+		return Config{}, fmt.Errorf("SPLITTR_BASE_URL must be an origin like https://splittr.example.com, got %q", raw)
+	}
+	u.Path = ""
+	c.BaseURL = u
+
+	limit, err := strconv.Atoi(get("MAIL_DAILY_LIMIT", "90"))
+	if err != nil || limit < 0 {
+		return Config{}, fmt.Errorf("MAIL_DAILY_LIMIT must be a non-negative integer")
+	}
+	c.MailDailyLimit = limit
+	return c, nil
+}
