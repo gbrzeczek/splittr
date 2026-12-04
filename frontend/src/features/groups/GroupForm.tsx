@@ -67,7 +67,7 @@ export function GroupFormFields({ value, onChange, errors, currencyNote }: {
       />
       {currencyNote && <p className="-mt-2 text-caption text-muted">{currencyNote}</p>}
       {value.kind === 'trip' && (
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-3">
           <TextField label="Start date" type="date" value={value.start} onChange={(e) => set('start', e.target.value)} error={errors.start} />
           <TextField label="End date" type="date" min={value.start || undefined} value={value.end} onChange={(e) => set('end', e.target.value)} error={errors.end} />
         </div>

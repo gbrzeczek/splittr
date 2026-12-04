@@ -1,8 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ChevronLeft, History, RotateCcw } from 'lucide-react'
+import { History, RotateCcw } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
-import { Button, EmptyState, ListGroup, cx, useToast } from '../../components/ui'
+import { Button, EmptyState, Sheet, useToast } from '../../components/ui'
 import { useData, useSyncStatus } from '../../db/DataProvider'
 import { templateOf } from '../../db/expense'
 import { restoreAttachment, setCategoryDeleted, setExpenseDeleted, setRecurringDeleted, setSettlementDeleted, updateExpense, updateSettlement } from '../../db/mutations'
@@ -103,13 +102,14 @@ export function describeEntry(e: ActivityEntry, nameOf: (memberId: string) => st
   return { text: verb, details }
 }
 
-/** Activity / audit log (SPEC §1.5): online, with the last page kept for offline. */
-export function ActivityTab({ detail }: { detail: GroupDetail }) {
+/** Activity / audit log entries (SPEC §1.5): online, with the last page kept for offline. */
+export function ActivityFeed({ detail, entity = null }: {
+  detail: GroupDetail
+  entity?: string | null
+}) {
   const { db } = useData()
   const { online, queued } = useSyncStatus()
   const toast = useToast()
-  const [params, setParams] = useSearchParams()
-  const entity = params.get('entity')
   const { group, members } = detail
   const cacheKey = `activity:${group.id}`
   const cached = useLiveQuery(() => db.meta.get(cacheKey), [db, cacheKey])
@@ -215,26 +215,14 @@ export function ActivityTab({ detail }: { detail: GroupDetail }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="mx-gutter flex items-center justify-between">
-        <Link to={`/groups/${group.id}/more`} className="-ml-2 flex min-h-11 items-center pr-2 text-body text-accent">
-          <ChevronLeft size={24} strokeWidth={1.75} aria-hidden />
-          More
-        </Link>
-        {entity && (
-          <Button variant="ghost" size="sm" onClick={() => setParams({})}>
-            Show all activity
-          </Button>
-        )}
-      </div>
-      <h2 className="mx-gutter text-title">{entity ? 'History' : 'Activity'}</h2>
-      {queued > 0 && <p className="mx-gutter text-caption text-muted">{queued} change{queued > 1 ? 's' : ''} from this device will appear once synced.</p>}
-      {error && <p className="mx-gutter text-caption text-muted">{error}</p>}
+      {queued > 0 && <p className="text-caption text-muted">{queued} change{queued > 1 ? 's' : ''} from this device will appear once synced.</p>}
+      {error && <p className="text-caption text-muted">{error}</p>}
       {list === null ? (
         loading ? null : <EmptyState icon={History} title="No activity saved" subtitle="Connect to the internet to see who changed what." />
       ) : shown.length === 0 ? (
-        <EmptyState icon={History} title="Nothing here yet" subtitle="Changes to this group show up here." />
+        <EmptyState icon={History} title="Nothing here yet" subtitle={entity ? 'No recorded changes for this item yet.' : 'Changes to this group show up here.'} />
       ) : (
-        <ListGroup>
+        <div className="overflow-hidden rounded-lg bg-surface-2">
           {shown.map((e) => {
             const d = describeEntry(e, nameOf, categoryName)
             const canRestore = e.action === 'delete' && live.has(e.entity_id)
@@ -243,10 +231,7 @@ export function ActivityTab({ detail }: { detail: GroupDetail }) {
               <article
                 key={e.seq}
                 id={`activity-${e.seq}`}
-                className={cx(
-                  "relative flex flex-col gap-1 px-4 py-3 not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:left-4 not-first:before:h-px not-first:before:bg-border not-first:before:content-['']",
-                  entity === e.entity_id && 'bg-accent-soft/40',
-                )}
+                className="relative flex flex-col gap-1 px-4 py-3 not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:left-4 not-first:before:h-px not-first:before:bg-border not-first:before:content-['']"
               >
                 <p className="text-body">
                   <span className="font-semibold">{e.actor_name ?? 'Splittr'}</span> {d.text}
@@ -272,13 +257,40 @@ export function ActivityTab({ detail }: { detail: GroupDetail }) {
               </article>
             )
           })}
-        </ListGroup>
+        </div>
       )}
       {next > 0 && entries && (
-        <Button variant="ghost" className="mx-gutter" loading={loading} onClick={() => void load(next)}>
+        <Button variant="ghost" loading={loading} onClick={() => void load(next)}>
           Show older
         </Button>
       )}
     </div>
+  )
+}
+
+/** Activity / audit log sheet opened from More (DESIGN.md §7.9b). */
+export function ActivitySheet({ open, onClose, detail, entity = null, onShowAll }: {
+  open: boolean
+  onClose: () => void
+  detail: GroupDetail
+  entity?: string | null
+  onShowAll?: () => void
+}) {
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title={entity ? 'History' : 'Activity'}
+      detent="large"
+      headerAction={
+        entity && onShowAll ? (
+          <Button variant="ghost" size="sm" onClick={onShowAll}>
+            Show all
+          </Button>
+        ) : undefined
+      }
+    >
+      <ActivityFeed detail={detail} entity={entity} />
+    </Sheet>
   )
 }

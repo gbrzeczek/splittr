@@ -5,6 +5,8 @@ import { useSyncExternalStore } from 'react'
 
 let openSheets = 0
 let tabBars = 0
+let prevHtmlOverflow = ''
+let prevBodyOverflow = ''
 const listeners = new Set<() => void>()
 const emit = () => listeners.forEach((l) => l())
 const subscribe = (l: () => void) => {
@@ -14,13 +16,30 @@ const subscribe = (l: () => void) => {
   }
 }
 
+function lockScroll() {
+  if (typeof document === 'undefined') return
+  prevHtmlOverflow = document.documentElement.style.overflow
+  prevBodyOverflow = document.body.style.overflow
+  document.documentElement.style.overflow = 'hidden'
+  document.body.style.overflow = 'hidden'
+}
+
+function unlockScroll() {
+  if (typeof document === 'undefined') return
+  document.documentElement.style.overflow = prevHtmlOverflow
+  document.body.style.overflow = prevBodyOverflow
+}
+
 export const chrome = {
   sheetOpened() {
+    if (openSheets === 0) lockScroll()
     openSheets++
     emit()
   },
   sheetClosed() {
-    openSheets = Math.max(0, openSheets - 1)
+    if (openSheets === 0) return
+    openSheets--
+    if (openSheets === 0) unlockScroll()
     emit()
   },
   tabBarMounted() {

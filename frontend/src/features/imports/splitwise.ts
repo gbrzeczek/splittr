@@ -351,3 +351,14 @@ export function suggestColumns(columns: string[], members: ReadonlyArray<{ id: s
   })
   return out
 }
+
+/**
+ * Toggles "That's me" for a CSV column: claims `col` as `meId` (clearing any
+ * other column previously mapped to `meId`), or unclaims `col` back to a new
+ * placeholder if it was already `meId`.
+ */
+export function toggleColumnMe(mapping: ColumnMap, col: number, meId: string): ColumnMap {
+  if (col < 0 || col >= mapping.length) return mapping
+  if (mapping[col] === meId) return mapping.map((m, i) => (i === col ? null : m))
+  return mapping.map((m, i) => (i === col ? meId : m === meId ? null : m))
+}

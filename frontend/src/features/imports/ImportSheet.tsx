@@ -1,6 +1,6 @@
-import { FileUp } from 'lucide-react'
+import { Check, FileUp } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, SelectField, Sheet, useToast } from '../../components/ui'
+import { Button, Chip, SelectField, Sheet, useToast } from '../../components/ui'
 import { useData } from '../../db/DataProvider'
 import { importBatch, type ImportBatch } from '../../db/mutations'
 import type { ExpenseTemplate } from '../../db/types'
@@ -12,6 +12,7 @@ import {
   paymentKey,
   planImport,
   suggestColumns,
+  toggleColumnMe,
   SplitwiseFormatError,
   type ColumnMap,
   type ExistingKeys,
@@ -177,18 +178,38 @@ export function SplitwiseImportSheet({ open, onClose, detail }: { open: boolean;
             </p>
 
             <section className="flex flex-col gap-3" aria-labelledby="import-people">
-              <h3 id="import-people" className="text-headline">
-                Who's who
-              </h3>
-              {shown.map((i) => (
-                <SelectField
-                  key={i}
-                  label={file.columns[i]}
-                  value={mapping[i] ?? NEW}
-                  options={memberOptions(i)}
-                  onChange={(e) => setMapping((cur) => cur.map((m, k) => (k === i ? (e.target.value === NEW ? null : e.target.value) : m)))}
-                />
-              ))}
+              <div className="flex flex-col gap-0.5">
+                <h3 id="import-people" className="text-headline">
+                  Who's who
+                </h3>
+                <p className="text-subhead text-muted">
+                  Match people to group members, or tap "That's me" on your name (optional).
+                </p>
+              </div>
+              {shown.map((i) => {
+                const isMe = mapping[i] === me.id
+                return (
+                  <SelectField
+                    key={i}
+                    label={file.columns[i]}
+                    labelAction={
+                      <Chip
+                        active={isMe}
+                        aria-pressed={isMe}
+                        aria-label={`That's me: ${file.columns[i]}`}
+                        className="inline-flex items-center gap-1"
+                        onClick={() => setMapping((cur) => toggleColumnMe(cur, i, me.id))}
+                      >
+                        {isMe && <Check size={14} strokeWidth={2} aria-hidden />}
+                        That's me
+                      </Chip>
+                    }
+                    value={mapping[i] ?? NEW}
+                    options={memberOptions(i)}
+                    onChange={(e) => setMapping((cur) => cur.map((m, k) => (k === i ? (e.target.value === NEW ? null : e.target.value) : m)))}
+                  />
+                )
+              })}
             </section>
 
             <section className="flex flex-col gap-2" aria-labelledby="import-summary">

@@ -5,7 +5,6 @@ import { AvatarStack, EmptyState, NavBar, TabBar, groupTabs } from '../../compon
 import type { Expense } from '../../db/types'
 import { groupSubtitle } from '../../lib/dates'
 import { userLocale } from '../../lib/locale'
-import { ActivityTab } from '../expenses/ActivityTab'
 import { BalancesTab } from '../expenses/BalancesTab'
 import { ExpenseSheet } from '../expenses/ExpenseSheet'
 import { ExpensesTab } from '../expenses/ExpensesTab'
@@ -66,7 +65,7 @@ export function GroupScreen() {
         <Route path="balances" element={<BalancesTab detail={detail} />} />
         <Route path="charts" element={<Suspense><GroupCharts detail={detail} /></Suspense>} />
         <Route path="more" element={<GroupMoreTab detail={detail} />} />
-        <Route path="activity" element={<ActivityTab detail={detail} />} />
+        <Route path="activity" element={<GroupMoreTab detail={detail} openActivity />} />
         <Route path="*" element={<Navigate to="expenses" replace />} />
       </Routes>
       <TabBar tabs={groupTabs(base)} onAdd={() => setSheet({ editing: null })} />

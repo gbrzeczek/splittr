@@ -427,7 +427,7 @@ export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
         {d.currency !== base && <RateField d={d} base={base} fxDate={fx?.date} onChange={set} error={shown.rate} template={template} />}
         <div className="grid grid-cols-2 gap-3">
           <TextField label="Date" type="date" value={d.date} onChange={(e) => e.target.value && set({ date: e.target.value })} />
-          <div className="flex flex-col gap-1.5">
+          <div className="flex min-w-0 flex-col gap-1.5">
             <span className="text-subhead font-semibold">Category</span>
             <button type="button" className="flex min-h-11 items-center gap-2 rounded-md bg-surface-2 px-2 text-left text-input" onClick={() => setPanel('category')}>
               <CategoryTile category={cat} size={32} />

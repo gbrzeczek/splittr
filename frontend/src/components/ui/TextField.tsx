@@ -14,7 +14,7 @@ export function TextField({ label, hint, error, className, id, ...rest }: TextFi
   const hintId = `${inputId}-hint`
   const errId = `${inputId}-err`
   return (
-    <div className={cx('flex flex-col gap-1.5', className)}>
+    <div className={cx('flex min-w-0 flex-col gap-1.5', className)}>
       <label htmlFor={inputId} className="text-subhead font-semibold">
         {label}
       </label>
@@ -23,7 +23,7 @@ export function TextField({ label, hint, error, className, id, ...rest }: TextFi
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errId : hint ? hintId : undefined}
         className={cx(
-          'min-h-11 w-full rounded-md bg-surface-2 px-3 text-input text-fg placeholder:text-muted',
+          'block min-h-11 w-full min-w-0 max-w-full appearance-none rounded-md bg-surface-2 px-3 text-left text-input text-fg placeholder:text-muted',
           'outline-none focus-visible:outline-none focus:ring-2',
           error ? 'ring-2 ring-negative focus:ring-negative' : 'focus:ring-accent',
           'disabled:opacity-40',
@@ -45,17 +45,28 @@ export function TextField({ label, hint, error, className, id, ...rest }: TextFi
 
 export interface SelectFieldProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
   label: string
+  /** Optional control aligned with the label (e.g. a quick toggle chip). */
+  labelAction?: ReactNode
   options: Array<{ value: string; label: string }>
 }
 
-export function SelectField({ label, options, className, id, ...rest }: SelectFieldProps) {
+export function SelectField({ label, labelAction, options, className, id, ...rest }: SelectFieldProps) {
   const auto = useId()
   const selectId = id ?? auto
   return (
     <div className={cx('flex flex-col gap-1.5', className)}>
-      <label htmlFor={selectId} className="text-subhead font-semibold">
-        {label}
-      </label>
+      {labelAction ? (
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor={selectId} className="min-w-0 truncate text-subhead font-semibold">
+            {label}
+          </label>
+          {labelAction}
+        </div>
+      ) : (
+        <label htmlFor={selectId} className="text-subhead font-semibold">
+          {label}
+        </label>
+      )}
       <select
         id={selectId}
         className="min-h-11 w-full appearance-none rounded-md bg-surface-2 px-3 text-input text-fg outline-none focus:ring-2 focus:ring-accent focus-visible:outline-none"
