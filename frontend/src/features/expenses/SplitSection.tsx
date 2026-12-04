@@ -8,7 +8,7 @@ import type { Person } from './rows'
 const MODE_LABEL: Record<SplitMode, string> = { even: 'Evenly', exact: 'Exact', percent: 'Percent', shares: 'Shares', items: 'Items' }
 
 const inputCls =
-  'h-11 w-24 rounded-md bg-surface-2 px-3 text-right text-input tabular-nums text-fg outline-none placeholder:text-muted focus:ring-2 focus:ring-accent'
+  'h-11 w-20 rounded-md bg-surface-2 px-3 text-right text-input tabular-nums text-fg outline-none placeholder:text-muted focus:ring-2 focus:ring-accent'
 
 /**
  * One side of the full split editor (DESIGN.md §7.3): a segmented control
@@ -53,8 +53,13 @@ export function SplitSection<M extends SplitMode>({ title, modes, mode, onMode, 
                   onChange={(e) => set(p.id, { on: e.target.checked })}
                   aria-label={`${p.name} ${title === 'Paid by' ? 'paid' : 'takes part'}`}
                 />
-                <Avatar id={p.id} name={p.name} ghost={p.ghost} size={32} />
-                <span className={cx('min-w-0 flex-1 truncate text-body', !l.on && 'text-muted')}>{p.name}</span>
+                <Avatar id={p.id} name={p.name.replace(/ \(you\)$/, '')} ghost={p.ghost} size={32} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className={cx('truncate text-body', !l.on && 'text-muted')}>{p.name}</span>
+                  {mode !== 'even' && mode !== 'exact' && l.on && amount !== undefined && (
+                    <Amount minor={amount} currency={currency} className="text-subhead text-muted" />
+                  )}
+                </span>
                 {mode !== 'even' && (
                   <span className="flex shrink-0 items-center gap-1">
                     <input
@@ -68,7 +73,7 @@ export function SplitSection<M extends SplitMode>({ title, modes, mode, onMode, 
                     {mode === 'percent' && <span className="text-body text-muted">%</span>}
                   </span>
                 )}
-                {(mode === 'even' || mode === 'shares' || mode === 'percent') && l.on && amount !== undefined && (
+                {mode === 'even' && l.on && amount !== undefined && (
                   <Amount minor={amount} currency={currency} className="w-20 shrink-0 text-right text-subhead text-muted" />
                 )}
               </div>
@@ -142,7 +147,7 @@ function ItemsEditor({ items, onItems, people, currency }: { items: ItemDraft[];
                     on ? 'border-accent bg-surface text-fg' : 'border-dashed border-border text-muted',
                   )}
                 >
-                  <Avatar id={p.id} name={p.name} size={24} ghost={!on} />
+                  <Avatar id={p.id} name={p.name.replace(/ \(you\)$/, '')} size={24} ghost={!on} />
                   {p.name.split(' ')[0]}
                 </button>
               )

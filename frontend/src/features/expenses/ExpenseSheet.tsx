@@ -239,6 +239,7 @@ export function ExpenseSheet({ open, onClose, detail, editing }: {
             onChange={(patch) => set(patch)}
             onDone={() => setPanel('main')}
             rateError={shown.rate}
+            template={template}
           />
         )}
         {panel === 'date' && (
@@ -435,7 +436,7 @@ export function ExpenseSheet({ open, onClose, detail, editing }: {
       open={open}
       onClose={onClose}
       title={panel === 'main' ? title : { payer: 'Paid by', people: 'Split between', currency: 'Currency', date: 'Date', category: 'Category' }[panel]}
-      detent={full || panel === 'currency' ? 'large' : 'medium'}
+      detent="large"
       confirmDiscard={dirty ? (editing ? 'Discard changes?' : 'Discard expense?') : false}
     >
       {body}
@@ -517,7 +518,7 @@ function RateField({ d, base, fxDate, onChange, error, template }: {
   )
 }
 
-function CurrencyPanel({ d, base, fxDate, known, onChange, onDone, rateError }: {
+function CurrencyPanel({ d, base, fxDate, known, onChange, onDone, rateError, template }: {
   d: Draft
   base: string
   fxDate?: string
@@ -525,11 +526,12 @@ function CurrencyPanel({ d, base, fxDate, known, onChange, onDone, rateError }: 
   onChange: (p: Partial<Draft>) => void
   onDone: () => void
   rateError?: string
+  template?: ExpenseTemplate
 }) {
   const list = [...new Set([base, ...COMMON_CURRENCIES, ...known.sort()])]
   return (
     <div className="flex flex-col gap-3">
-      {d.currency !== base && <RateField d={d} base={base} fxDate={fxDate} onChange={onChange} error={rateError} />}
+      {d.currency !== base && <RateField d={d} base={base} fxDate={fxDate} onChange={onChange} error={rateError} template={template} />}
       <Button size="lg" onClick={onDone}>
         Done
       </Button>

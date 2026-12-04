@@ -141,7 +141,7 @@ export function ActivityTab({ detail }: { detail: GroupDetail }) {
 
   const list = entries ?? ((cached?.value as Page | undefined)?.entries ?? null)
   const byId = new Map(members.map((m) => [m.id, m.display_name]))
-  const nameOf = (id: string) => (id === detail.me.id ? 'you' : (byId.get(id) ?? 'someone'))
+  const nameOf = (id: string) => byId.get(id) ?? 'someone'
   const categoryName = (id: string | null) => (id ? ([...BUILTIN_CATEGORIES, ...custom].find((c) => c.id === id)?.name ?? 'Deleted category') : 'None')
 
   const restore = async (e: ActivityEntry) => {
