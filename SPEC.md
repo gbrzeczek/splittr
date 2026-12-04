@@ -78,13 +78,13 @@ All of these are computed on the device from the local ledger (`frontend/src/fea
   - Dismissible **iOS Safari "Add to Home Screen"** install helper banner (since iOS does not fire `beforeinstallprompt`).
 
 ### 1.6 Receipt Scanning (Extra — Zero Python/FastAPI)
-- Separate flow: snap or select a receipt photo → OCR extracts line items + prices + tax/tip/discount → interactive checklist where each line item shows member **avatar chips** (tap to toggle participation, long-press to assign quantities like `2× Beer`).
-- **Tax, tip, and discounts** distribute **proportionally** to each participant's item subtotal (not evenly).
-- **Zero-Python, 0 MB idle RAM architecture:**
-  - No Python/FastAPI daemon. The Go backend pre-processes the uploaded image (EXIF auto-orient, resize, grayscale/contrast normalization) and invokes a **standalone native OCR CLI** (primary target: **`RapidOcrOnnx` C++ CLI** using PaddleOCR ONNX models on CPU; fallback/alternative: pure-Rust **`ocrs`** CLI) as an **on-demand short-lived subprocess** (`exec.CommandContext`) with concurrency limited to 1 and a strict timeout.
-  - Because the OCR process exits immediately after each scan, **idle RAM stays at 0 MB** while scans complete in ~1–3 seconds on the Core i3.
-  - Go parses the returned `(x, y)` bounding boxes using **spatial horizontal row clustering** (pairing item descriptions on the left with prices on the right, identifying total/tax/tip/discount lines), and returns editable structured items to the UI.
-  - When offline, users can still snap and attach the receipt photo immediately and run *"Scan items"* once back online.
+- Separate flow: snap or select a receipt photo via **Scan receipt** (in the Quick Add header or Items split mode) → OCR extracts merchant title, date, currency, line items + prices + quantities + tax/tip/discount → interactive checklist (`frontend/src/features/expenses/SplitSection.tsx`) where each line item shows member **avatar chips** (tap to toggle participation, hold / right-click / Shift+Enter to open the quantity stepper for `2× Beer`, plus an *All* toggle and live per-person preview).
+- **Tax, tip, and discounts** distribute **proportionally** to each participant's item subtotal (not evenly). European VAT-inclusive breakdown lines printed below `TOTAL` (or when item prices already equal the total) are detected and not double-counted.
+- **Zero-Python, 0 MB idle RAM architecture (`backend/internal/ocr`):**
+  - No Python/FastAPI daemon. The Go backend pre-processes the uploaded image (JPEG EXIF auto-orient, bilinear resize to ≤ 1800 px, grayscale + 2nd–98th percentile contrast normalization) and invokes a **standalone native OCR CLI** (`ocrs` pure-Rust CLI with pre-baked ONNX models bundled in `Dockerfile`, or `RapidOcrOnnx` C++ CLI via `SPLITTR_OCR_ENGINE=rapidocr`) as an **on-demand short-lived subprocess** (`exec.CommandContext`) with concurrency limited to 1 and a strict configurable timeout (`SPLITTR_OCR_TIMEOUT_SECONDS`, default 20 s).
+  - Because the OCR process exits immediately after each scan, **idle RAM stays at 0 MB** while scans complete in ~1–3 seconds on CPU. Without `SPLITTR_OCR_BIN`, `GET /api/ocr/config` answers `{ "enabled": false }` and receipt scanning is cleanly off (manual itemized splits remain available).
+  - Go parses the returned `(x, y)` bounding boxes using **spatial horizontal row clustering** (pairing item descriptions on the left with right-aligned prices using integer minor-unit math only, identifying total/subtotal/tax/tip/discount lines and quantities), and returns editable structured items to the UI via `POST /api/groups/:id/ocr/scan` (rate-limited to 20 scans / 15 min per account; active membership required).
+  - **Offline flow:** When offline, tapping **Scan receipt** still compresses and attaches the receipt photo to the expense immediately; once back online, opening the expense and tapping **Scan items** scans either the cached local blob or the stored attachment (`POST /api/groups/:id/attachments/:attachmentId/scan`) and opens the interactive itemized editor.
 
 ---
 
@@ -288,7 +288,7 @@ Follows the established server pattern from `HeartfeltMessages` and `sheetsolver
 - Offline client-side Splitwise CSV import (column matching, placeholders, balance-exact split rebuild, re-import skips duplicates).
 - Opt-out Web Push notifications (VAPID) for Android & iOS 16.4+ PWAs, with per-device disable and per-group mute controls.
 
-### Phase 5 — Zero-Python Receipt Scanning & Production Deploy
-- Integrate on-demand native OCR CLI (`RapidOcrOnnx` / `ocrs`) + Go image pre-processing & spatial row parser.
-- Interactive itemized receipt UI (avatar chips, quantities, proportional tax/tip/discount).
-- Production `Dockerfile`, `deploy/docker-compose.yml` (external `web` network + Cloudflare Tunnel), GitHub Actions CI & Tailscale SSH deploy workflow, and backup runbook.
+### Phase 5 — Zero-Python Receipt Scanning & Production Deploy *(complete)*
+- Integrated on-demand native OCR CLI (`ocrs` pure-Rust CLI with pre-baked ONNX models bundled in `Dockerfile`, plus `RapidOcrOnnx` adapter) + Go EXIF/resize/contrast pre-processing & spatial horizontal row parser (`backend/internal/ocr`), exposed via authenticated group-scoped `GET /api/ocr/config`, `POST /api/groups/:id/ocr/scan`, and `POST /api/groups/:id/attachments/:attachmentId/scan`.
+- Interactive itemized receipt UI: Quick Add **Scan receipt** header action, offline snap-and-attach + online **Scan items** on existing expense photos, member avatar chips with tap-to-toggle and long-press/keyboard quantity stepper (`2×` badges), *All* toggle, live total reconciliation, and proportional tax/tip/discount preview.
+- Production multi-stage `Dockerfile` (UID 10001, embedded PWA, static Go binary, `ocrs` + ONNX models, native `splittr healthcheck`), `deploy/docker-compose.yml` (external `web` network + Cloudflare Tunnel, `mem_limit: 1g`, optional `backup` profile), `deploy/backup/` (online SQLite `VACUUM INTO` + media encrypted with `restic` to R2), `.github/workflows/ci.yml`, `.github/workflows/docker.yml` (GHCR push + Tailscale SSH deploy writing `.env.app`), and [docs/DEPLOY.md](docs/DEPLOY.md) runbook.
