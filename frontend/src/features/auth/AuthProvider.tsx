@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Dexie } from 'dexie'
+import { dbName } from '../../db/database'
 import { ApiError, api, type Me } from '../../lib/api'
 
 // The signed-in account is cached on the device so the app opens signed in
@@ -28,7 +30,12 @@ interface AuthValue {
   /** undefined while the first check runs with nothing cached. */
   me: Me | null | undefined
   setMe: (me: Me | null) => void
-  signOut: () => Promise<void>
+  /**
+   * Signs out (this device, or every device with `all`) and deletes this
+   * account's local data from the device. An expired session (401) keeps
+   * it, so queued offline changes survive signing back in.
+   */
+  signOut: (opts?: { all?: boolean }) => Promise<void>
 }
 
 const AuthContext = createContext<AuthValue | null>(null)
@@ -63,13 +70,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [setMe])
 
-  const signOut = useCallback(async () => {
-    try {
-      await api('POST', '/api/auth/logout')
-    } finally {
+  const signOut = useCallback(
+    async (opts?: { all?: boolean }) => {
+      const id = me?.id
+      try {
+        await api('POST', opts?.all ? '/api/auth/logout-all' : '/api/auth/logout')
+      } catch (e) {
+        // Signing this device out also works offline; "everywhere" needs the server.
+        if (opts?.all) throw e
+      }
       setMe(null)
-    }
-  }, [setMe])
+      if (id) await Dexie.delete(dbName(id)).catch(() => {})
+    },
+    [me?.id, setMe],
+  )
 
   return <AuthContext.Provider value={{ me, setMe, signOut }}>{children}</AuthContext.Provider>
 }
