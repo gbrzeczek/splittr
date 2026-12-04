@@ -370,7 +370,7 @@ A **Payment details** group on Account lists my handles (`wallet` icon, label, v
 
 Top to bottom (medium-large detent):
 
-1. **Header row:** the `headline` "New expense" on the left; a ghost "Scan receipt" link on the right (added with receipt scanning in Phase 5).
+1. **Header row:** the `headline` "New expense" on the left; a ghost "Scan receipt" link on the right (shown when OCR is enabled or offline).
 2. **Title field:** placeholder "What was it for?". It's optional, defaults to the category name, and never auto-focuses, so the system keyboard stays closed.
 3. **Amount:** in `amount-entry`, centred. It shows the group currency symbol and live-updates from the keypad.
 4. **Split hint:** a `caption` muted line showing the exact penny allocation, e.g. "4 people · €16.12–€16.13 each".

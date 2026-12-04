@@ -132,7 +132,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprint(w, ": ping\n\n")
 		case <-recheck.C:
 			// Signed out (or expired) sessions stop receiving nudges.
-			if _, _, err := s.auth.Authenticate(r.Context(), token); err != nil {
+			if err := s.auth.SessionValid(r.Context(), token); err != nil {
 				return
 			}
 			continue

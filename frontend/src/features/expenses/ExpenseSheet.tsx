@@ -1,4 +1,4 @@
-import { ChevronLeft, ImagePlus, X } from 'lucide-react'
+import { ChevronLeft, ImagePlus, ScanLine, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, Chip, ChipRow, SegmentedControl, Sheet, TextField, cx, useToast } from '../../components/ui'
 import { useData } from '../../db/DataProvider'
@@ -7,11 +7,13 @@ import { addAttachment, createExpense, createRecurring, updateExpense } from '..
 import type { Cadence, Expense, ExpenseTemplate } from '../../db/types'
 import { uuidv7 } from '../../db/uuid'
 import { minorUnits } from '../../ledger'
+import { ApiError } from '../../lib/api'
 import { todayISO } from '../../lib/dates'
 import { COMMON_CURRENCIES, currencyName, userLocale } from '../../lib/locale'
-import { decimalSeparator, formatAmount, parseAmount, rateInput } from '../../lib/money'
+import { amountInput, decimalSeparator, formatAmount, parseAmount, rateInput } from '../../lib/money'
 import { useAuth } from '../auth/AuthProvider'
 import type { GroupDetail } from '../groups/queries'
+import { applyScannedReceipt, scanReceiptBlob, useOcrEnabled, type ScannedReceipt } from '../receipts/scan'
 import { CategoryTile, findCategory, useCategories } from './categories'
 import { buildTemplate, draftFromExpense, evenHint, fxRate, keypadInput, newDraft, type Draft, type DraftErrors } from './draft'
 import { Keypad } from './Keypad'
@@ -41,16 +43,19 @@ function dateChip(d: string): string {
  * expenses start on the keypad; "More options" (or editing) shows the full
  * form. Saving writes to Dexie and the outbox at once and closes.
  */
-export function ExpenseSheet({ open, onClose, detail, editing }: {
+export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
   open: boolean
   onClose: () => void
   detail: GroupDetail
   editing?: Expense | null
+  /** Optional OCR result (e.g. from scanning an existing expense's attached photo). */
+  initialScan?: ScannedReceipt | null
 }) {
   const { db } = useData()
   const { me: account } = useAuth()
   const toast = useToast()
   const fx = useFx()
+  const ocrEnabled = useOcrEnabled()
   const categories = useCategories(detail.group.id)
   const { group, me, active, members } = detail
   // New expenses count in the group's currency; an edited one keeps its own.
@@ -72,22 +77,34 @@ export function ExpenseSheet({ open, onClose, detail, editing }: {
   }
   const [d, setD] = useState<Draft>(fresh)
   const [panel, setPanel] = useState<Panel>('main')
-  const [full, setFull] = useState(!!editing)
+  const [full, setFull] = useState(!!editing || !!initialScan)
   const [tried, setTried] = useState(false)
   const [photos, setPhotos] = useState<Blob[]>([])
+  const [scanning, setScanning] = useState(false)
+  const [scanNote, setScanNote] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
+  const scanFileRef = useRef<HTMLInputElement>(null)
   const [initial, setInitial] = useState('')
 
   useEffect(() => {
     if (!open) return
-    const f = fresh()
-    setD(f)
-    setInitial(JSON.stringify(f))
+    const baseDraft = fresh()
+    const nextDraft = initialScan ? applyScannedReceipt(baseDraft, initialScan, locale) : baseDraft
+    setD(nextDraft)
+    setInitial(JSON.stringify(baseDraft))
     setPanel('main')
-    setFull(!!editing)
+    setFull(!!editing || !!initialScan)
     setTried(false)
     setPhotos([])
-  }, [open, editing?.id]) // fresh() reads the current props
+    setScanning(false)
+    setScanNote(
+      initialScan
+        ? initialScan.items.length > 0
+          ? `Found ${initialScan.items.filter((i) => i.item_type === 'item').length} item(s). Tap who had each one, or hold for quantities.`
+          : "Couldn't read line items from that photo. Enter them below or switch split mode."
+        : null,
+    )
+  }, [open, editing?.id, initialScan]) // fresh() reads the current props
 
   // Auto-fill the exchange rate from the cached ECB table until edited.
   useEffect(() => {
@@ -153,6 +170,48 @@ export function ExpenseSheet({ open, onClose, detail, editing }: {
       toast({ message: e instanceof Error ? e.message : 'Could not use that photo.' })
     } finally {
       if (fileRef.current) fileRef.current.value = ''
+    }
+  }
+
+  const onScanFile = async (files: FileList | null) => {
+    const file = files?.[0]
+    if (!file) return
+    if (scanFileRef.current) scanFileRef.current.value = ''
+    let compressed: Blob
+    try {
+      compressed = await compressImage(file)
+    } catch (e) {
+      toast({ message: e instanceof Error ? e.message : 'Could not use that photo.' })
+      return
+    }
+    // Always keep the receipt photo attached even when offline or if OCR finds nothing.
+    setPhotos((cur) => [...cur, compressed].slice(0, 10))
+    if (!navigator.onLine) {
+      toast({ message: 'Photo attached. Save now and tap Scan items once you’re back online.' })
+      return
+    }
+    setScanning(true)
+    setScanNote(null)
+    try {
+      const scanned = await scanReceiptBlob(group.id, compressed, d.currency)
+      setD((cur) => applyScannedReceipt(cur, scanned, locale))
+      setFull(true)
+      setPanel('main')
+      const itemCount = scanned.items.filter((i) => i.item_type === 'item').length
+      setScanNote(
+        itemCount > 0
+          ? `Found ${itemCount} item${itemCount === 1 ? '' : 's'}. Tap who had each one, or hold for quantities.`
+          : "Couldn't read line items from this photo. Enter them below or switch split mode.",
+      )
+    } catch (e) {
+      if (e instanceof ApiError && e.code === 'offline') {
+        toast({ message: 'Photo attached. Save now and tap Scan items once you’re back online.' })
+      } else {
+        const msg = e instanceof Error ? e.message : 'Could not scan this receipt.'
+        toast({ message: `${msg} Photo attached.` })
+      }
+    } finally {
+      setScanning(false)
     }
   }
 
@@ -346,6 +405,11 @@ export function ExpenseSheet({ open, onClose, detail, editing }: {
           void save()
         }}
       >
+        {scanNote && (
+          <p className="rounded-md bg-accent-soft px-3 py-2 text-caption text-on-accent-soft" role="status">
+            {scanNote}
+          </p>
+        )}
         <TextField label="Title" placeholder={cat.name} value={d.title} maxLength={120} onChange={(e) => set({ title: e.target.value })} />
         <div className="flex items-end gap-2">
           <TextField
@@ -398,6 +462,9 @@ export function ExpenseSheet({ open, onClose, detail, editing }: {
           error={shown.shares ?? shown.items}
           items={d.items}
           onItems={(items) => set({ items })}
+          onSyncTotal={(minor) => set({ amount: amountInput(minor, d.currency, locale) })}
+          onScanReceipt={ocrEnabled ? () => scanFileRef.current?.click() : undefined}
+          scanning={scanning}
         />
         <TextField label="Notes" value={d.notes} maxLength={1000} onChange={(e) => set({ notes: e.target.value })} />
         {!editing && (
@@ -432,14 +499,30 @@ export function ExpenseSheet({ open, onClose, detail, editing }: {
     )
   }
 
+  const headerAction =
+    panel === 'main' && !editing && ocrEnabled ? (
+      <Button variant="ghost" size="sm" loading={scanning} icon={<ScanLine size={16} strokeWidth={1.75} aria-hidden />} onClick={() => scanFileRef.current?.click()}>
+        Scan receipt
+      </Button>
+    ) : undefined
+
   return (
     <Sheet
       open={open}
       onClose={onClose}
       title={panel === 'main' ? title : { payer: 'Paid by', people: 'Split between', currency: 'Currency', date: 'Date', category: 'Category' }[panel]}
+      headerAction={headerAction}
       detent="large"
       confirmDiscard={dirty ? (editing ? 'Discard changes?' : 'Discard expense?') : false}
     >
+      <input
+        ref={scanFileRef}
+        type="file"
+        accept="image/*"
+        className="sr-only"
+        aria-label="Scan receipt photo"
+        onChange={(e) => void onScanFile(e.target.files)}
+      />
       {body}
     </Sheet>
   )

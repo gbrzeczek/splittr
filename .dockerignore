@@ -1,0 +1,17 @@
+.git
+.github
+.env
+.env.*
+!.env.example
+data
+deploy
+docs
+e2e
+frontend/node_modules
+frontend/dist
+backend/bin
+backend/internal/web/dist
+*.db
+*.db-wal
+*.db-shm
+.DS_Store

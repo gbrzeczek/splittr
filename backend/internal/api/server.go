@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"github.com/gbrzeczek/splittr/backend/internal/auth"
 	"github.com/gbrzeczek/splittr/backend/internal/config"
 	"github.com/gbrzeczek/splittr/backend/internal/groups"
+	"github.com/gbrzeczek/splittr/backend/internal/ocr"
 	"github.com/gbrzeczek/splittr/backend/internal/push"
 )
 
@@ -20,6 +22,8 @@ type Server struct {
 	auth   *auth.Service
 	groups *groups.Service
 	push   *push.Dispatcher // nil or without keys = notifications off
+	ocr    *ocr.Scanner     // nil or without binary = receipt scanning off
+	ping   func(context.Context) error
 	log    *slog.Logger
 	router http.Handler
 	hub    *hub
@@ -30,6 +34,8 @@ type Server struct {
 	linkLimiter *rateLimiter
 	// inviteMailLimiter: 20 email invites / day per account.
 	inviteMailLimiter *rateLimiter
+	// ocrLimiter: 20 receipt scans / 15 min per account.
+	ocrLimiter *rateLimiter
 }
 
 // ServeHTTP implements http.Handler.
@@ -37,6 +43,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.router.Se
 
 // CloseStreams ends open SSE streams so a graceful shutdown can finish.
 func (s *Server) CloseStreams() { s.hub.close() }
+
+// SetOCR attaches an on-demand native OCR scanner to the server.
+func (s *Server) SetOCR(sc *ocr.Scanner) { s.ocr = sc }
+
+// SetHealthPing attaches a database liveness check for GET /api/health.
+func (s *Server) SetHealthPing(fn func(context.Context) error) { s.ping = fn }
 
 // New builds the HTTP handler. web serves the PWA for non-API paths (may be
 // nil); p delivers Web Push notifications (may be nil).
@@ -46,6 +58,7 @@ func New(cfg config.Config, a *auth.Service, g *groups.Service, p *push.Dispatch
 		authLimiter:       newRateLimiter(10, 15*time.Minute),
 		linkLimiter:       newRateLimiter(60, 15*time.Minute),
 		inviteMailLimiter: newRateLimiter(20, 24*time.Hour),
+		ocrLimiter:        newRateLimiter(20, 15*time.Minute),
 	}
 	g.Notify = s.notifyGroup
 	g.NotifyUser = func(userID, groupID string, seq int64) {
@@ -60,7 +73,13 @@ func New(cfg config.Config, a *auth.Service, g *groups.Service, p *push.Dispatch
 
 	r.Route("/api", func(r chi.Router) {
 		r.Use(noStore, s.sameOrigin)
-		r.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
+		r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+			if s.ping != nil {
+				if err := s.ping(r.Context()); err != nil {
+					writeError(w, http.StatusServiceUnavailable, "unavailable", "Database unavailable.")
+					return
+				}
+			}
 			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		})
 
@@ -113,6 +132,8 @@ func New(cfg config.Config, a *auth.Service, g *groups.Service, p *push.Dispatch
 			r.Put("/push/subscription", s.handlePushSubscribe)
 			r.Delete("/push/subscription", s.handlePushUnsubscribe)
 
+			r.Get("/ocr/config", s.handleOCRConfig)
+
 			// Group creation and edits go through /sync/push; these are the
 			// online-only actions. Every handler checks active membership.
 			r.Route("/groups/{groupID}", func(r chi.Router) {
@@ -127,6 +148,8 @@ func New(cfg config.Config, a *auth.Service, g *groups.Service, p *push.Dispatch
 				r.Get("/activity", s.handleActivity)
 				r.Put("/expenses/{expenseID}/attachments/{attachmentID}", s.handleUploadAttachment)
 				r.Get("/attachments/{attachmentID}", s.handleGetAttachment)
+				r.Post("/attachments/{attachmentID}/scan", s.handleOCRScanAttachment)
+				r.Post("/ocr/scan", s.handleOCRScan)
 			})
 		})
 

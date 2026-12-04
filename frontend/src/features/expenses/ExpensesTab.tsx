@@ -1,4 +1,4 @@
-import { History, ImagePlus, Pencil, ReceiptText, Trash2, X } from 'lucide-react'
+import { History, ImagePlus, Pencil, ReceiptText, ScanLine, Trash2, X } from 'lucide-react'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { Amount, Button, EmptyState, Sheet, useToast } from '../../components/ui'
@@ -8,6 +8,7 @@ import type { Attachment, Expense, Settlement } from '../../db/types'
 import { userLocale } from '../../lib/locale'
 import { formatAmount, rateInput } from '../../lib/money'
 import type { GroupDetail } from '../groups/queries'
+import { scanReceiptAttachment, scanReceiptBlob, useOcrEnabled, type ScannedReceipt } from '../receipts/scan'
 import { CategoryTile, findCategory, useCategories, type CategoryView } from './categories'
 import { compressImage } from './photos'
 import { useAttachmentUrl, useGroupLedger } from './queries'
@@ -63,7 +64,7 @@ const divider =
   "relative not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:left-16 not-first:before:z-10 not-first:before:h-px not-first:before:bg-border not-first:before:content-['']"
 
 /** The expense feed (DESIGN.md §7.5–7.6). */
-export function ExpensesTab({ detail, onEdit }: { detail: GroupDetail; onEdit: (x: Expense) => void }) {
+export function ExpensesTab({ detail, onEdit }: { detail: GroupDetail; onEdit: (x: Expense, scan?: ScannedReceipt) => void }) {
   const { db } = useData()
   const toast = useToast()
   const ledger = useGroupLedger(detail.group.id)
@@ -133,9 +134,9 @@ export function ExpensesTab({ detail, onEdit }: { detail: GroupDetail; onEdit: (
         categories={categories}
         attachments={ledger.attachments.filter((a) => a.expense_id === openId && a.deleted_at === null)}
         onClose={() => setOpenId(null)}
-        onEdit={(x) => {
+        onEdit={(x, scan) => {
           setOpenId(null)
-          onEdit(x)
+          onEdit(x, scan)
         }}
         onDelete={remove}
       />
@@ -167,12 +168,14 @@ function ExpenseDetailSheet({ x, detail, people, categories, attachments, onClos
   categories: CategoryView[]
   attachments: Attachment[]
   onClose: () => void
-  onEdit: (x: Expense) => void
+  onEdit: (x: Expense, scan?: ScannedReceipt) => void
   onDelete: (x: Expense) => void
 }) {
   const { db } = useData()
   const toast = useToast()
   const navigate = useNavigate()
+  const ocrEnabled = useOcrEnabled()
+  const [scanning, setScanning] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
   if (!x) return null
   const cat = findCategory(categories, x.category_id)
@@ -186,6 +189,28 @@ function ExpenseDetailSheet({ x, detail, people, categories, attachments, onClos
       toast({ message: e instanceof Error ? e.message : 'Could not use that photo.' })
     } finally {
       if (fileRef.current) fileRef.current.value = ''
+    }
+  }
+  const scanAttached = async () => {
+    const first = attachments[0]
+    if (!first) return
+    if (!navigator.onLine) {
+      toast({ message: "You're offline. Try Scan items when you're connected." })
+      return
+    }
+    setScanning(true)
+    try {
+      // If the photo is cached locally (including offline-attached photos still
+      // waiting to upload), scan its bytes directly; otherwise scan on server.
+      const cached = await db.blobs.get(first.id)
+      const scanned = cached
+        ? await scanReceiptBlob(detail.group.id, cached.blob, x.original_currency)
+        : await scanReceiptAttachment(detail.group.id, first.id, x.original_currency)
+      onEdit(x, scanned)
+    } catch (e) {
+      toast({ message: e instanceof Error ? e.message : 'Could not scan this receipt.' })
+    } finally {
+      setScanning(false)
     }
   }
   return (
@@ -212,12 +237,27 @@ function ExpenseDetailSheet({ x, detail, people, categories, attachments, onClos
           <section className="flex flex-col gap-1">
             <h3 className="text-label uppercase text-muted">Items</h3>
             <ul className="overflow-hidden rounded-lg bg-surface-2">
-              {x.items.map((it) => (
-                <li key={it.id} className="flex min-h-11 items-center justify-between gap-3 px-4 py-2 text-body">
-                  <span className="truncate">{it.name || it.item_type}</span>
-                  <Amount minor={it.item_type === 'discount' ? -it.amount_minor : it.amount_minor} currency={x.original_currency} />
-                </li>
-              ))}
+              {x.items.map((it) => {
+                const who =
+                  it.item_type === 'item'
+                    ? it.members
+                        .filter((m) => m.input > 0)
+                        .map((m) => {
+                          const label = m.member_id === detail.me.id ? 'You' : (people.get(m.member_id)?.name ?? 'Someone')
+                          return m.input > 1 ? `${m.input}× ${label}` : label
+                        })
+                        .join(', ')
+                    : 'Distributed proportionally'
+                return (
+                  <li key={it.id} className="flex min-h-11 items-center justify-between gap-3 px-4 py-2 text-body">
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate">{it.name || it.item_type}</span>
+                      {who && <span className="truncate text-caption text-muted">{who}</span>}
+                    </span>
+                    <Amount minor={it.item_type === 'discount' ? -it.amount_minor : it.amount_minor} currency={x.original_currency} />
+                  </li>
+                )
+              })}
             </ul>
           </section>
         )}
@@ -239,9 +279,16 @@ function ExpenseDetailSheet({ x, detail, people, categories, attachments, onClos
             </div>
           )}
           <input ref={fileRef} type="file" accept="image/*" multiple className="sr-only" aria-label="Add receipt photo" onChange={(e) => void addPhotos(e.target.files)} />
-          <Button variant="secondary" size="sm" className="self-start" icon={<ImagePlus size={16} strokeWidth={1.75} aria-hidden />} onClick={() => fileRef.current?.click()}>
-            Add photo
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="secondary" size="sm" icon={<ImagePlus size={16} strokeWidth={1.75} aria-hidden />} onClick={() => fileRef.current?.click()}>
+              Add photo
+            </Button>
+            {attachments.length > 0 && ocrEnabled && (
+              <Button variant="secondary" size="sm" loading={scanning} icon={<ScanLine size={16} strokeWidth={1.75} aria-hidden />} onClick={() => void scanAttached()}>
+                Scan items
+              </Button>
+            )}
+          </div>
         </section>
         <div className="flex flex-col gap-2">
           <Button variant="ghost" icon={<History size={20} strokeWidth={1.75} aria-hidden />} onClick={() => navigate(`/groups/${detail.group.id}/activity?entity=${x.id}`)}>

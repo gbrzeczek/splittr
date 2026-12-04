@@ -32,7 +32,10 @@ func (s *Server) groupFailure(w http.ResponseWriter, err error) {
 func (s *Server) optionalSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if tok := s.sessionToken(r); tok != "" {
-			if sess, user, err := s.auth.Authenticate(r.Context(), tok); err == nil {
+			if sess, user, touched, err := s.auth.Authenticate(r.Context(), tok); err == nil {
+				if touched {
+					s.setSessionCookie(w, tok)
+				}
 				r = r.WithContext(context.WithValue(r.Context(), ctxSession, &sessionInfo{sess, user}))
 			}
 		}
@@ -96,13 +99,16 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
 var (
 	photoUploadPath      = regexp.MustCompile(`^/api/groups/[^/]+/photo$`)
 	attachmentUploadPath = regexp.MustCompile(`^/api/groups/[^/]+/expenses/[^/]+/attachments/[^/]+$`)
+	ocrScanPath          = regexp.MustCompile(`^/api/groups/[^/]+/ocr/scan$`)
 )
 
-// isPhotoUpload lets the binary upload routes (group photo, receipt
-// attachment) through the JSON-only check; the Origin check still applies
-// and the bytes are sniffed.
+// isPhotoUpload lets the binary image upload routes (group photo, receipt
+// attachment, receipt OCR scan) through the JSON-only check; the Origin check
+// still applies and the bytes are sniffed.
 func isPhotoUpload(r *http.Request) bool {
-	if r.Method != http.MethodPut || !(photoUploadPath.MatchString(r.URL.Path) || attachmentUploadPath.MatchString(r.URL.Path)) {
+	okPath := (r.Method == http.MethodPut && (photoUploadPath.MatchString(r.URL.Path) || attachmentUploadPath.MatchString(r.URL.Path))) ||
+		(r.Method == http.MethodPost && ocrScanPath.MatchString(r.URL.Path))
+	if !okPath {
 		return false
 	}
 	switch r.Header.Get("Content-Type") {

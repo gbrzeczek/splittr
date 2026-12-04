@@ -7,10 +7,11 @@ A mobile-first, local-first PWA for splitting group expenses—built to run with
 - [SPEC.md](SPEC.md) — Product requirements, local-first sync architecture, SQLite data model, security & deployment design, and phased implementation roadmap.
 - [DESIGN.md](DESIGN.md) — The "Inset" visual design system: tokens, typography, layout and mobile component rules.
 - [AGENTS.md](AGENTS.md) — Engineering conventions, invariants, and guidelines for contributors and coding agents.
+- [docs/DEPLOY.md](docs/DEPLOY.md) — Production Docker deployment (Cloudflare Tunnel, Tailscale SSH, GitHub Actions) and online SQLite backup/restore runbook.
 
 ## Status
 
-**Phases 1–4 are complete:** accounts (password, magic links, passkeys, brute-force protection), the PWA shell in the Inset design, the deterministic ledger in Go and TypeScript, local-first groups with invites, placeholders and a read-only guest view, expenses with multi-payer splits, FX, settlements, recurring expenses, receipt photos and an activity log, and now summaries (*Spent by me*, averages, trip burn rate, private budget), charts, offline CSV and PNG exports, and opt-out Web Push. Next: **Phase 5** (receipt scanning and production deploy).
+**Phases 1–5 are complete:** accounts (password, magic links, passkeys, brute-force protection), the PWA shell in the Inset design, the deterministic ledger in Go and TypeScript, local-first groups with invites, placeholders and a read-only guest view, expenses with multi-payer splits, FX, settlements, recurring expenses, receipt photos and an activity log, summaries (*Spent by me*, averages, trip burn rate, private budget), charts, offline CSV/PNG exports, Splitwise CSV import, opt-out Web Push, zero-Python receipt scanning (`ocrs` / `RapidOcrOnnx`) with interactive itemized avatar-chip quantities, and production Docker + R2 backup + GitHub Actions deployment.
 
 ## Development
 

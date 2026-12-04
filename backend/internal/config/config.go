@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Config is the server configuration. See .env.example for documentation.
@@ -27,6 +28,12 @@ type Config struct {
 	VAPIDPublicKey  string
 	VAPIDPrivateKey string
 	VAPIDSubject    string // mailto: address or https URL; defaults to BaseURL
+
+	// Receipt OCR (on-demand native CLI subprocess). Off when OCRBin is empty.
+	OCRBin      string        // path to ocrs or RapidOcrOnnx binary
+	OCREngine   string        // "auto" | "ocrs" | "rapidocr"
+	OCRModelDir string        // directory containing pre-baked OCR models
+	OCRTimeout  time.Duration // per-scan timeout (5s..120s, default 20s)
 }
 
 // CookieSecure reports whether cookies must carry the Secure attribute.
@@ -61,7 +68,15 @@ func Load(getenv func(string) string) (Config, error) {
 		VAPIDPublicKey:  get("VAPID_PUBLIC_KEY", ""),
 		VAPIDPrivateKey: get("VAPID_PRIVATE_KEY", ""),
 		VAPIDSubject:    get("VAPID_SUBJECT", ""),
+		OCRBin:          get("SPLITTR_OCR_BIN", ""),
+		OCREngine:       get("SPLITTR_OCR_ENGINE", "auto"),
+		OCRModelDir:     get("SPLITTR_OCR_MODEL_DIR", ""),
 	}
+	ocrTimeoutSec, err := strconv.Atoi(get("SPLITTR_OCR_TIMEOUT_SECONDS", "20"))
+	if err != nil || ocrTimeoutSec < 5 || ocrTimeoutSec > 120 {
+		return Config{}, fmt.Errorf("SPLITTR_OCR_TIMEOUT_SECONDS must be an integer between 5 and 120")
+	}
+	c.OCRTimeout = time.Duration(ocrTimeoutSec) * time.Second
 	raw := get("SPLITTR_BASE_URL", "http://localhost:5173")
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || (u.Path != "" && u.Path != "/") {

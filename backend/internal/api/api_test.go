@@ -24,6 +24,7 @@ import (
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
 	"github.com/gbrzeczek/splittr/backend/internal/groups"
 	"github.com/gbrzeczek/splittr/backend/internal/mail"
+	"github.com/gbrzeczek/splittr/backend/internal/ocr"
 	"github.com/gbrzeczek/splittr/backend/internal/push"
 	"github.com/gbrzeczek/splittr/backend/internal/storage"
 )
@@ -64,6 +65,8 @@ type opts struct {
 	ipHeader  string
 	// push configures VAPID keys and a dispatcher (env.push).
 	push bool
+	// ocrBin enables receipt scanning using the given binary path.
+	ocrBin string
 }
 
 func newEnv(t *testing.T, o opts) *env {
@@ -119,7 +122,12 @@ func newEnv(t *testing.T, o opts) *env {
 		p.Now = a.Now
 		env.push = p
 	}
-	srv.Config.Handler = New(cfg, a, g, p, log, nil)
+	apiSrv := New(cfg, a, g, p, log, nil)
+	apiSrv.SetHealthPing(sqlDB.PingContext)
+	if o.ocrBin != "" {
+		apiSrv.SetOCR(ocr.New(ocr.Config{Bin: o.ocrBin, Engine: "ocrs", Timeout: 5 * time.Second}, log))
+	}
+	srv.Config.Handler = apiSrv
 	srv.Start()
 	t.Cleanup(srv.Close)
 	env.srv, env.db, env.auth, env.cfg, env.groups = srv, sqlDB, a, cfg, g
@@ -477,16 +485,56 @@ func TestSessionExpiresAndSlides(t *testing.T) {
 	e := newEnv(t, opts{})
 	c := e.client()
 	c.register("alice", "correct horse", "")
-	*e.clock = e.clock.Add(29 * 24 * time.Hour)
-	if r := c.do("GET", "/api/me", nil); r.status != 200 {
-		t.Fatalf("day 29: %d", r.status)
+
+	// Within the 1-hour touch window, /api/me does not re-issue the cookie.
+	r := c.do("GET", "/api/me", nil)
+	if r.status != 200 {
+		t.Fatalf("immediate /api/me: %d", r.status)
 	}
-	*e.clock = e.clock.Add(29 * 24 * time.Hour) // slid forward on the last request
-	if r := c.do("GET", "/api/me", nil); r.status != 200 {
-		t.Fatalf("day 58 after slide: %d", r.status)
+	if len(r.header.Values("Set-Cookie")) != 0 {
+		t.Fatalf("expected no Set-Cookie within touch step, got %v", r.header.Values("Set-Cookie"))
 	}
-	*e.clock = e.clock.Add(31 * 24 * time.Hour)
-	if r := c.do("GET", "/api/me", nil); r.status != 401 {
+
+	// After 364 days (still inside 1-year TTL), /api/me slides both DB expiry
+	// and re-issues the cookie with a fresh 1-year Max-Age.
+	*e.clock = e.clock.Add(364 * 24 * time.Hour)
+	r = c.do("GET", "/api/me", nil)
+	if r.status != 200 {
+		t.Fatalf("day 364: %d", r.status)
+	}
+	cookies := r.header.Values("Set-Cookie")
+	if len(cookies) != 1 || !strings.Contains(cookies[0], "splittr_session=") || !strings.Contains(cookies[0], "Max-Age=31536000") {
+		t.Fatalf("expected refreshed 1-year session cookie, got %v", cookies)
+	}
+
+	// Slides forward another year on the previous request.
+	*e.clock = e.clock.Add(364 * 24 * time.Hour)
+	if r := c.do("GET", "/api/me", nil); r.status != 200 {
+		t.Fatalf("day 728 after slide: %d", r.status)
+	}
+
+	// Signing out all devices after >1h emits a single clearing Set-Cookie
+	// (the middleware refresh is replaced, not duplicated).
+	c2 := e.client()
+	if r := c2.do("POST", "/api/auth/login", map[string]string{"identifier": "alice", "password": "correct horse"}); r.status != 200 {
+		t.Fatalf("login c2: %d", r.status)
+	}
+	*e.clock = e.clock.Add(2 * time.Hour)
+	lr := c2.do("POST", "/api/auth/logout-all", nil)
+	if lr.status != 204 {
+		t.Fatalf("logout-all: %d", lr.status)
+	}
+	if lc := lr.header.Values("Set-Cookie"); len(lc) != 1 || !strings.Contains(lc[0], "Max-Age=0") {
+		t.Fatalf("expected single clearing Set-Cookie on logout-all, got %v", lc)
+	}
+
+	// Fresh login expires after 366 idle days.
+	c3 := e.client()
+	if r := c3.do("POST", "/api/auth/login", map[string]string{"identifier": "alice", "password": "correct horse"}); r.status != 200 {
+		t.Fatalf("login c3: %d", r.status)
+	}
+	*e.clock = e.clock.Add(366 * 24 * time.Hour)
+	if r := c3.do("GET", "/api/me", nil); r.status != 401 {
 		t.Fatalf("expired session accepted: %d", r.status)
 	}
 }

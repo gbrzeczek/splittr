@@ -9,6 +9,7 @@ import { ActivityTab } from '../expenses/ActivityTab'
 import { BalancesTab } from '../expenses/BalancesTab'
 import { ExpenseSheet } from '../expenses/ExpenseSheet'
 import { ExpensesTab } from '../expenses/ExpensesTab'
+import type { ScannedReceipt } from '../receipts/scan'
 import { SyncIndicator } from './GroupBits'
 import { GroupMoreTab } from './GroupMoreTab'
 import { useFirstSyncPending, useGroup } from './queries'
@@ -22,8 +23,8 @@ export function GroupScreen() {
   const { groupId = '' } = useParams()
   const detail = useGroup(groupId)
   const firstSync = useFirstSyncPending()
-  // The expense sheet: closed, adding (null) or editing an expense.
-  const [sheet, setSheet] = useState<{ editing: Expense | null } | null>(null)
+  // The expense sheet: closed, adding (null) or editing an expense (with optional OCR result).
+  const [sheet, setSheet] = useState<{ editing: Expense | null; scan?: ScannedReceipt | null } | null>(null)
 
   if (detail === undefined || (detail === null && firstSync)) return null
   if (detail === null) {
@@ -61,7 +62,7 @@ export function GroupScreen() {
       />
       <Routes>
         <Route index element={<Navigate to="expenses" replace />} />
-        <Route path="expenses" element={<ExpensesTab detail={detail} onEdit={(x) => setSheet({ editing: x })} />} />
+        <Route path="expenses" element={<ExpensesTab detail={detail} onEdit={(x, scan) => setSheet({ editing: x, scan })} />} />
         <Route path="balances" element={<BalancesTab detail={detail} />} />
         <Route path="charts" element={<Suspense><GroupCharts detail={detail} /></Suspense>} />
         <Route path="more" element={<GroupMoreTab detail={detail} />} />
@@ -69,7 +70,7 @@ export function GroupScreen() {
         <Route path="*" element={<Navigate to="expenses" replace />} />
       </Routes>
       <TabBar tabs={groupTabs(base)} onAdd={() => setSheet({ editing: null })} />
-      <ExpenseSheet open={sheet !== null} onClose={() => setSheet(null)} detail={detail} editing={sheet?.editing ?? null} />
+      <ExpenseSheet open={sheet !== null} onClose={() => setSheet(null)} detail={detail} editing={sheet?.editing ?? null} initialScan={sheet?.scan ?? null} />
     </main>
   )
 }
