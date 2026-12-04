@@ -37,10 +37,162 @@ export interface Member {
   version: number
   updated_at: number
   deleted_at: number | null
+  /** The account's payment details (registered members only). */
+  payment_info?: PaymentHandle[]
 }
 
-export type EntityType = 'group' | 'group_member'
+export type EntityType = 'group' | 'group_member' | 'expense' | 'settlement' | 'category' | 'recurring_rule' | 'attachment'
 export type Op = 'create' | 'update' | 'delete' | 'restore'
+
+export interface PaymentHandle {
+  label: string
+  value: string
+}
+
+export type SplitMode = 'even' | 'exact' | 'percent' | 'shares' | 'items'
+
+/** One member's line in a split: input by mode, amount in the base currency. */
+export interface SplitEntry {
+  member_id: string
+  /** Minor units (exact), parts per million (percent), shares, or 0 (even). */
+  input: number
+  amount_minor: number
+}
+
+export type ItemType = 'item' | 'tax' | 'tip' | 'discount'
+
+export interface ExpenseItem {
+  id: string
+  name: string
+  /** Original currency minor units. */
+  amount_minor: number
+  item_type: ItemType
+  /** Quantities per member (items only). */
+  members: Array<{ member_id: string; input: number }>
+}
+
+export interface Expense {
+  id: string
+  group_id: string
+  title: string
+  notes: string
+  category_id: string | null
+  expense_date: string
+  original_amount_minor: number
+  original_currency: string
+  fx_rate_micros: number
+  /** The group's currency the base amount is locked in. */
+  base_currency: string
+  base_amount_minor: number
+  payer_split_mode: Exclude<SplitMode, 'items'>
+  expense_split_mode: SplitMode
+  payers: SplitEntry[]
+  shares: SplitEntry[]
+  items: ExpenseItem[]
+  recurring_rule_id: string | null
+  /** null when a recurring rule created it. */
+  created_by: string | null
+  created_at: number
+  version: number
+  updated_at: number
+  deleted_at: number | null
+}
+
+export interface Settlement {
+  id: string
+  group_id: string
+  from_member_id: string
+  to_member_id: string
+  /** Group currency minor units. */
+  amount_minor: number
+  note: string
+  settled_at: string
+  created_by?: string
+  created_at: number
+  version: number
+  updated_at: number
+  deleted_at: number | null
+}
+
+/** A custom group category (built-ins live in features/expenses/categories). */
+export interface Category {
+  id: string
+  group_id: string
+  name: string
+  icon: string
+  color: string
+  version: number
+  updated_at: number
+  deleted_at: number | null
+}
+
+export type Cadence = 'weekly' | 'monthly' | 'yearly'
+
+/** The editable fields of an expense (create payload and recurring template). */
+export interface ExpenseTemplate {
+  title: string
+  notes: string
+  category_id: string | null
+  expense_date?: string
+  original_amount_minor: number
+  original_currency: string
+  fx_rate_micros: number
+  payer_split_mode: Exclude<SplitMode, 'items'>
+  payers: Array<{ member_id: string; input: number }>
+  expense_split_mode: SplitMode
+  shares: Array<{ member_id: string; input: number }>
+  items: ExpenseItem[]
+}
+
+export interface RecurringRule {
+  id: string
+  group_id: string
+  template: ExpenseTemplate
+  cadence: Cadence
+  start_date: string
+  occurrences: number
+  next_run_date: string
+  active: boolean
+  created_by?: string
+  created_at: number
+  version: number
+  updated_at: number
+  deleted_at: number | null
+}
+
+export interface Attachment {
+  id: string
+  group_id: string
+  expense_id: string
+  mime_type: string
+  size_bytes: number
+  uploaded_by?: string
+  created_at: number
+  /** 0 while the photo waits on this device to be uploaded. */
+  version: number
+  updated_at: number
+  deleted_at: number | null
+}
+
+/**
+ * Image bytes of an attachment: queued uploads (pending) and a cache of
+ * uploaded ones so receipts open offline.
+ */
+export interface AttachmentBlob {
+  id: string
+  group_id: string
+  expense_id: string
+  blob: Blob
+  pending: boolean
+}
+
+/** Cached ECB rates: 1 EUR = rates[c] / 1e6 of c. */
+export interface FxTable {
+  base: string
+  date: string
+  fetched_at: number
+  rates: Record<string, number>
+}
 
 /** A queued local write waiting to be pushed (SPEC §5.1). */
 export interface OutboxEntry {
@@ -61,28 +213,6 @@ export interface PhotoBlob {
   group_id: string
   photo: string
   blob: Blob
-}
-
-/**
- * Minimal local shape of expenses and settlements, in the group's base
- * currency, used for balances (the leave warning). Phase 3 syncs and fills
- * these tables.
- */
-export interface LocalExpense {
-  id: string
-  group_id: string
-  deleted_at: number | null
-  payers: Array<{ member_id: string; amount: number }>
-  shares: Array<{ member_id: string; amount: number }>
-}
-
-export interface LocalSettlement {
-  id: string
-  group_id: string
-  deleted_at: number | null
-  from_member_id: string
-  to_member_id: string
-  amount_minor: number
 }
 
 export interface Meta {

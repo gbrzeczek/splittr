@@ -1,7 +1,11 @@
 import { ChartColumn, Eye, Link2Off, ReceiptText } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Navigate, Route, Routes, useParams } from 'react-router'
-import { Avatar, EmptyState, ListGroup, ListRow, NavBar, SegmentedControl, SyncPill, TabBar, groupTabs } from '../../components/ui'
+import { Amount, Avatar, EmptyState, ListGroup, ListRow, NavBar, SegmentedControl, SyncPill, TabBar, groupTabs } from '../../components/ui'
+import type { Category, Expense, Settlement } from '../../db/types'
+import { categoryViews } from '../expenses/categories'
+import { feedByDay } from '../expenses/ExpensesTab'
+import { ExpenseRow, SettlementRow, dayLabel, type Person } from '../expenses/rows'
 import { ApiError, api } from '../../lib/api'
 import { groupSubtitle } from '../../lib/dates'
 import { userLocale } from '../../lib/locale'
@@ -21,6 +25,11 @@ interface GuestView {
     version: number
   }
   members: Array<{ id: string; display_name: string; placeholder: boolean; left: boolean }>
+  expenses?: Expense[]
+  settlements?: Settlement[]
+  categories?: Category[]
+  balances?: Array<{ member_id: string; net: number }>
+  transfers?: Array<{ from: string; to: string; amount: number }>
 }
 
 // The last snapshot is kept on the guest's device so the view opens offline.
@@ -93,7 +102,12 @@ export function GuestScreen() {
   if (!view) return null
 
   const { group, members } = view
-  const visible = members.filter((m) => !m.left)
+  const nets = new Map((view.balances ?? []).map((b) => [b.member_id, b.net]))
+  const visible = members.filter((m) => !m.left || (nets.get(m.id) ?? 0) !== 0)
+  const people = new Map<string, Person>(members.map((m) => [m.id, { id: m.id, name: m.display_name, ghost: m.placeholder }]))
+  const name = (id: string) => people.get(id)?.name ?? 'Someone'
+  const categories = categoryViews(view.categories ?? [])
+  const days = feedByDay(view.expenses ?? [], view.settlements ?? [])
   const base = `/g/${token}`
   return (
     <main className="mx-auto min-h-dvh w-full max-w-2xl pb-tabbar">
@@ -113,21 +127,59 @@ export function GuestScreen() {
       </div>
       <Routes>
         <Route index element={<Navigate to="expenses" replace />} />
-        <Route path="expenses" element={<EmptyState icon={ReceiptText} title="No expenses yet" subtitle="Expenses added to this group show up here." />} />
+        <Route
+          path="expenses"
+          element={
+            days.length === 0 ? (
+              <EmptyState icon={ReceiptText} title="No expenses yet" subtitle="Expenses added to this group show up here." />
+            ) : (
+              <div className="flex flex-col gap-6">
+                {days.map(([day, items]) => (
+                  <ListGroup key={day} header={dayLabel(day)}>
+                    {items.map((i) =>
+                      i.kind === 'expense' ? (
+                        <ExpenseRow key={i.x.id} x={i.x} people={people} me={null} categories={categories} />
+                      ) : (
+                        <SettlementRow key={i.s.id} s={i.s} people={people} me={null} currency={group.default_currency} />
+                      ),
+                    )}
+                  </ListGroup>
+                ))}
+              </div>
+            )
+          }
+        />
         <Route
           path="balances"
           element={
-            <ListGroup header="Balances">
-              {visible.map((m) => (
-                <ListRow
-                  key={m.id}
-                  leading={<Avatar id={m.id} name={m.display_name} ghost={m.placeholder} />}
-                  leadingWidth={40}
-                  title={m.display_name}
-                  trailing={<NetBalancePill net={0} currency={group.default_currency} self={false} />}
-                />
-              ))}
-            </ListGroup>
+            <div className="flex flex-col gap-6">
+              <ListGroup header="Settle up">
+                {(view.transfers ?? []).length === 0 ? (
+                  <ListRow title="Everyone is settled up" />
+                ) : (
+                  (view.transfers ?? []).map((t) => (
+                    <ListRow
+                      key={`${t.from}-${t.to}`}
+                      leading={<Avatar id={t.from} name={name(t.from)} ghost={people.get(t.from)?.ghost} size={32} />}
+                      leadingWidth={32}
+                      title={`${name(t.from)} owes ${name(t.to)}`}
+                      trailing={<Amount minor={t.amount} currency={group.default_currency} className="text-body-strong" />}
+                    />
+                  ))
+                )}
+              </ListGroup>
+              <ListGroup header="Balances">
+                {visible.map((m) => (
+                  <ListRow
+                    key={m.id}
+                    leading={<Avatar id={m.id} name={m.display_name} ghost={m.placeholder} />}
+                    leadingWidth={40}
+                    title={m.display_name}
+                    trailing={<NetBalancePill net={nets.get(m.id) ?? 0} currency={group.default_currency} self={false} />}
+                  />
+                ))}
+              </ListGroup>
+            </div>
           }
         />
         <Route path="charts" element={<EmptyState icon={ChartColumn} title="No spending yet" subtitle="Charts appear once the group has expenses." />} />

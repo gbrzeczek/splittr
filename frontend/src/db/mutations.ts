@@ -1,5 +1,19 @@
 import type { SplittrDB } from './database'
-import type { EntityType, Group, GroupKind, Member, Op, OutboxEntry } from './types'
+import { recomputeExpense } from './expense'
+import type {
+  Attachment,
+  Cadence,
+  Category,
+  Expense,
+  ExpenseTemplate,
+  Group,
+  GroupKind,
+  Member,
+  Op,
+  OutboxEntry,
+  RecurringRule,
+  Settlement,
+} from './types'
 import { uuidv7 } from './uuid'
 
 // Local-first writes (SPEC §5.1): every change is applied to Dexie at once
@@ -9,13 +23,77 @@ import { uuidv7 } from './uuid'
 /** Fired after a write is queued, so the sync engine can push soon. */
 export const outboxEvents = new EventTarget()
 
-type Entity = Group | Member
+export type Entity = Group | Member | Expense | Settlement | Category | RecurringRule | Attachment
+
+const splitEntries = (v: unknown) =>
+  ((v as Array<{ member_id: string; input: number }>) ?? []).map((x) => ({ member_id: x.member_id, input: x.input, amount_minor: 0 }))
+
+/** Builds the local copy of a newly created entity from its create payload. */
+function created(e: OutboxEntry): Entity | undefined {
+  const p = e.payload
+  const meta = { version: 0, updated_at: e.created_at, deleted_at: null }
+  switch (e.entity_type) {
+    case 'expense':
+      return recomputeExpense({
+        id: e.entity_id,
+        group_id: p.group_id as string,
+        title: p.title as string,
+        notes: (p.notes as string) ?? '',
+        category_id: (p.category_id as string | null) ?? null,
+        expense_date: p.expense_date as string,
+        original_amount_minor: p.original_amount_minor as number,
+        original_currency: p.original_currency as string,
+        fx_rate_micros: p.fx_rate_micros as number,
+        base_currency: p.base_currency as string,
+        base_amount_minor: 0,
+        payer_split_mode: p.payer_split_mode as Expense['payer_split_mode'],
+        expense_split_mode: p.expense_split_mode as Expense['expense_split_mode'],
+        payers: splitEntries(p.payers),
+        shares: splitEntries(p.shares),
+        items: (p.items as Expense['items']) ?? [],
+        recurring_rule_id: null,
+        created_by: (p.created_by as string | undefined) ?? null,
+        created_at: e.created_at,
+        ...meta,
+      })
+    case 'settlement':
+      return {
+        id: e.entity_id,
+        group_id: p.group_id as string,
+        from_member_id: p.from_member_id as string,
+        to_member_id: p.to_member_id as string,
+        amount_minor: p.amount_minor as number,
+        note: (p.note as string) ?? '',
+        settled_at: p.settled_at as string,
+        created_at: e.created_at,
+        ...meta,
+      } satisfies Settlement
+    case 'category':
+      return { id: e.entity_id, group_id: p.group_id as string, name: p.name as string, icon: p.icon as string, color: p.color as string, ...meta } satisfies Category
+    case 'recurring_rule':
+      return {
+        id: e.entity_id,
+        group_id: p.group_id as string,
+        template: p.template as ExpenseTemplate,
+        cadence: p.cadence as Cadence,
+        start_date: p.start_date as string,
+        occurrences: 0,
+        next_run_date: p.start_date as string,
+        active: true,
+        created_at: e.created_at,
+        ...meta,
+      } satisfies RecurringRule
+  }
+  return undefined
+}
 
 /** Applies one queued mutation to the local copy of its entity. */
 export function applyMutation(current: Entity | undefined, e: OutboxEntry): Entity | undefined {
   const p = e.payload
   if (e.op === 'create') {
     if (current) return current
+    const made = created(e)
+    if (made) return made
     if (e.entity_type === 'group') {
       return {
         id: e.entity_id,
@@ -51,6 +129,17 @@ export function applyMutation(current: Entity | undefined, e: OutboxEntry): Enti
   if (!current) return current
   if (e.op === 'delete') return { ...current, deleted_at: e.created_at }
   if (e.op === 'restore') return { ...current, deleted_at: null }
+  switch (e.entity_type) {
+    case 'expense': {
+      const x = { ...(current as Expense) } as Record<string, unknown>
+      for (const [k, v] of Object.entries(p)) x[k] = k === 'payers' || k === 'shares' ? splitEntries(v) : v
+      return recomputeExpense(x as unknown as Expense)
+    }
+    case 'settlement':
+    case 'category':
+    case 'recurring_rule':
+      return { ...current, ...p } as Entity
+  }
   if (e.entity_type === 'group') {
     const g = { ...(current as Group) }
     for (const k of ['name', 'kind', 'default_currency', 'trip_start_date', 'trip_end_date', 'default_split_member_ids'] as const) {
@@ -68,13 +157,9 @@ export function applyMutation(current: Entity | undefined, e: OutboxEntry): Enti
   return m
 }
 
-function table(db: SplittrDB, t: EntityType) {
-  return t === 'group' ? db.groups : db.members
-}
-
 async function queue(db: SplittrDB, entry: Omit<OutboxEntry, 'mutation_id' | 'created_at' | 'base_version'>) {
-  const tbl = table(db, entry.entity_type)
-  const current = await tbl.get(entry.entity_id)
+  const tbl = db.table_(entry.entity_type) as unknown as typeof db.groups
+  const current = (await tbl.get(entry.entity_id)) as Entity | undefined
   const full: OutboxEntry = {
     ...entry,
     mutation_id: uuidv7(),
@@ -82,12 +167,12 @@ async function queue(db: SplittrDB, entry: Omit<OutboxEntry, 'mutation_id' | 'cr
     base_version: current?.version ?? 0,
   }
   const next = applyMutation(current, full)
-  if (next) await (tbl as typeof db.groups | typeof db.members).put(next as never)
+  if (next) await tbl.put(next as never)
   await db.outbox.add(full)
 }
 
 function write<T>(db: SplittrDB, fn: () => Promise<T>): Promise<T> {
-  return db.transaction('rw', [db.groups, db.members, db.outbox], fn).then((v) => {
+  return db.transaction('rw', db.syncTables, fn).then((v) => {
     outboxEvents.dispatchEvent(new Event('queued'))
     return v
   })
@@ -169,3 +254,140 @@ export function leaveGroup(db: SplittrDB, member: Member): Promise<void> {
     queue(db, { entity_type: 'group_member', entity_id: member.id, group_id: member.group_id, op: 'update', payload: { left: true } }),
   )
 }
+
+// --- Expenses -----------------------------------------------------------------
+
+/** Adds an expense. `template` holds inputs; amounts are computed locally. */
+export function createExpense(db: SplittrDB, groupId: string, baseCurrency: string, template: ExpenseTemplate, createdBy: string, id = uuidv7()): Promise<string> {
+  return write(db, async () => {
+    await queue(db, {
+      entity_type: 'expense',
+      entity_id: id,
+      group_id: groupId,
+      op: 'create',
+      payload: { ...template, group_id: groupId, base_currency: baseCurrency },
+    })
+    await db.expenses.update(id, { created_by: createdBy })
+    return id
+  })
+}
+
+/** Partial update: send only the fields that changed. */
+export function updateExpense(db: SplittrDB, x: Pick<Expense, 'id' | 'group_id'>, patch: Partial<ExpenseTemplate>): Promise<void> {
+  return write(db, () => queue(db, { entity_type: 'expense', entity_id: x.id, group_id: x.group_id, op: 'update', payload: patch as Record<string, unknown> }))
+}
+
+/** Soft-deletes (or restores) an expense; deletions are undone with a restore. */
+export function setExpenseDeleted(db: SplittrDB, x: Pick<Expense, 'id' | 'group_id'>, deleted: boolean): Promise<void> {
+  return write(db, () => queue(db, { entity_type: 'expense', entity_id: x.id, group_id: x.group_id, op: deleted ? 'delete' : 'restore', payload: {} }))
+}
+
+// --- Settlements --------------------------------------------------------------
+
+export interface SettlementInput {
+  from_member_id: string
+  to_member_id: string
+  amount_minor: number
+  note: string
+  settled_at: string
+}
+
+export function createSettlement(db: SplittrDB, groupId: string, baseCurrency: string, input: SettlementInput): Promise<string> {
+  const id = uuidv7()
+  return write(db, async () => {
+    await queue(db, { entity_type: 'settlement', entity_id: id, group_id: groupId, op: 'create', payload: { ...input, group_id: groupId, base_currency: baseCurrency } })
+    return id
+  })
+}
+
+export function updateSettlement(db: SplittrDB, s: Pick<Settlement, 'id' | 'group_id'>, patch: Partial<SettlementInput>): Promise<void> {
+  return write(db, () => queue(db, { entity_type: 'settlement', entity_id: s.id, group_id: s.group_id, op: 'update', payload: patch }))
+}
+
+export function setSettlementDeleted(db: SplittrDB, s: Pick<Settlement, 'id' | 'group_id'>, deleted: boolean): Promise<void> {
+  return write(db, () => queue(db, { entity_type: 'settlement', entity_id: s.id, group_id: s.group_id, op: deleted ? 'delete' : 'restore', payload: {} }))
+}
+
+// --- Categories ---------------------------------------------------------------
+
+export function createCategory(db: SplittrDB, groupId: string, input: { name: string; icon: string; color: string }): Promise<string> {
+  const id = uuidv7()
+  return write(db, async () => {
+    await queue(db, { entity_type: 'category', entity_id: id, group_id: groupId, op: 'create', payload: { ...input, group_id: groupId } })
+    return id
+  })
+}
+
+export function updateCategory(db: SplittrDB, c: Category, patch: Partial<Pick<Category, 'name' | 'icon' | 'color'>>): Promise<void> {
+  return write(db, () => queue(db, { entity_type: 'category', entity_id: c.id, group_id: c.group_id, op: 'update', payload: patch }))
+}
+
+export function setCategoryDeleted(db: SplittrDB, c: Category, deleted: boolean): Promise<void> {
+  return write(db, () => queue(db, { entity_type: 'category', entity_id: c.id, group_id: c.group_id, op: deleted ? 'delete' : 'restore', payload: {} }))
+}
+
+// --- Recurring rules ----------------------------------------------------------
+
+export function createRecurring(db: SplittrDB, groupId: string, baseCurrency: string, input: { cadence: Cadence; start_date: string; template: ExpenseTemplate }): Promise<string> {
+  const id = uuidv7()
+  const { expense_date: _date, ...template } = input.template
+  return write(db, async () => {
+    await queue(db, { entity_type: 'recurring_rule', entity_id: id, group_id: groupId, op: 'create', payload: { ...input, template, group_id: groupId, base_currency: baseCurrency } })
+    return id
+  })
+}
+
+export function updateRecurring(db: SplittrDB, r: RecurringRule, patch: Partial<Pick<RecurringRule, 'cadence' | 'start_date' | 'template' | 'active'>>): Promise<void> {
+  return write(db, () => queue(db, { entity_type: 'recurring_rule', entity_id: r.id, group_id: r.group_id, op: 'update', payload: patch }))
+}
+
+export function setRecurringDeleted(db: SplittrDB, r: RecurringRule, deleted: boolean): Promise<void> {
+  return write(db, () => queue(db, { entity_type: 'recurring_rule', entity_id: r.id, group_id: r.group_id, op: deleted ? 'delete' : 'restore', payload: {} }))
+}
+
+// --- Attachments --------------------------------------------------------------
+
+/**
+ * Attaches a (compressed) photo to an expense. It's stored on the device at
+ * once and uploaded by the sync engine when online (after the expense
+ * itself has been pushed).
+ */
+export async function addAttachment(db: SplittrDB, x: Pick<Expense, 'id' | 'group_id'>, blob: Blob): Promise<string> {
+  const id = uuidv7()
+  const now = Date.now()
+  await db.transaction('rw', db.syncTables, async () => {
+    await db.attachments.put({
+      id,
+      group_id: x.group_id,
+      expense_id: x.id,
+      mime_type: blob.type,
+      size_bytes: blob.size,
+      created_at: now,
+      version: 0,
+      updated_at: now,
+      deleted_at: null,
+    })
+    await db.blobs.put({ id, group_id: x.group_id, expense_id: x.id, blob, pending: true })
+  })
+  outboxEvents.dispatchEvent(new Event('queued'))
+  return id
+}
+
+export async function deleteAttachment(db: SplittrDB, a: Attachment): Promise<void> {
+  if (a.version === 0) {
+    // Never uploaded: just forget it.
+    await db.transaction('rw', db.syncTables, async () => {
+      await db.attachments.delete(a.id)
+      await db.blobs.delete(a.id)
+    })
+    return
+  }
+  return write(db, () => queue(db, { entity_type: 'attachment', entity_id: a.id, group_id: a.group_id, op: 'delete', payload: {} }))
+}
+
+export function restoreAttachment(db: SplittrDB, a: Attachment): Promise<void> {
+  return write(db, () => queue(db, { entity_type: 'attachment', entity_id: a.id, group_id: a.group_id, op: 'restore', payload: {} }))
+}
+
+
+

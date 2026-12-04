@@ -1,21 +1,25 @@
-import { ChartColumn, ReceiptText, Users } from 'lucide-react'
+import { ChartColumn, Users } from 'lucide-react'
+import { useState } from 'react'
 import { Link, Navigate, Route, Routes, useParams } from 'react-router'
-import { useLiveQuery } from 'dexie-react-hooks'
-import { Avatar, AvatarStack, EmptyState, ListGroup, ListRow, NavBar, TabBar, groupTabs, useToast } from '../../components/ui'
-import { useData } from '../../db/DataProvider'
+import { AvatarStack, EmptyState, NavBar, TabBar, groupTabs } from '../../components/ui'
+import type { Expense } from '../../db/types'
 import { groupSubtitle } from '../../lib/dates'
 import { userLocale } from '../../lib/locale'
-import { groupBalances } from './balance'
-import { NetBalancePill, SyncIndicator } from './GroupBits'
+import { ActivityTab } from '../expenses/ActivityTab'
+import { BalancesTab } from '../expenses/BalancesTab'
+import { ExpenseSheet } from '../expenses/ExpenseSheet'
+import { ExpensesTab } from '../expenses/ExpensesTab'
+import { SyncIndicator } from './GroupBits'
 import { GroupMoreTab } from './GroupMoreTab'
-import { useFirstSyncPending, useGroup, type GroupDetail } from './queries'
+import { useFirstSyncPending, useGroup } from './queries'
 
 /** A group: large title, four tabs and the add button (DESIGN.md §6). */
 export function GroupScreen() {
   const { groupId = '' } = useParams()
   const detail = useGroup(groupId)
   const firstSync = useFirstSyncPending()
-  const toast = useToast()
+  // The expense sheet: closed, adding (null) or editing an expense.
+  const [sheet, setSheet] = useState<{ editing: Expense | null } | null>(null)
 
   if (detail === undefined || (detail === null && firstSync)) return null
   if (detail === null) {
@@ -53,43 +57,19 @@ export function GroupScreen() {
       />
       <Routes>
         <Route index element={<Navigate to="expenses" replace />} />
-        <Route path="expenses" element={<ExpensesTab />} />
+        <Route path="expenses" element={<ExpensesTab detail={detail} onEdit={(x) => setSheet({ editing: x })} />} />
         <Route path="balances" element={<BalancesTab detail={detail} />} />
         <Route path="charts" element={<ChartsTab />} />
         <Route path="more" element={<GroupMoreTab detail={detail} />} />
+        <Route path="activity" element={<ActivityTab detail={detail} />} />
         <Route path="*" element={<Navigate to="expenses" replace />} />
       </Routes>
-      <TabBar
-        tabs={groupTabs(base)}
-        onAdd={() => toast({ message: 'Adding expenses arrives in the next update.' })}
-      />
+      <TabBar tabs={groupTabs(base)} onAdd={() => setSheet({ editing: null })} />
+      <ExpenseSheet open={sheet !== null} onClose={() => setSheet(null)} detail={detail} editing={sheet?.editing ?? null} />
     </main>
   )
 }
 
-function ExpensesTab() {
-  return <EmptyState icon={ReceiptText} title="No expenses yet" subtitle="Adding expenses arrives in the next update." />
-}
-
 function ChartsTab() {
-  return <EmptyState icon={ChartColumn} title="No spending yet" subtitle="Charts appear once the group has expenses." />
-}
-
-/** Members' net balances from the local ledger (third person for others). */
-export function BalancesTab({ detail }: { detail: GroupDetail }) {
-  const { db } = useData()
-  const nets = useLiveQuery(() => groupBalances(db, detail.group.id), [db, detail.group.id])
-  return (
-    <ListGroup header="Balances">
-      {detail.active.map((m) => (
-        <ListRow
-          key={m.id}
-          leading={<Avatar id={m.id} name={m.display_name} ghost={m.user_id === null} />}
-          leadingWidth={40}
-          title={m.id === detail.me.id ? `${m.display_name} (you)` : m.display_name}
-          trailing={<NetBalancePill net={nets?.get(m.id) ?? null} currency={detail.group.default_currency} self={m.id === detail.me.id} />}
-        />
-      ))}
-    </ListGroup>
-  )
+  return <EmptyState icon={ChartColumn} title="Charts are coming" subtitle="Spending charts arrive in the next update." />
 }

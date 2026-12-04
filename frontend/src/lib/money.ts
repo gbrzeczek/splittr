@@ -100,3 +100,75 @@ export function formatAmount(
   const spoken = nf(opts.locale, currency, 'name').format(abs as Intl.StringNumericLiteral)
   return { sign, parts, text, spoken }
 }
+
+// --- Input parsing (string operations only; never through a float) ---------
+
+/** The locale's decimal separator ("." or ","). */
+export function decimalSeparator(locale?: string): string {
+  try {
+    return new Intl.NumberFormat(locale).formatToParts(1.5).find((p) => p.type === 'decimal')?.value ?? '.'
+  } catch {
+    return '.'
+  }
+}
+
+/**
+ * Parses a typed decimal ("12.5", "12,50", "1 234,5", "1,234.50") into an
+ * integer scaled by 10^scale. Returns null when it isn't a number, is
+ * negative, or has more decimals than `scale`.
+ */
+export function parseDecimal(text: string, scale: number, locale?: string): number | null {
+  let t = text.replace(/[\s  ']/g, '')
+  if (t === '') return null
+  const dots = (t.match(/\./g) ?? []).length
+  const commas = (t.match(/,/g) ?? []).length
+  let dec = ''
+  if (dots && commas) {
+    dec = t.lastIndexOf('.') > t.lastIndexOf(',') ? '.' : ','
+  } else if (dots + commas === 1) {
+    const sep = dots ? '.' : ','
+    const after = t.length - t.indexOf(sep) - 1
+    // "1,000" in a locale that uses "." for decimals is a thousands group.
+    dec = after === 3 && sep !== decimalSeparator(locale) && scale < 3 ? '' : sep
+  } else if (dots + commas > 1) {
+    dec = ''
+  }
+  const group = dec === '.' ? ',' : dec === ',' ? '.' : /[.,]/
+  t = dec ? t.split(group as string).join('') : t.replace(/[.,]/g, '')
+  const [whole, frac = '', ...rest] = dec ? t.split(dec) : [t]
+  if (rest.length || !/^\d*$/.test(whole) || !/^\d*$/.test(frac) || (whole === '' && frac === '')) return null
+  if (frac.length > scale) return null
+  const digits = (whole || '0') + frac.padEnd(scale, '0')
+  const n = Number(digits.replace(/^0+(?=\d)/, ''))
+  return Number.isSafeInteger(n) ? n : null
+}
+
+/** Parses a money input into minor units of `currency`. */
+export function parseAmount(text: string, currency: string, locale?: string): number | null {
+  return parseDecimal(text, minorUnits(currency), locale)
+}
+
+/** An integer scaled by 10^scale as a plain decimal string, trailing zeros trimmed. */
+export function scaledToString(n: number, scale: number, opts: { keep?: number; locale?: string } = {}): string {
+  const neg = n < 0
+  const digits = String(Math.abs(n)).padStart(scale + 1, '0')
+  let frac = scale ? digits.slice(-scale) : ''
+  const whole = scale ? digits.slice(0, -scale) : digits
+  const keep = opts.keep ?? 0
+  while (frac.length > keep && frac.endsWith('0')) frac = frac.slice(0, -1)
+  return (neg ? '-' : '') + whole + (frac ? decimalSeparator(opts.locale) + frac : '')
+}
+
+/** Minor units as an editable input string ("12.50"). */
+export function amountInput(minor: number, currency: string, locale?: string): string {
+  const scale = minorUnits(currency)
+  return scaledToString(minor, scale, { keep: scale, locale })
+}
+
+/** Percent input ("33.3333") ↔ parts per million (333333). */
+export const parsePercent = (text: string, locale?: string) => parseDecimal(text, 4, locale)
+export const percentInput = (ppm: number, locale?: string) => scaledToString(ppm, 4, { locale })
+
+/** Exchange-rate input ("0.921042") ↔ micros (921042). */
+export const parseRate = (text: string, locale?: string) => parseDecimal(text, 6, locale)
+export const rateInput = (micros: number, locale?: string) => scaledToString(micros, 6, { locale })

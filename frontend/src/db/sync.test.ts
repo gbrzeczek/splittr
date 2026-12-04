@@ -3,9 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { groupBalances } from '../features/groups/balance'
 import { inviteTokenFrom } from '../features/groups/JoinLinkSheet'
 import { SplittrDB } from './database'
-import { addGhost, createGroup, leaveGroup, renameMember, updateGroup } from './mutations'
-import { SyncEngine, applyPull, type PullResult } from './sync'
-import type { Group, Member } from './types'
+import { computeExpense } from '../ledger'
+import { addAttachment, addGhost, createExpense, createGroup, createSettlement, leaveGroup, renameMember, setExpenseDeleted, updateExpense, updateGroup } from './mutations'
+import { SyncEngine, applyPull, reconcile, type PullResult } from './sync'
+import type { EntityType, Expense, ExpenseTemplate, Group, Member } from './types'
 import { uuidv7 } from './uuid'
 
 const me = { id: 'u-me', name: 'Ana' }
@@ -137,7 +138,7 @@ describe('sync engine', () => {
     await engine.syncNow()
     expect((await db.groups.get(id))?.name).toBe('Trip')
     expect(onRejected).toHaveBeenCalledWith('Nope.')
-    expect(onConflict).toHaveBeenCalledWith('Ola', 'group_member')
+    expect(onConflict).toHaveBeenCalledWith({ by: 'Ola', entityType: 'group_member', entityId: owner.id, groupId: id })
     expect((await db.members.get(owner.id))?.display_name).toBe('Ana B')
     expect(await db.outbox.count()).toBe(0)
     engine.stop()
@@ -182,20 +183,113 @@ describe('balances for the leave warning', () => {
     const mine = (await db.members.where('group_id').equals(id).first())!
     const ola = await addGhost(db, id, 'Ola')
     expect((await groupBalances(db, id))?.get(mine.id)).toBe(0)
-    await db.expenses.put({
-      id: 'e1', group_id: id, deleted_at: null,
-      payers: [{ member_id: mine.id, amount: 1000 }],
-      shares: [{ member_id: mine.id, amount: 500 }, { member_id: ola, amount: 500 }],
-    })
+    const e1 = await createExpense(db, id, 'EUR', tmpl({ payers: [{ member_id: mine.id, input: 0 }], shares: [{ member_id: mine.id, input: 0 }, { member_id: ola, input: 0 }] }), me.id)
     let b = await groupBalances(db, id)
     expect(b?.get(mine.id)).toBe(500)
     expect(b?.get(ola)).toBe(-500)
-    await db.settlements.put({ id: 's1', group_id: id, deleted_at: null, from_member_id: ola, to_member_id: mine.id, amount_minor: 500 })
+    await createSettlement(db, id, 'EUR', { from_member_id: ola, to_member_id: mine.id, amount_minor: 500, note: '', settled_at: '2026-06-13' })
     b = await groupBalances(db, id)
     expect(b?.get(mine.id)).toBe(0)
     // Deleted expenses don't count.
-    await db.expenses.update('e1', { deleted_at: 1 })
+    await setExpenseDeleted(db, { id: e1, group_id: id }, true)
     expect((await groupBalances(db, id))?.get(mine.id)).toBe(-500)
+  })
+})
+
+function tmpl(over: Partial<ExpenseTemplate> = {}): ExpenseTemplate {
+  return {
+    title: 'Dinner', notes: '', category_id: 'food', expense_date: '2026-06-13',
+    original_amount_minor: 1000, original_currency: 'EUR', fx_rate_micros: 1_000_000,
+    payer_split_mode: 'even', payers: [], expense_split_mode: 'even', shares: [], items: [], ...over,
+  }
+}
+
+describe('expenses', () => {
+  it('compute amounts locally exactly like the ledger, in the base currency', async () => {
+    const gid = await createGroup(db, me, { name: 'Lisbon', kind: 'trip', default_currency: 'EUR', trip_start_date: null, trip_end_date: null })
+    const a = (await db.members.where('group_id').equals(gid).first())!.id
+    const ola = await addGhost(db, gid, 'Ola')
+    const id = await createExpense(db, gid, 'EUR', tmpl({
+      original_amount_minor: 9601, original_currency: 'USD', fx_rate_micros: 921042,
+      payer_split_mode: 'exact', payers: [{ member_id: a, input: 6001 }, { member_id: ola, input: 3600 }],
+      expense_split_mode: 'shares', shares: [{ member_id: a, input: 2 }, { member_id: ola, input: 1 }],
+    }), me.id)
+    const x = (await db.expenses.get(id))!
+    const want = computeExpense({
+      id, original_amount: 9601, original_currency: 'USD', base_currency: 'EUR', fx_rate_micros: 921042,
+      payer_mode: 'exact', payers: [{ member_id: a, input: 6001 }, { member_id: ola, input: 3600 }],
+      share_mode: 'shares', shares: [{ member_id: a, input: 2 }, { member_id: ola, input: 1 }],
+    })
+    expect(x.base_amount_minor).toBe(8843)
+    expect(x.payers.map((p) => p.amount_minor)).toEqual(want.payers.map((p) => p.amount))
+    expect(x.shares.map((p) => p.amount_minor)).toEqual(want.shares.map((p) => p.amount))
+    expect(x.created_by).toBe(me.id)
+    const out = await db.outbox.orderBy('seq').last()
+    expect(out?.payload).toMatchObject({ group_id: gid, base_currency: 'EUR', original_currency: 'USD', fx_rate_micros: 921042 })
+    expect(out?.payload).not.toHaveProperty('base_amount_minor')
+
+    // An edit recomputes; the queued patch only carries what changed.
+    await updateExpense(db, { id, group_id: gid }, { fx_rate_micros: 1_000_000 })
+    expect((await db.expenses.get(id))!.base_amount_minor).toBe(9601)
+    expect((await db.outbox.orderBy('seq').last())?.payload).toEqual({ fx_rate_micros: 1_000_000 })
+  })
+
+  it('replays queued edits over a server copy and reports conflicts with their entity', async () => {
+    const gid = await createGroup(db, me, { name: 'Flat', kind: 'household', default_currency: 'EUR', trip_start_date: null, trip_end_date: null })
+    const a = (await db.members.where('group_id').equals(gid).first())!.id
+    const id = await createExpense(db, gid, 'EUR', tmpl({ payers: [{ member_id: a, input: 0 }], shares: [{ member_id: a, input: 0 }] }), me.id)
+    const local = (await db.expenses.get(id))!
+    const server: Expense = { ...local, version: 2, title: 'Server title' }
+    await updateExpense(db, local, { notes: 'mine' })
+    await reconcile(db, 'expense', id, server)
+    expect(await db.expenses.get(id)).toMatchObject({ title: 'Server title', notes: 'mine', version: 2 })
+
+    const conflicts: unknown[] = []
+    mockServer(
+      (muts) => muts.map((m) => ({ mutation_id: m.mutation_id, entity_type: m.entity_type, entity_id: m.entity_id, status: 'applied', entity: m.entity_type === 'expense' ? { ...server, notes: 'mine', version: 3 } : null, ...(m.op === 'update' ? { conflict: { by: 'Bob' } } : {}) })),
+      () => ({ seq: 1, has_more: false, group_ids: [gid], groups: [], members: [] }),
+    )
+    await new SyncEngine(db, { onConflict: (c) => conflicts.push(c) }).syncNow()
+    expect(conflicts).toEqual([{ by: 'Bob', entityType: 'expense', entityId: id, groupId: gid }])
+  })
+})
+
+describe('attachments', () => {
+  it('stay queued offline and upload after the expense is pushed', async () => {
+    const gid = await createGroup(db, me, { name: 'Trip', kind: 'trip', default_currency: 'EUR', trip_start_date: null, trip_end_date: null })
+    const a = (await db.members.where('group_id').equals(gid).first())!.id
+    const id = await createExpense(db, gid, 'EUR', tmpl({ payers: [{ member_id: a, input: 0 }], shares: [{ member_id: a, input: 0 }] }), me.id)
+    const att = await addAttachment(db, { id, group_id: gid }, new Blob(['x'], { type: 'image/webp' }))
+    expect((await db.blobs.get(att))?.pending).toBe(true)
+
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('Failed to fetch'))
+    await new SyncEngine(db).syncNow()
+    expect((await db.blobs.get(att))?.pending).toBe(true)
+    vi.restoreAllMocks()
+
+    const order: string[] = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const path = String(input)
+      order.push(`${init?.method ?? 'GET'} ${path.split('?')[0]}`)
+      if (path === '/api/sync/push') {
+        const muts = JSON.parse(String(init!.body)).mutations as Array<{ mutation_id: string; entity_type: EntityType; entity_id: string }>
+        const results = []
+        for (const m of muts) {
+          const local = (await db.table_(m.entity_type).get(m.entity_id)) as { version: number } | undefined
+          results.push({ ...m, status: 'applied', entity: local ? { ...local, version: 1 } : null })
+        }
+        return json({ results })
+      }
+      if (path.includes('/attachments/')) {
+        expect(init?.headers).toMatchObject({ 'Content-Type': 'image/webp' })
+        return json({ id: att, group_id: gid, expense_id: id, mime_type: 'image/webp', size_bytes: 1, created_at: 1, version: 1, updated_at: 1, deleted_at: null })
+      }
+      return json({ seq: 1, has_more: false, group_ids: [gid], groups: [], members: [] })
+    })
+    await new SyncEngine(db).syncNow()
+    expect(order).toEqual(['POST /api/sync/push', `PUT /api/groups/${gid}/expenses/${id}/attachments/${att}`, 'GET /api/sync/pull'])
+    expect((await db.blobs.get(att))?.pending).toBe(false)
+    expect((await db.attachments.get(att))?.version).toBe(1)
   })
 })
 
