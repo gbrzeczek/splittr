@@ -162,25 +162,27 @@ function CategoryChart({ s, categories }: { s: CurrencySummary; categories: Cate
     value: <Amount minor={d.total} currency={s.currency} />,
   }))
   const anim = !reducedMotion()
+  const totalLen = formatAmount(s.total, s.currency, { locale: userLocale() }).text.length
+  const totalClass = totalLen > 11 ? 'text-headline font-extrabold' : totalLen > 8 ? 'text-title font-extrabold' : 'text-amount-chart'
   return (
     <ChartCard
       title="By category"
       table={<ValueRows rows={rows} />}
       chart={
         <>
-          <div className="relative h-56 w-full" aria-hidden>
+          <div className="relative h-64 w-full py-2" aria-hidden>
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
-                <Pie data={data} dataKey="total" nameKey="cat.name" innerRadius="62%" outerRadius="92%" stroke="var(--surface)" strokeWidth={2} isAnimationActive={anim} startAngle={90} endAngle={-270}>
+                <Pie data={data} dataKey="total" nameKey="cat.name" innerRadius="74%" outerRadius="92%" stroke="var(--surface)" strokeWidth={2} isAnimationActive={anim} startAngle={90} endAngle={-270}>
                   {data.map((d) => (
                     <Cell key={String(d.id)} fill={`var(--cat-${d.cat.color})`} style={{ fill: `var(--cat-${d.cat.color})` }} />
                   ))}
                 </Pie>
               </PieChart>
             </ResponsiveContainer>
-            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+            <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5 px-8 text-center">
               <span className="text-label uppercase text-muted">Total</span>
-              <Amount minor={s.total} currency={s.currency} className="text-amount-chart" />
+              <Amount minor={s.total} currency={s.currency} className={totalClass} />
             </div>
           </div>
           <ValueRows rows={rows} />

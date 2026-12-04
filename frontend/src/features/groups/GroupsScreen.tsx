@@ -18,7 +18,7 @@ function GroupRow({ s }: { s: GroupSummary }) {
   const people = s.members.filter((m) => m.left_at === null && m.deleted_at === null).length
   return (
     <ListRow
-      to={`/groups/${s.group.id}`}
+      to={`/groups/${s.group.id}/expenses`}
       leading={<GroupAvatar group={s.group} />}
       leadingWidth={40}
       title={s.group.name}
@@ -56,7 +56,7 @@ export function GroupsScreen() {
         trailing={
           <>
             <SyncIndicator />
-            <Link to="/account" aria-label="Account" className="flex size-11 items-center justify-center rounded-full">
+            <Link to="/account" aria-label="Account" className="-mr-1.5 flex size-11 items-center justify-center rounded-full">
               <Avatar id={me.id} name={me.name} size={32} />
             </Link>
           </>

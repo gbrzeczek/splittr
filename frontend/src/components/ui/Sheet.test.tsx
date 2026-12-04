@@ -1,0 +1,142 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Sheet } from './Sheet'
+
+afterEach(() => {
+  cleanup()
+  document.documentElement.style.overflow = ''
+  document.body.style.overflow = ''
+})
+
+function touchEvent(type: 'touchstart' | 'touchmove' | 'touchend', x: number, y: number) {
+  const e = new Event(type, { bubbles: true, cancelable: true })
+  const touch = { clientX: x, clientY: y }
+  Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [touch] })
+  return e
+}
+
+describe('Sheet', () => {
+  it('locks background scroll while open and restores on close', () => {
+    const { rerender } = render(
+      <Sheet open onClose={() => {}} title="Payment">
+        <p>Body</p>
+      </Sheet>,
+    )
+    expect(document.documentElement.style.overflow).toBe('hidden')
+    expect(document.body.style.overflow).toBe('hidden')
+
+    rerender(
+      <Sheet open={false} onClose={() => {}} title="Payment">
+        <p>Body</p>
+      </Sheet>,
+    )
+    expect(document.documentElement.style.overflow).toBe('')
+    expect(document.body.style.overflow).toBe('')
+  })
+
+  it('dismisses when swiping down from the title header area', () => {
+    const onClose = vi.fn()
+    render(
+      <Sheet open onClose={onClose} title="Record a payment">
+        <p>Form</p>
+      </Sheet>,
+    )
+    const heading = screen.getByRole('heading', { name: 'Record a payment' })
+    fireEvent.pointerDown(heading, { pointerId: 1, pointerType: 'touch', clientY: 100 })
+    fireEvent.pointerMove(heading, { pointerId: 1, pointerType: 'touch', clientY: 220 })
+    fireEvent.pointerUp(heading, { pointerId: 1, pointerType: 'touch', clientY: 220 })
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not start a header drag when interacting with headerAction buttons', () => {
+    const onClose = vi.fn()
+    const onScan = vi.fn()
+    render(
+      <Sheet open onClose={onClose} title="New expense" headerAction={<button type="button" onClick={onScan}>Scan receipt</button>}>
+        <p>Keypad</p>
+      </Sheet>,
+    )
+    const btn = screen.getByRole('button', { name: 'Scan receipt' })
+    fireEvent.pointerDown(btn, { pointerId: 1, pointerType: 'touch', clientY: 100 })
+    fireEvent.pointerMove(btn, { pointerId: 1, pointerType: 'touch', clientY: 240 })
+    fireEvent.pointerUp(btn, { pointerId: 1, pointerType: 'touch', clientY: 240 })
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('dismisses when pulling down from the sheet body at scrollTop 0 and prevents background scroll', () => {
+    const onClose = vi.fn()
+    render(
+      <Sheet open onClose={onClose} title="New expense">
+        <div>Content</div>
+      </Sheet>,
+    )
+    const content = screen.getByText('Content')
+    const start = touchEvent('touchstart', 150, 200)
+    const move1 = touchEvent('touchmove', 150, 220)
+    const move2 = touchEvent('touchmove', 150, 340)
+    const end = touchEvent('touchend', 150, 340)
+
+    content.dispatchEvent(start)
+    content.dispatchEvent(move1)
+    content.dispatchEvent(move2)
+    content.dispatchEvent(end)
+
+    expect(move1.defaultPrevented).toBe(true)
+    expect(move2.defaultPrevented).toBe(true)
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not dismiss when pulling down while the sheet body is scrolled down', () => {
+    const onClose = vi.fn()
+    render(
+      <Sheet open onClose={onClose} title="Payment">
+        <div>Long content</div>
+      </Sheet>,
+    )
+    const content = screen.getByText('Long content')
+    const scroller = content.parentElement!
+    Object.defineProperty(scroller, 'scrollHeight', { value: 800, configurable: true })
+    Object.defineProperty(scroller, 'clientHeight', { value: 400, configurable: true })
+    scroller.scrollTop = 48
+
+    content.dispatchEvent(touchEvent('touchstart', 150, 200))
+    const move = touchEvent('touchmove', 150, 340)
+    content.dispatchEvent(move)
+    content.dispatchEvent(touchEvent('touchend', 150, 340))
+
+    expect(move.defaultPrevented).toBe(false)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('does not dismiss on horizontal swipes inside the sheet body', () => {
+    const onClose = vi.fn()
+    render(
+      <Sheet open onClose={onClose} title="New expense">
+        <div>Chips</div>
+      </Sheet>,
+    )
+    const chips = screen.getByText('Chips')
+    chips.dispatchEvent(touchEvent('touchstart', 200, 200))
+    chips.dispatchEvent(touchEvent('touchmove', 80, 215))
+    chips.dispatchEvent(touchEvent('touchend', 80, 215))
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('asks before discarding when confirmDiscard is set and swiped down', () => {
+    const onClose = vi.fn()
+    render(
+      <Sheet open onClose={onClose} title="New expense" confirmDiscard="Discard expense?">
+        <div>Form</div>
+      </Sheet>,
+    )
+    const heading = screen.getByRole('heading', { name: 'New expense' })
+    fireEvent.pointerDown(heading, { pointerId: 1, pointerType: 'touch', clientY: 100 })
+    fireEvent.pointerMove(heading, { pointerId: 1, pointerType: 'touch', clientY: 220 })
+    fireEvent.pointerUp(heading, { pointerId: 1, pointerType: 'touch', clientY: 220 })
+
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByText('Discard expense?')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+})

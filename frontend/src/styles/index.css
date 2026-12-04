@@ -134,6 +134,15 @@
 @utility pt-safe {
   padding-top: env(safe-area-inset-top);
 }
+@utility pt-navbar {
+  padding-top: var(--navbar-top);
+}
+@utility pt-navbar-offset {
+  padding-top: calc(var(--navbar-top) + var(--navbar-h) + 4px);
+}
+@utility pt-navbar-title {
+  padding-top: calc(var(--navbar-top) + 12px);
+}
 @utility pb-safe-sheet {
   padding-bottom: calc(env(safe-area-inset-bottom) + 16px);
 }

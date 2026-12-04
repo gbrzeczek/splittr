@@ -1,5 +1,5 @@
-import { lazy, Suspense, type ReactNode } from 'react'
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+import { lazy, Suspense, useLayoutEffect, type ReactNode } from 'react'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router'
 import { ToastProvider } from './components/ui'
 import { DataProvider } from './db/DataProvider'
 import { AccountScreen } from './features/account/AccountScreen'
@@ -32,9 +32,19 @@ function PublicOnly({ children }: { children: ReactNode }) {
   return children
 }
 
+/** Resets window scroll on route changes so each screen starts at the top. */
+function ScrollToTop() {
+  const { pathname } = useLocation()
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
+  return null
+}
+
 export function App() {
   return (
     <BrowserRouter>
+      <ScrollToTop />
       <AuthProvider>
         <ToastProvider>
           <DataProvider>

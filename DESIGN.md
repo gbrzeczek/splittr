@@ -210,8 +210,8 @@ The tab bar is a floating capsule with five slots: **Expenses · Balances · [ +
 
 ### 6.3 Top navigation
 
-- **Large title** (`title-large`) under a compact bar holding the back link ("‹ Groups", `--accent`) and trailing actions (member avatar stack, sync indicator).
-- **Collapsing:** on scroll, the large title collapses into a centred inline `headline` title. The compact bar becomes sticky with the same glass recipe as the tab bar, but square-edged and full width with a bottom hairline.
+- **Large title** (`title-large`) under a fixed compact bar holding the back link ("‹ Groups", `--accent`) and trailing actions (member avatar stack, sync indicator). On root screens without a back link (Groups, Guest View), trailing actions sit inline with the large title and move into the collapsed glass bar on scroll.
+- **Collapsing:** on scroll, the large title collapses into a centred inline `headline` title in the fixed compact bar, which switches to the glass recipe, square-edged and full width with a bottom hairline.
 - **Trip subtitle** under the large title, in `subhead` muted: "Trip · Jun 12–18 · Day 3 of 7".
 
 ### 6.4 App structure
@@ -338,7 +338,7 @@ Reached from **More → Expenses → Activity** (and *History* on an expense, or
 
 An **Expenses** group above Members: Categories (sheet listing this group's categories, then the built-ins; the category form has a name, a 5-column icon grid and the 8 color swatches as 44px circles), Recurring expenses (sheet with each rule's title, amount, "Every month · next on SAT, JAN 31", and Pause/Resume + Stop) and Activity.
 
-Below Expenses: an **Import and export** group ("Summary card" with `image`, opening the card preview sheet; "Spreadsheet (CSV)" with `file-spreadsheet`, which shares or downloads at once; "Import from Splitwise" with `file-input`, opening the import sheet; footer "Done on this phone, so both work offline too.") and a **Notifications** group with one row, "Notify me about this group" (`bell`) and a trailing Switch (§7.20). The **summary card sheet** (large detent) shows the image at 4:5 on `--surface-2` ("Making the card…" while drawing), a caption saying what's in it, a secondary "Save image" and the `lg` primary "Share" (just "Save image" without Web Share). The **Splitwise import sheet** (large detent, asks before discarding a loaded file) starts with how to export from Splitwise and an `lg` primary "Choose CSV file" (`file-up`); once a file is read, that becomes a secondary "Choose another file" and the sheet shows the file's counts, a "Who's who" section with a SelectField per person column (members, "(you)" on mine, or "New person: <name>"), "What will be added" (counts, rows already in the group, new placeholders), a `--positive` line per currency when the balances match Splitwise's totals (a warning callout when they don't), a collapsible list of rows that can't be imported, a caption on how multi-payer rows are rebuilt, and the `lg` primary "Import N rows" ("Nothing new to import", disabled, when there's nothing). Errors use the warning callout.
+Below Expenses: an **Import and export** group ("Summary card" with `image`, opening the card preview sheet; "Spreadsheet (CSV)" with `file-spreadsheet`, which shares or downloads at once; "Import from Splitwise" with `file-input`, opening the import sheet; footer "Done on this phone, so both work offline too.") and a **Notifications** group with one row, "Notify me about this group" (`bell`) and a trailing Switch (§7.20). The **summary card sheet** (large detent) shows the image at 4:5 on `--surface-2` ("Making the card…" while drawing), a caption saying what's in it, a secondary "Save image" and the `lg` primary "Share" (just "Save image" without Web Share). The **Splitwise import sheet** (large detent, asks before discarding a loaded file) starts with how to export from Splitwise and an `lg` primary "Choose CSV file" (`file-up`); once a file is read, that becomes a secondary "Choose another file" and the sheet shows the file's counts, a "Who's who" section with a SelectField per person column (members, "(you)" on mine, or "New person: <name>") plus an optional "That's me" toggle chip on each person row, "What will be added" (counts, rows already in the group, new placeholders), a `--positive` line per currency when the balances match Splitwise's totals (a warning callout when they don't), a collapsible list of rows that can't be imported, a caption on how multi-payer rows are rebuilt, and the `lg` primary "Import N rows" ("Nothing new to import", disabled, when there's nothing). Errors use the warning callout.
 
 ### 7.9d Payment details (Account)
 
@@ -362,7 +362,7 @@ A **Payment details** group on Account lists my handles (`wallet` icon, label, v
 ### 7.12 Bottom sheets
 
 - **Shape:** `--surface` with `--r-xl` top corners, a 36×5 grabber in `--border`, and `--scrim` behind.
-- **Detents:** medium (≈ 60%) and large (full height minus 12px). Drag down or tap the scrim to dismiss. If the form has unsaved input, dismissing asks inside the sheet ("Discard expense?").
+- **Detents:** medium (≈ 60%) and large (full height minus 12px). Drag down from the grabber/header or pull down from the top of the sheet body, or tap the scrim to dismiss; page scrolling is locked behind open sheets. If the form has unsaved input, dismissing asks inside the sheet ("Discard expense?").
 - **Bottom padding:** `env(safe-area-inset-bottom) + 16px`. The commit button is always the last element.
 - **Add button:** hidden while any sheet is open.
 
@@ -450,7 +450,7 @@ The Charts tab, top to bottom: a currency SegmentedControl when the group has se
 - **Colors:** series use the category colors in §2.4. Members use avatar colors.
 - **Gridlines and axes:** horizontal gridlines only, 1px `--border`. Axis text is `caption` in `--text-muted`, with no axis lines.
 - **Bars:** By person is a horizontal bar per person in their avatar color, end corners 4px radius, 60% band width; names on the left in `caption` muted.
-- **Donut:** 2px `--surface` stroke between slices, starting at 12 o'clock, with a "TOTAL" `label` and the total in `amount-chart` in the centre.
+- **Donut:** 2px `--surface` stroke between slices, starting at 12 o'clock, with a thin ring (`74%`–`92%`) so the centred "TOTAL" `label` and total in `amount-chart` (stepping down to `title`/`headline` for long totals) have generous breathing room inside the ring.
 - **Daily burn line:** 2px `--accent` monotone line, a 12%-opacity area fill, and an emphasized 5px endpoint dot (with a 2px `--surface` ring) on the last point. The personal *spent by me* series is a dashed `--text-muted` line. Y-axis ticks are compact currency ("$1.2K"); days without spend are plotted as zero. A caption names the biggest day.
 - **Motion:** charts animate in briefly; under `prefers-reduced-motion` they don't animate.
 - **Tooltips:** `--surface`, `--r-md`, popover shadow, tabular figures.

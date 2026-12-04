@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { expenseKey, mapCategory, parseCsv, parseMinor, parseSplitwise, paymentKey, planImport, suggestColumns, SplitwiseFormatError } from './splitwise'
+import { expenseKey, mapCategory, parseCsv, parseMinor, parseSplitwise, paymentKey, planImport, suggestColumns, toggleColumnMe, SplitwiseFormatError } from './splitwise'
 
 const EXPORT = [
   '﻿Date,Description,Category,Cost,Currency,Ana Lopez,Ben,Cleo',
@@ -93,5 +93,16 @@ describe('splitwise import', () => {
       { id: 'm3', display_name: 'Zoë' },
     ]
     expect(suggestColumns(['Ana Lopez', 'Ben', 'Zoe', 'Dan'], members)).toEqual(['m1', 'm2', 'm3', null])
+  })
+
+  it('toggles "That\'s me" on a column, moving or unsetting cleanly', () => {
+    // Claim an unmatched column as me.
+    expect(toggleColumnMe([null, 'm2', null], 0, 'me')).toEqual(['me', 'm2', null])
+    // Switching "That's me" to another column clears the previous claim while keeping other members.
+    expect(toggleColumnMe(['me', 'm2', null], 2, 'me')).toEqual([null, 'm2', 'me'])
+    // Tapping "That's me" again unclaims it (optional).
+    expect(toggleColumnMe([null, 'm2', 'me'], 2, 'me')).toEqual([null, 'm2', null])
+    // Out-of-range indices leave the mapping unchanged.
+    expect(toggleColumnMe(['me', null], 5, 'me')).toEqual(['me', null])
   })
 })

@@ -45,17 +45,28 @@ export function TextField({ label, hint, error, className, id, ...rest }: TextFi
 
 export interface SelectFieldProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
   label: string
+  /** Optional control aligned with the label (e.g. a quick toggle chip). */
+  labelAction?: ReactNode
   options: Array<{ value: string; label: string }>
 }
 
-export function SelectField({ label, options, className, id, ...rest }: SelectFieldProps) {
+export function SelectField({ label, labelAction, options, className, id, ...rest }: SelectFieldProps) {
   const auto = useId()
   const selectId = id ?? auto
   return (
     <div className={cx('flex flex-col gap-1.5', className)}>
-      <label htmlFor={selectId} className="text-subhead font-semibold">
-        {label}
-      </label>
+      {labelAction ? (
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor={selectId} className="min-w-0 truncate text-subhead font-semibold">
+            {label}
+          </label>
+          {labelAction}
+        </div>
+      ) : (
+        <label htmlFor={selectId} className="text-subhead font-semibold">
+          {label}
+        </label>
+      )}
       <select
         id={selectId}
         className="min-h-11 w-full appearance-none rounded-md bg-surface-2 px-3 text-input text-fg outline-none focus:ring-2 focus:ring-accent focus-visible:outline-none"
