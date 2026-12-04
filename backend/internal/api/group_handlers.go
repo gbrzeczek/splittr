@@ -32,7 +32,10 @@ func (s *Server) groupFailure(w http.ResponseWriter, err error) {
 func (s *Server) optionalSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if tok := s.sessionToken(r); tok != "" {
-			if sess, user, err := s.auth.Authenticate(r.Context(), tok); err == nil {
+			if sess, user, touched, err := s.auth.Authenticate(r.Context(), tok); err == nil {
+				if touched {
+					s.setSessionCookie(w, tok)
+				}
 				r = r.WithContext(context.WithValue(r.Context(), ctxSession, &sessionInfo{sess, user}))
 			}
 		}

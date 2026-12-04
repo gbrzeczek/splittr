@@ -23,8 +23,9 @@ import (
 
 // Lifetimes.
 const (
-	SessionTTL       = 30 * 24 * time.Hour
-	sessionTouchStep = time.Hour // refresh sliding expiry at most this often
+	// SessionTTL is 1 year (safely below browsers' 400-day cookie Max-Age cap).
+	SessionTTL       = 365 * 24 * time.Hour
+	sessionTouchStep = time.Hour // refresh sliding expiry & cookie at most this often
 	MagicLinkTTL     = 15 * time.Minute
 	ceremonyTTL      = 5 * time.Minute
 )
@@ -261,30 +262,48 @@ func (s *Service) CreateSession(ctx context.Context, userID, userAgent string) (
 }
 
 // Authenticate resolves a session token to its session and user and slides
-// the expiry forward.
-func (s *Service) Authenticate(ctx context.Context, token string) (dbq.Session, dbq.User, error) {
+// the expiry forward at most once per sessionTouchStep. The returned bool
+// reports whether the session was slid forward so callers can re-issue the
+// session cookie with a fresh Max-Age.
+func (s *Service) Authenticate(ctx context.Context, token string) (dbq.Session, dbq.User, bool, error) {
 	if token == "" || len(token) > 128 {
-		return dbq.Session{}, dbq.User{}, ErrNoSession
+		return dbq.Session{}, dbq.User{}, false, ErrNoSession
 	}
 	now := s.nowMs()
 	sess, err := s.q.GetSessionByTokenHash(ctx, dbq.GetSessionByTokenHashParams{TokenHash: HashToken(token), ExpiresAt: now})
 	if errors.Is(err, sql.ErrNoRows) {
-		return dbq.Session{}, dbq.User{}, ErrNoSession
+		return dbq.Session{}, dbq.User{}, false, ErrNoSession
 	}
 	if err != nil {
-		return dbq.Session{}, dbq.User{}, err
+		return dbq.Session{}, dbq.User{}, false, err
 	}
+	touched := false
 	if now-sess.LastSeenAt > sessionTouchStep.Milliseconds() {
 		sess.LastSeenAt, sess.ExpiresAt = now, now+SessionTTL.Milliseconds()
 		if err := s.q.TouchSession(ctx, dbq.TouchSessionParams{LastSeenAt: sess.LastSeenAt, ExpiresAt: sess.ExpiresAt, ID: sess.ID}); err != nil {
-			return dbq.Session{}, dbq.User{}, err
+			return dbq.Session{}, dbq.User{}, false, err
 		}
+		touched = true
 	}
 	user, err := s.q.GetUser(ctx, sess.UserID)
 	if err != nil {
-		return dbq.Session{}, dbq.User{}, err
+		return dbq.Session{}, dbq.User{}, false, err
 	}
-	return sess, user, nil
+	return sess, user, touched, nil
+}
+
+// SessionValid checks that token refers to an active, unexpired session
+// without touching last_seen_at (used by long-lived SSE streams whose response
+// headers are already flushed and cannot re-issue Set-Cookie).
+func (s *Service) SessionValid(ctx context.Context, token string) error {
+	if token == "" || len(token) > 128 {
+		return ErrNoSession
+	}
+	_, err := s.q.GetSessionByTokenHash(ctx, dbq.GetSessionByTokenHashParams{TokenHash: HashToken(token), ExpiresAt: s.nowMs()})
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNoSession
+	}
+	return err
 }
 
 // Logout ends one session.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -25,8 +26,24 @@ func (s *Server) sessionCookieName() string {
 	return "splittr_session"
 }
 
+func replaceCookie(w http.ResponseWriter, ck *http.Cookie) {
+	// Drop any earlier Set-Cookie for the same name in this response (e.g. a
+	// sliding refresh in middleware superseded by logout-all or password rotation).
+	prefix := ck.Name + "="
+	existing := w.Header().Values("Set-Cookie")
+	if len(existing) > 0 {
+		w.Header().Del("Set-Cookie")
+		for _, v := range existing {
+			if !strings.HasPrefix(v, prefix) {
+				w.Header().Add("Set-Cookie", v)
+			}
+		}
+	}
+	http.SetCookie(w, ck)
+}
+
 func (s *Server) setSessionCookie(w http.ResponseWriter, token string) {
-	http.SetCookie(w, &http.Cookie{
+	replaceCookie(w, &http.Cookie{
 		Name: s.sessionCookieName(), Value: token, Path: "/",
 		MaxAge: int(auth.SessionTTL.Seconds()), HttpOnly: true,
 		Secure: s.cfg.CookieSecure(), SameSite: http.SameSiteLaxMode,
@@ -34,7 +51,7 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, token string) {
 }
 
 func (s *Server) clearCookie(w http.ResponseWriter, name, path string) {
-	http.SetCookie(w, &http.Cookie{
+	replaceCookie(w, &http.Cookie{
 		Name: name, Value: "", Path: path, MaxAge: -1, HttpOnly: true,
 		Secure: s.cfg.CookieSecure(), SameSite: http.SameSiteLaxMode,
 	})
@@ -53,10 +70,12 @@ type sessionInfo struct {
 	user    dbq.User
 }
 
-// requireSession authenticates the request from its session cookie.
+// requireSession authenticates the request from its session cookie and
+// re-issues the cookie whenever the server slides the session expiry forward.
 func (s *Server) requireSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sess, user, err := s.auth.Authenticate(r.Context(), s.sessionToken(r))
+		tok := s.sessionToken(r)
+		sess, user, touched, err := s.auth.Authenticate(r.Context(), tok)
 		if errors.Is(err, auth.ErrNoSession) {
 			writeError(w, http.StatusUnauthorized, "unauthenticated", "Please sign in.")
 			return
@@ -64,6 +83,9 @@ func (s *Server) requireSession(next http.Handler) http.Handler {
 		if err != nil {
 			s.internal(w, err)
 			return
+		}
+		if touched {
+			s.setSessionCookie(w, tok)
 		}
 		ctx := context.WithValue(r.Context(), ctxSession, &sessionInfo{sess, user})
 		next.ServeHTTP(w, r.WithContext(ctx))
@@ -136,7 +158,7 @@ func toMe(u dbq.User) meResponse {
 // ended, and a new token is issued.
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u dbq.User) {
 	if old := s.sessionToken(r); old != "" {
-		if sess, _, err := s.auth.Authenticate(r.Context(), old); err == nil {
+		if sess, _, _, err := s.auth.Authenticate(r.Context(), old); err == nil {
 			_ = s.auth.Logout(r.Context(), sess.ID)
 		}
 	}
@@ -188,7 +210,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if tok := s.sessionToken(r); tok != "" {
-		if sess, _, err := s.auth.Authenticate(r.Context(), tok); err == nil {
+		if sess, _, _, err := s.auth.Authenticate(r.Context(), tok); err == nil {
 			if err := s.auth.Logout(r.Context(), sess.ID); err != nil {
 				s.internal(w, err)
 				return
