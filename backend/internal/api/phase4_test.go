@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/aes"
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/hkdf"
 
@@ -25,12 +27,22 @@ import (
 
 // --- private budget & mute ----------------------------------------------------
 
-func memberMut(id string, payload map[string]any) mut {
-	return mut{MutationID: id7(), EntityType: "group_member", EntityID: id, Op: "update", Payload: payload}
+func prefsMut(groupID string, payload map[string]any) mut {
+	return mut{MutationID: id7(), EntityType: "member_prefs", EntityID: groupID, Op: "update", Payload: payload}
 }
 
-// A personal budget and a group mute are private: the member's own devices
-// get them, other members never do, and the activity log doesn't record them.
+func prefsOf(p fullPull, groupID string) map[string]any {
+	for _, x := range p.MemberPrefs {
+		if x["group_id"] == groupID {
+			return x
+		}
+	}
+	return nil
+}
+
+// A personal budget and a group mute are private: only the account's own
+// devices get them. Other members' delta pulls don't even show that
+// something changed, nor do their live nudges, the activity log or guests.
 func TestBudgetAndMuteArePrivate(t *testing.T) {
 	e := newEnv(t, opts{})
 	alice, bob := e.client(), e.client()
@@ -38,59 +50,57 @@ func TestBudgetAndMuteArePrivate(t *testing.T) {
 	bob.signup("bob")
 	g := alice.createGroup("Lisbon")
 	bob.join(g.id, alice, "")
-	bobMember := myMember(bob, g.id)
+	bobCursor := bob.pullAll("since=0").Seq
 
-	res := alice.pushOK(memberMut(g.ownerMember, map[string]any{
+	res := alice.pushOK(prefsMut(g.id, map[string]any{
 		"personal_budget": map[string]any{"amount_minor": 60000, "currency": "eur"},
 		"push_muted":      true,
 	}))[0]
 	ent := res["entity"].(map[string]any)
-	if ent["personal_budget_minor"].(float64) != 60000 || ent["personal_budget_currency"] != "EUR" || ent["push_muted"] != true {
+	if ent["group_id"] != g.id || ent["personal_budget_minor"].(float64) != 60000 || ent["personal_budget_currency"] != "EUR" || ent["push_muted"] != true {
 		t.Fatalf("own entity: %v", ent)
 	}
-	if m := findMember(alice.pull(0), g.ownerMember); m["personal_budget_minor"].(float64) != 60000 || m["push_muted"] != true {
-		t.Fatalf("own pull: %v", m)
+	// My devices: in a full pull and in a delta pull.
+	if p := prefsOf(alice.pullAll("since=0"), g.id); p == nil || p["personal_budget_minor"].(float64) != 60000 {
+		t.Fatalf("own full pull: %v", p)
 	}
-	for _, m := range bob.pull(0).Members {
-		if m["id"] == g.ownerMember && (m["personal_budget_minor"] != nil || m["personal_budget_currency"] != nil || m["push_muted"] != nil) {
-			t.Fatalf("private fields leaked to another member: %v", m)
-		}
+	if p := prefsOf(alice.pullAll("since="+itoa(bobCursor)), g.id); p == nil || p["push_muted"] != true {
+		t.Fatalf("own delta pull: %v", p)
+	}
+	// Bob: nothing at all since his cursor, and nothing in a full pull.
+	d := bob.pullAll("since=" + itoa(bobCursor))
+	if len(d.Members) != 0 || len(d.MemberPrefs) != 0 || len(d.Expenses) != 0 {
+		t.Fatalf("bob's delta shows a change: %+v", d)
+	}
+	if strings.Contains(string(bob.do("GET", "/api/sync/pull?since=0", nil).raw), "60000") || len(bob.pullAll("since=0").MemberPrefs) != 0 {
+		t.Fatal("bob sees alice's prefs")
 	}
 	act := bob.do("GET", "/api/groups/"+g.id+"/activity", nil)
-	if strings.Contains(string(act.raw), "60000") || strings.Contains(string(act.raw), "EUR\"}") || strings.Contains(string(act.raw), "muted") {
+	if strings.Contains(string(act.raw), "60000") || strings.Contains(string(act.raw), "member_prefs") || strings.Contains(string(act.raw), "muted") {
 		t.Fatalf("activity log mentions private settings: %s", act.raw)
 	}
-	for _, x := range act.body["entries"].([]any) {
-		if en := x.(map[string]any); en["entity_id"] == g.ownerMember && en["action"] == "update" {
-			t.Fatalf("private change audited: %v", en)
-		}
-	}
 
-	// Nobody sets another member's budget or mute, placeholders included.
-	ghost := alice.addGhost(g.id, "Ola")
-	for _, target := range []string{bobMember, ghost} {
-		for _, p := range []map[string]any{{"personal_budget": map[string]any{"amount_minor": 1, "currency": "EUR"}}, {"push_muted": true}} {
-			r := alice.push(memberMut(target, p))[0]
-			if r["status"] != "rejected" || r["error"].(map[string]any)["code"] != "forbidden" {
-				t.Fatalf("setting %v on %s: %v", p, target, r)
-			}
-		}
+	// Only members set prefs for a group; invalid budgets are rejected;
+	// null clears the budget and leaves the mute.
+	carol := e.client()
+	carol.signup("carol")
+	if r := carol.push(prefsMut(g.id, map[string]any{"push_muted": true}))[0]; r["status"] != "rejected" || r["entity"] != nil {
+		t.Fatalf("non-member: %v", r)
 	}
-	// Invalid budgets are rejected; null clears it.
 	for _, b := range []map[string]any{{"amount_minor": 0, "currency": "EUR"}, {"amount_minor": 5, "currency": "XX"}, {"amount_minor": -5, "currency": "EUR"}} {
-		if r := alice.push(memberMut(g.ownerMember, map[string]any{"personal_budget": b}))[0]; r["status"] != "rejected" {
+		if r := alice.push(prefsMut(g.id, map[string]any{"personal_budget": b}))[0]; r["status"] != "rejected" {
 			t.Fatalf("budget %v accepted: %v", b, r)
 		}
 	}
-	ent = alice.pushOK(memberMut(g.ownerMember, map[string]any{"personal_budget": nil}))[0]["entity"].(map[string]any)
-	if ent["personal_budget_minor"] != nil || ent["personal_budget_currency"] != nil {
+	ent = alice.pushOK(prefsMut(g.id, map[string]any{"personal_budget": nil}))[0]["entity"].(map[string]any)
+	if ent["personal_budget_minor"] != nil || ent["personal_budget_currency"] != nil || ent["push_muted"] != true {
 		t.Fatalf("budget not cleared: %v", ent)
 	}
-	// The guest view never carries private fields.
+	// The guest view never carries private settings.
 	if r := alice.do("POST", "/api/groups/"+g.id+"/guest-link", map[string]any{}); r.status == 200 {
 		u := r.body["url"].(string)
 		gv := e.client().do("GET", "/api/guest/"+u[strings.LastIndex(u, "/")+1:], nil)
-		if gv.status != 200 || strings.Contains(string(gv.raw), "budget") || strings.Contains(string(gv.raw), "push_muted") {
+		if gv.status != 200 || strings.Contains(string(gv.raw), "budget") || strings.Contains(string(gv.raw), "muted") {
 			t.Fatalf("guest view leaks private fields: %s", gv.raw)
 		}
 	}
@@ -279,7 +289,7 @@ func TestPushDelivery(t *testing.T) {
 	}
 
 	// Bob mutes the group; Cleo's browser dropped her subscription.
-	bob.pushOK(memberMut(bobM, map[string]any{"push_muted": true}))
+	bob.pushOK(prefsMut(g.id, map[string]any{"push_muted": true}))
 	svc.gone["/c"] = true
 	events = nil
 	alice.pushOK(mut{MutationID: id7(), EntityType: "expense", EntityID: xid, Op: "update", BaseVersion: 1, Payload: map[string]any{"title": "Dinner out"}})
@@ -294,7 +304,7 @@ func TestPushDelivery(t *testing.T) {
 	}
 
 	// A payment: Bob unmutes, Alice records Bob paying her.
-	bob.pushOK(memberMut(bobM, map[string]any{"push_muted": false}))
+	bob.pushOK(prefsMut(g.id, map[string]any{"push_muted": false}))
 	events = nil
 	alice.pushOK(mut{MutationID: id7(), EntityType: "settlement", EntityID: id7(), Op: "create", Payload: map[string]any{
 		"group_id": g.id, "from_member_id": bobM, "to_member_id": g.ownerMember, "original_amount_minor": 450,
@@ -350,5 +360,58 @@ func TestPushSubscriptionValidation(t *testing.T) {
 	}
 	if r := alice.do("PUT", "/api/push/subscription", map[string]any{"endpoint": "https://fcm.googleapis.com/y", "keys": map[string]string{"p256dh": "short", "auth": "x"}}); r.status != 422 {
 		t.Fatalf("bad keys accepted: %d", r.status)
+	}
+}
+
+// Changing my private settings nudges my other devices only.
+func TestPrefsNudgeOnlyTheirOwner(t *testing.T) {
+	e := newEnv(t, opts{})
+	alice, alice2, bob := e.client(), e.client(), e.client()
+	alice.signup("alice")
+	bob.signup("bob")
+	g := alice.createGroup("Flat")
+	bob.join(g.id, alice, "")
+	alice2.http.Jar = alice.http.Jar // a second device of Alice's
+
+	stream := func(c *client) (chan string, func()) {
+		ctx, cancel := context.WithCancel(context.Background())
+		req, _ := http.NewRequestWithContext(ctx, "GET", e.srv.URL+"/api/events", nil)
+		res, err := c.http.Do(req)
+		if err != nil || res.StatusCode != 200 {
+			t.Fatalf("events: %v", err)
+		}
+		out := make(chan string, 8)
+		go func() {
+			r := bufio.NewReader(res.Body)
+			for {
+				line, err := r.ReadString('\n')
+				if err != nil {
+					return
+				}
+				if strings.HasPrefix(line, "data: ") {
+					out <- line
+				}
+			}
+		}()
+		return out, func() { cancel(); res.Body.Close() }
+	}
+	mine, closeMine := stream(alice2)
+	defer closeMine()
+	bobs, closeBob := stream(bob)
+	defer closeBob()
+
+	alice.pushOK(prefsMut(g.id, map[string]any{"push_muted": true}))
+	select {
+	case line := <-mine:
+		if !strings.Contains(line, g.id) {
+			t.Fatalf("nudge: %s", line)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("my other device wasn't nudged")
+	}
+	select {
+	case line := <-bobs:
+		t.Fatalf("another member was nudged about my settings: %s", line)
+	case <-time.After(300 * time.Millisecond):
 	}
 }

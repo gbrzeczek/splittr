@@ -56,7 +56,8 @@ SELECT ps.id, ps.user_id, ps.endpoint, ps.p256dh, ps.auth, gm.id AS member_id
 FROM push_subscriptions ps
 JOIN group_members gm ON gm.user_id = ps.user_id
 JOIN sessions s ON s.id = ps.session_id
-WHERE gm.group_id = ? AND gm.left_at IS NULL AND gm.deleted_at IS NULL AND gm.push_muted = 0
+LEFT JOIN member_prefs mp ON mp.user_id = gm.user_id AND mp.group_id = gm.group_id
+WHERE gm.group_id = ? AND gm.left_at IS NULL AND gm.deleted_at IS NULL AND COALESCE(mp.push_muted, 0) = 0
   AND ps.user_id != ? AND s.expires_at > ?
 `
 

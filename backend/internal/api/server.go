@@ -48,6 +48,9 @@ func New(cfg config.Config, a *auth.Service, g *groups.Service, p *push.Dispatch
 		inviteMailLimiter: newRateLimiter(20, 24*time.Hour),
 	}
 	g.Notify = s.notifyGroup
+	g.NotifyUser = func(userID, groupID string, seq int64) {
+		s.hub.publish([]string{userID}, nudge{GroupID: groupID, Seq: seq})
+	}
 	if p.Enabled() {
 		g.Alert = p.Enqueue
 	}

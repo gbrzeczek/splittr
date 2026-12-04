@@ -9,6 +9,7 @@ import type {
   Group,
   GroupKind,
   Member,
+  MemberPrefs,
   Op,
   OutboxEntry,
   RecurringRule,
@@ -23,7 +24,7 @@ import { uuidv7 } from './uuid'
 /** Fired after a write is queued, so the sync engine can push soon. */
 export const outboxEvents = new EventTarget()
 
-export type Entity = Group | Member | Expense | Settlement | Category | RecurringRule | Attachment
+export type Entity = Group | Member | Expense | Settlement | Category | RecurringRule | Attachment | MemberPrefs
 
 const splitEntries = (v: unknown) =>
   ((v as Array<{ member_id: string; input: number }>) ?? []).map((x) => ({ member_id: x.member_id, input: x.input, amount_minor: 0 }))
@@ -122,13 +123,23 @@ export function applyMutation(current: Entity | undefined, e: OutboxEntry): Enti
       user_id: null,
       display_name: p.display_name as string,
       role: 'member',
-      personal_budget_minor: null,
       joined_at: e.created_at,
       left_at: null,
       version: 0,
       updated_at: e.created_at,
       deleted_at: null,
     } satisfies Member
+  }
+  if (e.entity_type === 'member_prefs') {
+    // Settings exist implicitly (defaults) until first changed.
+    const prefs: MemberPrefs = { ...((current as MemberPrefs | undefined) ?? defaultPrefs(e.entity_id)) }
+    if ('personal_budget' in p) {
+      const bud = p.personal_budget as { amount_minor: number; currency: string } | null
+      prefs.personal_budget_minor = bud ? bud.amount_minor : null
+      prefs.personal_budget_currency = bud ? bud.currency : null
+    }
+    if ('push_muted' in p) prefs.push_muted = p.push_muted as boolean
+    return prefs
   }
   if (!current) return current
   if (e.op === 'delete') return { ...current, deleted_at: e.created_at }
@@ -159,12 +170,6 @@ export function applyMutation(current: Entity | undefined, e: OutboxEntry): Enti
   const m = { ...(current as Member) }
   if ('display_name' in p) m.display_name = p.display_name as string
   if (p.left === true && m.left_at === null) m.left_at = e.created_at
-  if ('personal_budget' in p) {
-    const b = p.personal_budget as { amount_minor: number; currency: string } | null
-    m.personal_budget_minor = b ? b.amount_minor : null
-    m.personal_budget_currency = b ? b.currency : null
-  }
-  if ('push_muted' in p) m.push_muted = p.push_muted as boolean
   return m
 }
 
@@ -209,7 +214,6 @@ export function createGroup(db: SplittrDB, me: { id: string; name: string }, inp
       user_id: me.id,
       display_name: me.name,
       role: 'owner',
-      personal_budget_minor: null,
       joined_at: now,
       left_at: null,
       version: 0,
@@ -259,21 +263,22 @@ export function removeGhost(db: SplittrDB, member: Member): Promise<void> {
   return write(db, () => queue(db, { entity_type: 'group_member', entity_id: member.id, group_id: member.group_id, op: 'delete', payload: {} }))
 }
 
+/** My settings for a group before I change any. */
+export function defaultPrefs(groupId: string): MemberPrefs {
+  return { group_id: groupId, personal_budget_minor: null, personal_budget_currency: null, push_muted: false, version: 0, updated_at: 0 }
+}
+
 /**
  * Sets (or clears, with null) my private budget for a group (SPEC §1.4).
  * Only my own devices ever see it.
  */
-export function setBudget(db: SplittrDB, me: Member, budget: { amount_minor: number; currency: string } | null): Promise<void> {
-  return write(db, () =>
-    queue(db, { entity_type: 'group_member', entity_id: me.id, group_id: me.group_id, op: 'update', payload: { personal_budget: budget } }),
-  )
+export function setBudget(db: SplittrDB, groupId: string, budget: { amount_minor: number; currency: string } | null): Promise<void> {
+  return write(db, () => queue(db, { entity_type: 'member_prefs', entity_id: groupId, group_id: groupId, op: 'update', payload: { personal_budget: budget } }))
 }
 
 /** Mutes or unmutes a group's notifications for my account (SPEC §1.5). */
-export function setGroupMuted(db: SplittrDB, me: Member, muted: boolean): Promise<void> {
-  return write(db, () =>
-    queue(db, { entity_type: 'group_member', entity_id: me.id, group_id: me.group_id, op: 'update', payload: { push_muted: muted } }),
-  )
+export function setGroupMuted(db: SplittrDB, groupId: string, muted: boolean): Promise<void> {
+  return write(db, () => queue(db, { entity_type: 'member_prefs', entity_id: groupId, group_id: groupId, op: 'update', payload: { push_muted: muted } }))
 }
 
 /** Soft-leave (SPEC §1.1): the member row stays for history. */

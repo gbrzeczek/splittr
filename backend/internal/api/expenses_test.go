@@ -74,6 +74,7 @@ type fullPull struct {
 	RecurringRules []map[string]any `json:"recurring_rules"`
 	Attachments    []map[string]any `json:"attachments"`
 	Members        []map[string]any `json:"members"`
+	MemberPrefs    []map[string]any `json:"member_prefs"`
 	FX             *fx.Table        `json:"fx"`
 }
 

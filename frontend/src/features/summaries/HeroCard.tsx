@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { Amount, Button, ProgressBar, Sheet, TextField } from '../../components/ui'
 import { useData } from '../../db/DataProvider'
 import { setBudget } from '../../db/mutations'
-import type { Member } from '../../db/types'
+import type { MemberPrefs } from '../../db/types'
 import { userLocale } from '../../lib/locale'
 import { amountInput, formatAmount, parseAmount } from '../../lib/money'
 import type { GroupDetail } from '../groups/queries'
@@ -36,12 +36,12 @@ function perDayLabel(minor: number, currency: string): string {
  */
 export function HeroCard({ detail, summaries }: { detail: GroupDetail; summaries: CurrencySummary[] }) {
   const [editing, setEditing] = useState(false)
-  const { me, group } = detail
+  const { group, prefs } = detail
   const main = summaries.find((s) => s.currency === group.default_currency) ?? summaries[0]
   const currency = main?.currency ?? group.default_currency
   const others = summaries.filter((s) => s !== main && s.spentByMe !== 0)
-  const budget = me.personal_budget_minor ?? null
-  const budgetCurrency = me.personal_budget_currency ?? currency
+  const budget = prefs.personal_budget_minor
+  const budgetCurrency = prefs.personal_budget_currency ?? currency
   const budgetSpent = summaries.find((s) => s.currency === budgetCurrency)?.spentByMe ?? 0
   const locale = userLocale()
   return (
@@ -70,16 +70,16 @@ export function HeroCard({ detail, summaries }: { detail: GroupDetail; summaries
           Set a private budget
         </Button>
       )}
-      <BudgetSheet open={editing} onClose={() => setEditing(false)} me={me} currency={budgetCurrency} />
+      <BudgetSheet open={editing} onClose={() => setEditing(false)} prefs={prefs} currency={budgetCurrency} />
     </section>
   )
 }
 
 /** Sets or removes my private budget (only my devices ever see it). */
-export function BudgetSheet({ open, onClose, me, currency }: { open: boolean; onClose: () => void; me: Member; currency: string }) {
+export function BudgetSheet({ open, onClose, prefs, currency }: { open: boolean; onClose: () => void; prefs: MemberPrefs; currency: string }) {
   const { db } = useData()
   const locale = userLocale()
-  const initial = me.personal_budget_minor != null ? amountInput(me.personal_budget_minor, currency, locale) : ''
+  const initial = prefs.personal_budget_minor != null ? amountInput(prefs.personal_budget_minor, currency, locale) : ''
   const [text, setText] = useState(initial)
   const [error, setError] = useState<string>()
   const [wasOpen, setWasOpen] = useState(open)
@@ -97,7 +97,7 @@ export function BudgetSheet({ open, onClose, me, currency }: { open: boolean; on
       setError('Enter an amount above zero.')
       return
     }
-    await setBudget(db, me, { amount_minor: v, currency })
+    await setBudget(db, prefs.group_id, { amount_minor: v, currency })
     onClose()
   }
   return (
@@ -113,11 +113,11 @@ export function BudgetSheet({ open, onClose, me, currency }: { open: boolean; on
           error={error}
           hint="Only you can see this. It's compared with what you spent in this group: your share of expenses, not payments."
         />
-        {me.personal_budget_minor != null && (
+        {prefs.personal_budget_minor != null && (
           <Button
             variant="destructive"
             onClick={async () => {
-              await setBudget(db, me, null)
+              await setBudget(db, prefs.group_id, null)
               onClose()
             }}
           >

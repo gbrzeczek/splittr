@@ -137,19 +137,16 @@ type GroupInvite struct {
 }
 
 type GroupMember struct {
-	ID                     string
-	GroupID                string
-	UserID                 sql.NullString
-	DisplayName            string
-	Role                   string
-	PersonalBudgetMinor    sql.NullInt64
-	JoinedAt               int64
-	LeftAt                 sql.NullInt64
-	Version                int64
-	UpdatedAt              int64
-	DeletedAt              sql.NullInt64
-	PersonalBudgetCurrency sql.NullString
-	PushMuted              int64
+	ID          string
+	GroupID     string
+	UserID      sql.NullString
+	DisplayName string
+	Role        string
+	JoinedAt    int64
+	LeftAt      sql.NullInt64
+	Version     int64
+	UpdatedAt   int64
+	DeletedAt   sql.NullInt64
 }
 
 type LoginThrottle struct {
@@ -172,6 +169,16 @@ type MagicLink struct {
 type MailQuotum struct {
 	Day  string
 	Sent int64
+}
+
+type MemberPref struct {
+	UserID                 string
+	GroupID                string
+	PersonalBudgetMinor    sql.NullInt64
+	PersonalBudgetCurrency sql.NullString
+	PushMuted              int64
+	Version                int64
+	UpdatedAt              int64
 }
 
 type Passkey struct {
@@ -248,6 +255,7 @@ type SyncLog struct {
 	MutationID  sql.NullString
 	ActorUserID sql.NullString
 	CreatedAt   int64
+	UserID      sql.NullString
 }
 
 type User struct {

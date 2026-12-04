@@ -1,7 +1,7 @@
 import { ApiError, api } from '../lib/api'
 import type { SplittrDB } from './database'
 import { applyMutation, outboxEvents, type Entity } from './mutations'
-import type { Attachment, Category, EntityType, Expense, FxTable, Group, Member, OutboxEntry, RecurringRule, Settlement } from './types'
+import type { Attachment, Category, EntityType, Expense, FxTable, Group, Member, MemberPrefs, OutboxEntry, RecurringRule, Settlement } from './types'
 
 // Sync engine (SPEC §5.1): pushes the outbox, then pulls deltas by seq.
 // Server copies are rebased under still-queued local edits, so the screen
@@ -28,6 +28,8 @@ export interface PullResult {
   categories?: Category[]
   recurring_rules?: RecurringRule[]
   attachments?: Attachment[]
+  /** My private settings per group. */
+  member_prefs?: MemberPrefs[]
   /** Present when the server's exchange-rate table is newer than ours. */
   fx?: FxTable
 }
@@ -67,6 +69,7 @@ function isOffline(e: unknown) {
 export async function purgeGroup(db: SplittrDB, groupId: string) {
   await db.groups.delete(groupId)
   await db.photos.delete(groupId)
+  await db.prefs.delete(groupId)
   for (const t of [db.members, db.outbox, db.expenses, db.settlements, db.categories, db.recurring, db.attachments, db.blobs]) {
     await (t as typeof db.members).where('group_id').equals(groupId).delete()
   }
@@ -103,6 +106,7 @@ export async function applyPull(db: SplittrDB, p: PullResult) {
     for (const x of p.settlements ?? []) await reconcile(db, 'settlement', x.id, x)
     for (const x of p.recurring_rules ?? []) await reconcile(db, 'recurring_rule', x.id, x)
     for (const x of p.attachments ?? []) await reconcile(db, 'attachment', x.id, x)
+    for (const x of p.member_prefs ?? []) await reconcile(db, 'member_prefs', x.group_id, x)
     // Groups we no longer belong to (left, or deleted membership) go away,
     // except ones created here that are still waiting to be pushed.
     const keep = new Set(p.group_ids)

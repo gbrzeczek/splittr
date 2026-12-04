@@ -232,11 +232,11 @@ async function setTheme(page, groupUrl, theme) {
   if ((await mute.getAttribute('aria-checked')) !== 'true') throw new Error('group should notify by default')
   await mute.click()
   await waitOutbox(page)
-  const mine = await page.evaluate(async () => {
-    const me = await (await fetch('/api/me')).json()
-    return (await (await fetch('/api/sync/pull?since=0')).json()).members.find((m) => m.user_id === me.id)
-  })
-  if (mine.push_muted !== true || mine.personal_budget_minor !== 4000) throw new Error('member prefs: ' + JSON.stringify(mine))
+  const prefs = await page.evaluate(async (gid) => {
+    const p = await (await fetch('/api/sync/pull?since=0')).json()
+    return { prefs: p.member_prefs.find((x) => x.group_id === gid), member: p.members.find((m) => m.group_id === gid) }
+  }, groupUrl.split('/').pop())
+  if (prefs.prefs?.push_muted !== true || prefs.prefs?.personal_budget_minor !== 4000 || 'personal_budget_minor' in prefs.member) throw new Error('member prefs: ' + JSON.stringify(prefs))
   log('group mute + budget synced (private to me)')
 
   // Guest view gets charts without "me".

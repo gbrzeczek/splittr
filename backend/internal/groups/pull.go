@@ -27,6 +27,8 @@ type PullResult struct {
 	Categories     []Category      `json:"categories"`
 	RecurringRules []RecurringRule `json:"recurring_rules"`
 	Attachments    []Attachment    `json:"attachments"`
+	// MemberPrefs are my own private settings per group.
+	MemberPrefs []MemberPrefs `json:"member_prefs"`
 	// FX is the cached exchange-rate table, set by the API layer when the
 	// client's copy is older (see fx.Table).
 	FX any `json:"fx,omitempty"`
@@ -52,7 +54,7 @@ func (s *Service) Pull(ctx context.Context, userID string, since int64) (PullRes
 	out := PullResult{
 		Seq: upto, GroupIDs: []string{}, Groups: []Group{}, Members: []Member{},
 		Expenses: []Expense{}, Settlements: []Settlement{}, Categories: []Category{},
-		RecurringRules: []RecurringRule{}, Attachments: []Attachment{},
+		RecurringRules: []RecurringRule{}, Attachments: []Attachment{}, MemberPrefs: []MemberPrefs{},
 	}
 	pay := paymentCache{}
 	var delta []string
@@ -89,11 +91,16 @@ func (s *Service) Pull(ctx context.Context, userID string, since int64) (PullRes
 		if err := s.fullGroupData(ctx, q, g.ID, &out); err != nil {
 			return PullResult{}, err
 		}
+		if p, err := q.GetMemberPrefs(ctx, dbq.GetMemberPrefsParams{UserID: userID, GroupID: g.ID}); err == nil {
+			out.MemberPrefs = append(out.MemberPrefs, toPrefs(p))
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return PullResult{}, err
+		}
 	}
 	if len(delta) == 0 {
 		return out, nil
 	}
-	changes, err := q.ListChangesSince(ctx, dbq.ListChangesSinceParams{Seq: since, Seq_2: upto, GroupIds: delta, Limit: maxPullChanges})
+	changes, err := q.ListChangesSince(ctx, dbq.ListChangesSinceParams{Seq: since, Seq_2: upto, UserID: optStr(userID), GroupIds: delta, Limit: maxPullChanges})
 	if err != nil {
 		return PullResult{}, err
 	}
@@ -158,6 +165,13 @@ func (s *Service) Pull(ctx context.Context, userID string, since int64) (PullRes
 				return PullResult{}, err
 			}
 			out.RecurringRules = append(out.RecurringRules, toRecurring(r))
+		case EntityPrefs:
+			// Listed only for its own account (sync_log.user_id).
+			p, err := loadPrefs(ctx, q, userID, c.GroupID)
+			if err != nil {
+				return PullResult{}, err
+			}
+			out.MemberPrefs = append(out.MemberPrefs, p)
 		case EntityAttachment:
 			a, err := q.GetAttachment(ctx, c.EntityID)
 			if errors.Is(err, sql.ErrNoRows) {

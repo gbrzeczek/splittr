@@ -236,7 +236,7 @@ export function GroupMoreTab({ detail }: { detail: GroupDetail }) {
           leading={icon(Bell)}
           leadingWidth={20}
           title="Notify me about this group"
-          trailing={<Switch label="Notify me about this group" checked={!me.push_muted} onChange={(on) => void setGroupMuted(db, me, !on)} />}
+          trailing={<Switch label="Notify me about this group" checked={!detail.prefs.push_muted} onChange={(on) => void setGroupMuted(db, group.id, !on)} />}
         />
       </ListGroup>
 

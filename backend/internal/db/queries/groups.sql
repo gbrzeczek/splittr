@@ -120,8 +120,8 @@ INSERT INTO audit_events (group_id, entity_type, entity_id, action, actor_user_i
 VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: InsertSyncLog :one
-INSERT INTO sync_log (group_id, entity_type, entity_id, mutation_id, actor_user_id, created_at)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO sync_log (group_id, entity_type, entity_id, mutation_id, actor_user_id, created_at, user_id)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 RETURNING seq;
 
 -- name: GetSyncLogByMutation :one
@@ -141,7 +141,8 @@ SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM sync_log;
 SELECT entity_type, entity_id, group_id, CAST(MAX(seq) AS INTEGER) AS seq FROM sync_log
 -- (Positional parameters only: sqlc numbers named ones, which clashes with
 -- the expanded slice.)
-WHERE seq > ? AND seq <= ? AND group_id IN (sqlc.slice('group_ids'))
+-- Private rows (user_id set) are only for that account.
+WHERE seq > ? AND seq <= ? AND (user_id IS NULL OR user_id = ?) AND group_id IN (sqlc.slice('group_ids'))
 GROUP BY entity_type, entity_id, group_id
 ORDER BY 4
 LIMIT ?;
@@ -152,8 +153,15 @@ LIMIT ?;
 SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM sync_log
 WHERE entity_type = 'group_member' AND entity_id = ?;
 
--- name: SetMemberBudget :exec
-UPDATE group_members SET personal_budget_minor = ?, personal_budget_currency = ?, version = version + 1, updated_at = ? WHERE id = ?;
+-- name: GetMemberPrefs :one
+SELECT * FROM member_prefs WHERE user_id = ? AND group_id = ?;
 
--- name: SetMemberPushMuted :exec
-UPDATE group_members SET push_muted = ?, version = version + 1, updated_at = ? WHERE id = ?;
+-- name: UpsertMemberPrefs :exec
+INSERT INTO member_prefs (user_id, group_id, personal_budget_minor, personal_budget_currency, push_muted, version, updated_at)
+VALUES (?, ?, ?, ?, ?, 1, ?)
+ON CONFLICT (user_id, group_id) DO UPDATE SET
+    personal_budget_minor = excluded.personal_budget_minor,
+    personal_budget_currency = excluded.personal_budget_currency,
+    push_muted = excluded.push_muted,
+    version = member_prefs.version + 1,
+    updated_at = excluded.updated_at;
