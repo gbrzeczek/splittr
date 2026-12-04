@@ -57,7 +57,9 @@ func validatePassword(p string) error {
 }
 
 func validateName(n string) (string, error) {
-	n = strings.TrimSpace(n)
+	// Collapse whitespace (including \r, \n, \t) so display names stay single-line
+	// in UI and transactional emails.
+	n = strings.Join(strings.Fields(n), " ")
 	if utf8.RuneCountInString(n) > 64 {
 		return "", &FieldError{"name", "too_long", "Use at most 64 characters."}
 	}

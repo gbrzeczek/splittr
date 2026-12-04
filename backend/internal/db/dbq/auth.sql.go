@@ -440,3 +440,43 @@ func (q *Queries) UpsertLoginThrottle(ctx context.Context, arg UpsertLoginThrott
 	)
 	return err
 }
+
+const countRecentMagicLinks = `-- name: CountRecentMagicLinks :one
+SELECT COUNT(*) FROM magic_links WHERE user_id = ? AND created_at > ?
+`
+
+type CountRecentMagicLinksParams struct {
+	UserID    string
+	CreatedAt int64
+}
+
+func (q *Queries) CountRecentMagicLinks(ctx context.Context, arg CountRecentMagicLinksParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countRecentMagicLinks, arg.UserID, arg.CreatedAt)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const hasValidGroupInvite = `-- name: HasValidGroupInvite :one
+SELECT EXISTS (
+    SELECT 1 FROM group_invites i
+    JOIN groups g ON g.id = i.group_id
+    WHERE i.token_hash = ?
+      AND i.revoked_at IS NULL
+      AND i.expires_at > ?
+      AND (i.max_uses IS NULL OR i.uses < i.max_uses)
+      AND g.deleted_at IS NULL
+)
+`
+
+type HasValidGroupInviteParams struct {
+	TokenHash []byte
+	ExpiresAt int64
+}
+
+func (q *Queries) HasValidGroupInvite(ctx context.Context, arg HasValidGroupInviteParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasValidGroupInvite, arg.TokenHash, arg.ExpiresAt)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}

@@ -20,6 +20,9 @@ SELECT EXISTS (SELECT 1 FROM users WHERE username = ?);
 -- name: EmailExists :one
 SELECT EXISTS (SELECT 1 FROM users WHERE email = ?);
 
+-- name: UsersExist :one
+SELECT EXISTS (SELECT 1 FROM users);
+
 -- name: UpdateUserProfile :exec
 UPDATE users SET name = ?, default_currency = ?, updated_at = ? WHERE id = ?;
 

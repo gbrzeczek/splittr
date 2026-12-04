@@ -116,12 +116,16 @@ func (s *Server) authFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Invalid credentials.")
 	case errors.Is(err, auth.ErrInvalidToken):
 		writeError(w, http.StatusBadRequest, "invalid_token", "This link is invalid or has expired.")
+	case errors.Is(err, auth.ErrInviteRequired):
+		writeError(w, http.StatusForbidden, "invite_required", "Registration is invite-only. Open a valid invite link to create an account.")
 	case errors.Is(err, auth.ErrPasskeyFailed):
 		writeError(w, http.StatusBadRequest, "passkey_failed", "The passkey could not be verified.")
 	case errors.Is(err, auth.ErrLastSignInMethod):
 		writeError(w, http.StatusConflict, "last_sign_in_method", "Add a password or another passkey before removing this one.")
 	case errors.Is(err, auth.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "Not found.")
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		writeError(w, http.StatusServiceUnavailable, "busy", "Server is busy. Try again in a moment.")
 	default:
 		s.internal(w, err)
 	}
@@ -171,6 +175,15 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u dbq.User
 	writeJSON(w, http.StatusOK, toMe(u))
 }
 
+func (s *Server) handleAuthConfig(w http.ResponseWriter, r *http.Request) {
+	inviteOnly, err := s.auth.RegistrationInviteOnly(r.Context())
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"invite_only": inviteOnly})
+}
+
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Username        string `json:"username"`
@@ -178,12 +191,14 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		Email           string `json:"email"`
 		Name            string `json:"name"`
 		DefaultCurrency string `json:"default_currency"`
+		InviteToken     string `json:"invite_token"`
 	}
 	if decodeJSON(w, r, &in) != nil {
 		return
 	}
 	u, err := s.auth.Register(r.Context(), auth.RegisterInput{
-		Username: in.Username, Password: in.Password, Email: in.Email, Name: in.Name, DefaultCurrency: in.DefaultCurrency,
+		Username: in.Username, Password: in.Password, Email: in.Email,
+		Name: in.Name, DefaultCurrency: in.DefaultCurrency, InviteToken: in.InviteToken,
 	})
 	if err != nil {
 		s.authFailure(w, err)

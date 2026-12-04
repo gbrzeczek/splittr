@@ -52,6 +52,20 @@ RETURNING user_id;
 -- name: DeleteExpiredMagicLinks :exec
 DELETE FROM magic_links WHERE expires_at <= ?;
 
+-- name: CountRecentMagicLinks :one
+SELECT COUNT(*) FROM magic_links WHERE user_id = ? AND created_at > ?;
+
+-- name: HasValidGroupInvite :one
+SELECT EXISTS (
+    SELECT 1 FROM group_invites i
+    JOIN groups g ON g.id = i.group_id
+    WHERE i.token_hash = ?
+      AND i.revoked_at IS NULL
+      AND i.expires_at > ?
+      AND (i.max_uses IS NULL OR i.uses < i.max_uses)
+      AND g.deleted_at IS NULL
+);
+
 -- name: CreatePasskey :exec
 INSERT INTO passkeys (id, user_id, credential_id, credential_json, name, created_at)
 VALUES (?, ?, ?, ?, ?, ?);

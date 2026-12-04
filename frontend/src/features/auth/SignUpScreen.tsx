@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { Button, TextField } from '../../components/ui'
 import { api, type Me } from '../../lib/api'
-import { returnPath } from '../../lib/returnPath'
 import { currencyForLocale, userLocale } from '../../lib/locale'
+import { inviteTokenFromReturnPath, returnPath } from '../../lib/returnPath'
+import { inviteTokenFrom } from '../groups/JoinLinkSheet'
 import { AuthLayout } from './AuthLayout'
 import { useAuth } from './AuthProvider'
 import { FormError, useFieldErrors } from './useFieldErrors'
@@ -11,10 +12,24 @@ import { FormError, useFieldErrors } from './useFieldErrors'
 export function SignUpScreen() {
   const { setMe } = useAuth()
   const navigate = useNavigate()
+  const inviteToken = inviteTokenFromReturnPath()
+  const [inviteOnly, setInviteOnly] = useState<boolean | null>(null)
+  const [inviteInput, setInviteInput] = useState('')
+  const [inviteErr, setInviteErr] = useState<string>()
   const [form, setForm] = useState({ username: '', password: '', email: '', name: '' })
   const [busy, setBusy] = useState(false)
   const errors = useFieldErrors()
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [k]: e.target.value })
+
+  useEffect(() => {
+    let cancelled = false
+    api<{ invite_only: boolean }>('GET', '/api/auth/config')
+      .then((cfg) => !cancelled && setInviteOnly(cfg.invite_only))
+      .catch(() => !cancelled && setInviteOnly(false))
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -24,6 +39,7 @@ export function SignUpScreen() {
       const me = await api<Me>('POST', '/api/auth/register', {
         ...form,
         default_currency: currencyForLocale(userLocale()),
+        ...(inviteToken ? { invite_token: inviteToken } : {}),
       })
       setMe(me)
       navigate(returnPath(), { replace: true })
@@ -34,18 +50,56 @@ export function SignUpScreen() {
     }
   }
 
+  const openInvite = (e: FormEvent) => {
+    e.preventDefault()
+    const token = inviteTokenFrom(inviteInput)
+    if (!token) {
+      setInviteErr('Paste the whole invite link someone shared with you.')
+      return
+    }
+    setInviteErr(undefined)
+    navigate(`/invite/${token}`)
+  }
+
+  const footer = (
+    <p className="text-subhead text-muted">
+      Have an account?{' '}
+      <Link to="/sign-in" className="font-semibold text-accent">
+        Sign in
+      </Link>
+    </p>
+  )
+
+  if (inviteOnly && !inviteToken) {
+    return (
+      <AuthLayout title="Invite required" subtitle="Ask a friend to share a group invite link with you to create an account." footer={footer}>
+        <form onSubmit={openInvite} className="flex flex-col gap-4" noValidate>
+          <TextField
+            label="Invite link"
+            name="invite-link"
+            inputMode="url"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder="https://…/invite/…"
+            value={inviteInput}
+            onChange={(e) => setInviteInput(e.target.value)}
+            error={inviteErr}
+            hint="Or open the invite link directly in your browser."
+          />
+          <Button type="submit" size="lg" disabled={!inviteInput.trim()}>
+            Continue with invite
+          </Button>
+        </form>
+      </AuthLayout>
+    )
+  }
+
   return (
     <AuthLayout
       title="Create account"
       subtitle="No email needed. Add one to get sign-in links and password resets."
-      footer={
-        <p className="text-subhead text-muted">
-          Have an account?{' '}
-          <Link to="/sign-in" className="font-semibold text-accent">
-            Sign in
-          </Link>
-        </p>
-      }
+      footer={footer}
     >
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
         <FormError message={errors.form} />

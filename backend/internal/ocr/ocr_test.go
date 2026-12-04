@@ -345,4 +345,35 @@ JSON
 	if _, err := slow.Scan(context.Background(), img, "EUR"); err == nil {
 		t.Fatal("expected timeout error")
 	}
+
+	// Verify Preprocess runs inside the semaphore: while the slot is occupied,
+	// a valid image fails immediately with ErrBusy on a cancelled context, while
+	// an invalid header still fails fast with ErrInvalidImage.
+	s.sem <- struct{}{}
+	defer func() { <-s.sem }()
+	cancelled, cancelNow := context.WithCancel(context.Background())
+	cancelNow()
+	if _, err := s.Scan(cancelled, img, "EUR"); err != ErrBusy {
+		t.Fatalf("valid image while busy: err = %v, want ErrBusy", err)
+	}
+	if _, err := s.Scan(cancelled, []byte("not an image"), "EUR"); err != ErrInvalidImage {
+		t.Fatalf("invalid image while busy: err = %v, want ErrInvalidImage", err)
+	}
+}
+
+func TestValidateHeaderRejectsDecompressionBomb(t *testing.T) {
+	// Craft a minimal valid PNG header claiming 9000x9000 (> maxDim and > maxPixels).
+	var buf bytes.Buffer
+	buf.Write([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'})
+	// IHDR chunk (13 bytes): width=9000, height=9000, bitDepth=8, colorType=2
+	_ = binary.Write(&buf, binary.BigEndian, uint32(13))
+	buf.WriteString("IHDR")
+	_ = binary.Write(&buf, binary.BigEndian, uint32(9000))
+	_ = binary.Write(&buf, binary.BigEndian, uint32(9000))
+	buf.Write([]byte{8, 2, 0, 0, 0})
+	_ = binary.Write(&buf, binary.BigEndian, uint32(0)) // CRC ignored by DecodeConfig
+
+	if _, err := validateHeader(buf.Bytes()); err != ErrInvalidImage {
+		t.Fatalf("expected ErrInvalidImage for 9000x9000 header, got %v", err)
+	}
 }
