@@ -9,11 +9,13 @@ import { useAuth } from './AuthProvider'
 import { isCancelled, passkeysSupported, signInWithPasskey } from './passkeys'
 import { FormError, useFieldErrors } from './useFieldErrors'
 
+type RegistrationMode = 'open' | 'invite_only' | 'closed'
+
 export function SignInScreen() {
   const { setMe } = useAuth()
   const navigate = useNavigate()
   const hasInvite = inviteTokenFromReturnPath() !== null
-  const [inviteOnly, setInviteOnly] = useState<boolean | null>(null)
+  const [regMode, setRegMode] = useState<RegistrationMode | null>(null)
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState<'password' | 'passkey' | null>(null)
@@ -21,9 +23,12 @@ export function SignInScreen() {
 
   useEffect(() => {
     let cancelled = false
-    api<{ invite_only: boolean }>('GET', '/api/auth/config')
-      .then((cfg) => !cancelled && setInviteOnly(cfg.invite_only))
-      .catch(() => !cancelled && setInviteOnly(false))
+    api<{ registration_mode?: RegistrationMode; invite_only?: boolean }>('GET', '/api/auth/config')
+      .then((cfg) => {
+        if (cancelled) return
+        setRegMode(cfg.registration_mode ?? (cfg.invite_only ? 'invite_only' : 'open'))
+      })
+      .catch(() => !cancelled && setRegMode('open'))
     return () => {
       cancelled = true
     }
@@ -71,7 +76,7 @@ export function SignInScreen() {
           <Link to="/forgot" className="flex min-h-11 items-center text-body-strong text-accent">
             Forgot password?
           </Link>
-          {inviteOnly && !hasInvite ? (
+          {regMode === 'closed' ? null : regMode === 'invite_only' && !hasInvite ? (
             <p className="mt-2 text-subhead text-muted">
               New here?{' '}
               <Link to="/sign-up" className="font-semibold text-accent">

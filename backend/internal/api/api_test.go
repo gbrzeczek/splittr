@@ -60,9 +60,10 @@ type env struct {
 }
 
 type opts struct {
-	dbPath    string
-	mailLimit int
-	ipHeader  string
+	dbPath           string
+	mailLimit        int
+	ipHeader         string
+	registrationMode string
 	// push configures VAPID keys and a dispatcher (env.push).
 	push bool
 	// ocrBin enables receipt scanning using the given binary path.
@@ -86,6 +87,8 @@ func newEnv(t *testing.T, o opts) *env {
 			return "http://localhost:" + port
 		case "SPLITTR_CLIENT_IP_HEADER":
 			return o.ipHeader
+		case "SPLITTR_REGISTRATION_MODE":
+			return o.registrationMode
 		}
 		return ""
 	})
@@ -232,7 +235,7 @@ func TestRegisterLoginMe(t *testing.T) {
 	e := newEnv(t, opts{})
 	c := e.client()
 
-	if r := c.do("GET", "/api/auth/config", nil); r.status != 200 || r.body["invite_only"] != false {
+	if r := c.do("GET", "/api/auth/config", nil); r.status != 200 || r.body["invite_only"] != false || r.body["registration_mode"] != "open" {
 		t.Fatalf("auth config before first user: %d %s", r.status, r.raw)
 	}
 	if r := c.do("GET", "/api/me", nil); r.status != 401 || r.errCode() != "unauthenticated" {
@@ -242,7 +245,7 @@ func TestRegisterLoginMe(t *testing.T) {
 	if r.status != 200 || r.body["username"] != "alice" || r.body["email"] != "alice@example.com" {
 		t.Fatalf("register: %d %s", r.status, r.raw)
 	}
-	if r := c.do("GET", "/api/auth/config", nil); r.status != 200 || r.body["invite_only"] != true {
+	if r := c.do("GET", "/api/auth/config", nil); r.status != 200 || r.body["invite_only"] != true || r.body["registration_mode"] != "invite_only" {
 		t.Fatalf("auth config after first user: %d %s", r.status, r.raw)
 	}
 	if r := c.do("GET", "/api/me", nil); r.status != 200 || r.body["username"] != "alice" || r.body["has_password"] != true {
@@ -740,6 +743,51 @@ func TestInviteOnlyRegistrationAndNameSanitization(t *testing.T) {
 	alice.pushOK(mut{MutationID: id7(), EntityType: "group", EntityID: g.id, Op: "delete"})
 	if r := e.client().registerWithInvite("carol", "correct horse", "", tok3); r.status != 403 || r.errCode() != "invite_required" {
 		t.Fatalf("deleted group invite accepted: %d %s", r.status, r.raw)
+	}
+}
+
+func TestRegistrationModeFeatureFlag(t *testing.T) {
+	// Invalid SPLITTR_REGISTRATION_MODE fails config loading.
+	if _, err := config.Load(func(k string) string {
+		if k == "SPLITTR_REGISTRATION_MODE" {
+			return "bogus"
+		}
+		return ""
+	}); err == nil {
+		t.Fatal("expected error for invalid SPLITTR_REGISTRATION_MODE")
+	}
+
+	// open mode: multiple accounts can register without invites.
+	openEnv := newEnv(t, opts{registrationMode: "open"})
+	if r := openEnv.client().register("alice", "correct horse", ""); r.status != 200 {
+		t.Fatalf("open alice: %d %s", r.status, r.raw)
+	}
+	if r := openEnv.client().do("GET", "/api/auth/config", nil); r.status != 200 || r.body["registration_mode"] != "open" || r.body["invite_only"] != false {
+		t.Fatalf("open config: %d %s", r.status, r.raw)
+	}
+	if r := openEnv.client().register("bob", "correct horse", ""); r.status != 200 {
+		t.Fatalf("open bob without invite: %d %s", r.status, r.raw)
+	}
+
+	// closed mode: no new sign-ups (even with a valid invite), while existing accounts still sign in.
+	dbPath := filepath.Join(t.TempDir(), "shared.db")
+	setupEnv := newEnv(t, opts{dbPath: dbPath, registrationMode: "invite_only"})
+	alice := setupEnv.client()
+	if r := alice.register("alice", "correct horse", ""); r.status != 200 {
+		t.Fatalf("seed alice: %d %s", r.status, r.raw)
+	}
+	g := alice.createGroup("Trip")
+	tok, _ := alice.invite(g.id, map[string]any{})
+
+	closedEnv := newEnv(t, opts{dbPath: dbPath, registrationMode: "closed"})
+	if r := closedEnv.client().do("GET", "/api/auth/config", nil); r.status != 200 || r.body["registration_mode"] != "closed" || r.body["invite_only"] != false {
+		t.Fatalf("closed config: %d %s", r.status, r.raw)
+	}
+	if r := closedEnv.client().registerWithInvite("bob", "correct horse", "", tok); r.status != 403 || r.errCode() != "registration_closed" {
+		t.Fatalf("closed register should fail even with invite: %d %s", r.status, r.raw)
+	}
+	if r := closedEnv.client().do("POST", "/api/auth/login", map[string]string{"identifier": "alice", "password": "correct horse"}); r.status != 200 {
+		t.Fatalf("existing account login under closed mode: %d %s", r.status, r.raw)
 	}
 }
 

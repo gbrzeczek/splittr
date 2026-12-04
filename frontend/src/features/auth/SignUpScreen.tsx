@@ -9,11 +9,13 @@ import { AuthLayout } from './AuthLayout'
 import { useAuth } from './AuthProvider'
 import { FormError, useFieldErrors } from './useFieldErrors'
 
+type RegistrationMode = 'open' | 'invite_only' | 'closed'
+
 export function SignUpScreen() {
   const { setMe } = useAuth()
   const navigate = useNavigate()
   const inviteToken = inviteTokenFromReturnPath()
-  const [inviteOnly, setInviteOnly] = useState<boolean | null>(null)
+  const [regMode, setRegMode] = useState<RegistrationMode | null>(null)
   const [inviteInput, setInviteInput] = useState('')
   const [inviteErr, setInviteErr] = useState<string>()
   const [form, setForm] = useState({ username: '', password: '', email: '', name: '' })
@@ -23,9 +25,12 @@ export function SignUpScreen() {
 
   useEffect(() => {
     let cancelled = false
-    api<{ invite_only: boolean }>('GET', '/api/auth/config')
-      .then((cfg) => !cancelled && setInviteOnly(cfg.invite_only))
-      .catch(() => !cancelled && setInviteOnly(false))
+    api<{ registration_mode?: RegistrationMode; invite_only?: boolean }>('GET', '/api/auth/config')
+      .then((cfg) => {
+        if (cancelled) return
+        setRegMode(cfg.registration_mode ?? (cfg.invite_only ? 'invite_only' : 'open'))
+      })
+      .catch(() => !cancelled && setRegMode('open'))
     return () => {
       cancelled = true
     }
@@ -70,7 +75,17 @@ export function SignUpScreen() {
     </p>
   )
 
-  if (inviteOnly && !inviteToken) {
+  if (regMode === 'closed') {
+    return (
+      <AuthLayout title="Registration is closed" subtitle="New account registration is disabled on this server." footer={footer}>
+        <Button size="lg" onClick={() => navigate('/sign-in', { replace: true })}>
+          Sign in
+        </Button>
+      </AuthLayout>
+    )
+  }
+
+  if (regMode === 'invite_only' && !inviteToken) {
     return (
       <AuthLayout title="Invite required" subtitle="Ask a friend to share a group invite link with you to create an account." footer={footer}>
         <form onSubmit={openInvite} className="flex flex-col gap-4" noValidate>

@@ -75,6 +75,7 @@ In **GitHub → Environments → `production`** (restrict to `v*` tags):
 | Kind | Name | Value |
 | :--- | :--- | :--- |
 | Variable | `SPLITTR_BASE_URL` | Public origin, e.g. `https://splittr.gbrzeczek.dev` |
+| Variable | `SPLITTR_REGISTRATION_MODE` | Optional: `invite_only` (default), `open`, or `closed` |
 | Secret | `RESEND_API_KEY` | Optional Resend API key (emails print to stdout if unset) |
 | Variable | `MAIL_FROM` | Verified Resend sender, e.g. `Splittr <hello@example.com>` |
 | Variable | `MAIL_DAILY_LIMIT` | Optional daily quota guard (default `90`) |

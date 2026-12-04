@@ -37,6 +37,7 @@ var (
 	ErrInvalidCredentials = errors.New("auth: invalid credentials")
 	ErrInvalidToken       = errors.New("auth: invalid or expired link")
 	ErrInviteRequired     = errors.New("auth: valid invite required")
+	ErrRegistrationClosed = errors.New("auth: registration closed")
 	ErrNoSession          = errors.New("auth: no session")
 	ErrLastSignInMethod   = errors.New("auth: cannot remove the last sign-in method")
 	ErrNotFound           = errors.New("auth: not found")
@@ -93,13 +94,34 @@ type RegisterInput struct {
 	InviteToken     string // required once at least one account exists
 }
 
-// RegistrationInviteOnly reports whether creating a new account requires a
-// valid group invite link (true once at least one account exists).
-func (s *Service) RegistrationInviteOnly(ctx context.Context) (bool, error) {
-	return s.q.UsersExist(ctx)
+// EffectiveRegistrationMode returns the active registration policy for new
+// sign-ups: "open", "invite_only", or "closed". In invite_only mode, an empty
+// database reports "open" so the first account can bootstrap the server.
+func (s *Service) EffectiveRegistrationMode(ctx context.Context) (string, error) {
+	switch s.cfg.RegistrationMode {
+	case config.RegistrationOpen:
+		return config.RegistrationOpen, nil
+	case config.RegistrationClosed:
+		return config.RegistrationClosed, nil
+	default:
+		hasUsers, err := s.q.UsersExist(ctx)
+		if err != nil {
+			return "", err
+		}
+		if !hasUsers {
+			return config.RegistrationOpen, nil
+		}
+		return config.RegistrationInviteOnly, nil
+	}
 }
 
 func (s *Service) checkInvite(ctx context.Context, q *dbq.Queries, token string, now int64) error {
+	switch s.cfg.RegistrationMode {
+	case config.RegistrationOpen:
+		return nil
+	case config.RegistrationClosed:
+		return ErrRegistrationClosed
+	}
 	hasUsers, err := q.UsersExist(ctx)
 	if err != nil {
 		return err

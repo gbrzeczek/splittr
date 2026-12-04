@@ -10,15 +10,27 @@ import (
 	"time"
 )
 
+// Registration modes for SPLITTR_REGISTRATION_MODE.
+const (
+	// RegistrationInviteOnly requires an active group invite token once at
+	// least one account exists (the first account bootstraps an empty DB).
+	RegistrationInviteOnly = "invite_only"
+	// RegistrationOpen allows anyone to create an account without an invite.
+	RegistrationOpen = "open"
+	// RegistrationClosed disables new account creation altogether.
+	RegistrationClosed = "closed"
+)
+
 // Config is the server configuration. See .env.example for documentation.
 type Config struct {
-	Addr           string   // listen address, e.g. ":8080"
-	BaseURL        *url.URL // public origin, used for links, cookies, WebAuthn and Origin checks
-	DBPath         string
-	MediaDir       string
-	ClientIPHeader string // e.g. "CF-Connecting-IP"; empty = use the TCP peer address
-	WebDir         string // serve the SPA from this directory instead of the embedded build
-	FXURL          string // Frankfurter API base URL; "" disables the FX fetcher
+	Addr             string   // listen address, e.g. ":8080"
+	BaseURL          *url.URL // public origin, used for links, cookies, WebAuthn and Origin checks
+	DBPath           string
+	MediaDir         string
+	ClientIPHeader   string // e.g. "CF-Connecting-IP"; empty = use the TCP peer address
+	WebDir           string // serve the SPA from this directory instead of the embedded build
+	FXURL            string // Frankfurter API base URL; "" disables the FX fetcher
+	RegistrationMode string // "invite_only" (default) | "open" | "closed"
 
 	ResendAPIKey   string
 	MailFrom       string
@@ -60,10 +72,11 @@ func Load(getenv func(string) string) (Config, error) {
 		Addr:            get("SPLITTR_ADDR", ":8080"),
 		DBPath:          get("SPLITTR_DB_PATH", "data/db/splittr.db"),
 		MediaDir:        get("SPLITTR_MEDIA_DIR", "data/media"),
-		ClientIPHeader:  get("SPLITTR_CLIENT_IP_HEADER", ""),
-		WebDir:          get("SPLITTR_WEB_DIR", ""),
-		FXURL:           get("SPLITTR_FX_URL", "https://api.frankfurter.dev/v1"),
-		ResendAPIKey:    get("RESEND_API_KEY", ""),
+		ClientIPHeader:   get("SPLITTR_CLIENT_IP_HEADER", ""),
+		WebDir:           get("SPLITTR_WEB_DIR", ""),
+		FXURL:            get("SPLITTR_FX_URL", "https://api.frankfurter.dev/v1"),
+		RegistrationMode: strings.ToLower(get("SPLITTR_REGISTRATION_MODE", RegistrationInviteOnly)),
+		ResendAPIKey:     get("RESEND_API_KEY", ""),
 		MailFrom:        get("MAIL_FROM", ""),
 		VAPIDPublicKey:  get("VAPID_PUBLIC_KEY", ""),
 		VAPIDPrivateKey: get("VAPID_PRIVATE_KEY", ""),
@@ -71,6 +84,11 @@ func Load(getenv func(string) string) (Config, error) {
 		OCRBin:          get("SPLITTR_OCR_BIN", ""),
 		OCREngine:       get("SPLITTR_OCR_ENGINE", "auto"),
 		OCRModelDir:     get("SPLITTR_OCR_MODEL_DIR", ""),
+	}
+	switch c.RegistrationMode {
+	case RegistrationInviteOnly, RegistrationOpen, RegistrationClosed:
+	default:
+		return Config{}, fmt.Errorf("SPLITTR_REGISTRATION_MODE must be invite_only, open, or closed, got %q", c.RegistrationMode)
 	}
 	ocrTimeoutSec, err := strconv.Atoi(get("SPLITTR_OCR_TIMEOUT_SECONDS", "20"))
 	if err != nil || ocrTimeoutSec < 5 || ocrTimeoutSec > 120 {

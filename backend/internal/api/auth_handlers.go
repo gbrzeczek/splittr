@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/gbrzeczek/splittr/backend/internal/auth"
+	"github.com/gbrzeczek/splittr/backend/internal/config"
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
 	"github.com/gbrzeczek/splittr/backend/internal/groups"
 )
@@ -118,6 +119,8 @@ func (s *Server) authFailure(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invalid_token", "This link is invalid or has expired.")
 	case errors.Is(err, auth.ErrInviteRequired):
 		writeError(w, http.StatusForbidden, "invite_required", "Registration is invite-only. Open a valid invite link to create an account.")
+	case errors.Is(err, auth.ErrRegistrationClosed):
+		writeError(w, http.StatusForbidden, "registration_closed", "New account registration is disabled on this server.")
 	case errors.Is(err, auth.ErrPasskeyFailed):
 		writeError(w, http.StatusBadRequest, "passkey_failed", "The passkey could not be verified.")
 	case errors.Is(err, auth.ErrLastSignInMethod):
@@ -176,12 +179,15 @@ func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u dbq.User
 }
 
 func (s *Server) handleAuthConfig(w http.ResponseWriter, r *http.Request) {
-	inviteOnly, err := s.auth.RegistrationInviteOnly(r.Context())
+	mode, err := s.auth.EffectiveRegistrationMode(r.Context())
 	if err != nil {
 		s.internal(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"invite_only": inviteOnly})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"registration_mode": mode,
+		"invite_only":       mode == config.RegistrationInviteOnly,
+	})
 }
 
 func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
