@@ -122,6 +122,10 @@
   button {
     cursor: pointer;
   }
+  input:is([type='date'], [type='time'], [type='datetime-local'], [type='month'], [type='week'])::-webkit-date-and-time-value {
+    margin: 0;
+    text-align: inherit;
+  }
 }
 
 /* Gutters honour notches (DESIGN.md §4.1). */

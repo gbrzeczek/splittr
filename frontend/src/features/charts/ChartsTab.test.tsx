@@ -199,6 +199,23 @@ describe('ChartsTab per-person breakdown', () => {
     expect(screen.queryByRole('radiogroup', { name: 'Filter charts by person' })).toBeNull()
   })
 
+  it('simplifies summary, averages and hides By person in a 1-person group', () => {
+    const soloPeople = new Map<string, Person>([['a', { id: 'a', name: 'Alex', ghost: false }]])
+    const summaries = summarize({
+      expenses: [expense({ date: '2026-06-12', base: 1000, cat: 'food', payers: { a: 1000 }, shares: { a: 1000 } })],
+      settlements: [],
+      memberIds: ['a'],
+      me: 'a',
+      group: trip,
+      today: '2026-06-14',
+    })
+    render(<ChartsTab summaries={summaries} categories={categories} people={soloPeople} me="a" tripNote="Day 3 of 7" />)
+    expect(screen.getByText('Total spent')).toBeTruthy()
+    expect(screen.queryByText('Net balance')).toBeNull()
+    expect(screen.queryByText('Per person')).toBeNull()
+    expect(screen.queryByRole('region', { name: 'By person' })).toBeNull()
+  })
+
   it('resets gracefully to Everyone when switching to a currency where the selected person has no activity', () => {
     const summaries = buildSummaries('a', [
       expense({ date: '2026-06-12', base: 4000, currency: 'USD', cat: 'food', payers: { a: 4000 }, shares: { a: 2000, b: 2000 } }),

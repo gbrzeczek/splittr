@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { InstallHelper } from '../../components/InstallHelper'
 import { NotificationOffer } from '../../components/NotificationOffer'
-import { Avatar, Button, EmptyState, ListGroup, ListRow, NavBar } from '../../components/ui'
+import { Avatar, BalancePill, Button, EmptyState, ListGroup, ListRow, NavBar } from '../../components/ui'
 import { groupSubtitle } from '../../lib/dates'
 import { userLocale } from '../../lib/locale'
 import { useSyncStatus } from '../../db/DataProvider'
@@ -23,7 +23,7 @@ function GroupRow({ s }: { s: GroupSummary }) {
       leadingWidth={40}
       title={s.group.name}
       subtitle={`${groupSubtitle(s.group, userLocale())} · ${people} ${people === 1 ? 'person' : 'people'}`}
-      trailing={<NetBalancePill nets={net ?? null} />}
+      trailing={people === 1 && (!net || net.length === 0) ? <BalancePill tone="neutral">Just you</BalancePill> : <NetBalancePill nets={net ?? null} />}
     />
   )
 }
@@ -65,7 +65,7 @@ export function GroupsScreen() {
       <InstallHelper className="mb-6" />
       <NotificationOffer className="mb-6" />
       {groups === undefined || (groups.length === 0 && firstSync && online) ? null : groups.length === 0 ? (
-        <EmptyState icon={Users} title="Start a group" subtitle="Split a trip, a flat, or anything shared." action={actions} />
+        <EmptyState icon={Users} title="Start a group" subtitle="Split a trip, a flat, or track your own spending." action={actions} />
       ) : (
         <>
           <ListGroup>

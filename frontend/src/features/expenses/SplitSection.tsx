@@ -1,6 +1,6 @@
 import { Minus, Plus, ScanLine, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { Amount, Avatar, Button, SegmentedControl, cx } from '../../components/ui'
+import { Amount, Avatar, Button, Chip, SegmentedControl, cx } from '../../components/ui'
 import type { ItemType, SplitMode } from '../../db/types'
 import { minorUnits } from '../../ledger'
 import { userLocale } from '../../lib/locale'
@@ -12,6 +12,12 @@ const MODE_LABEL: Record<SplitMode, string> = { even: 'Evenly', exact: 'Exact', 
 
 const inputCls =
   'h-11 w-20 rounded-md bg-surface-2 px-3 text-right text-input tabular-nums text-fg outline-none placeholder:text-muted focus:ring-2 focus:ring-accent'
+
+export interface SplitQuickAction {
+  label: string
+  active: boolean
+  onClick: () => void
+}
 
 /**
  * One side of the full split editor (DESIGN.md §7.3): a segmented control
@@ -29,6 +35,7 @@ export function SplitSection<M extends SplitMode>({
   total,
   preview,
   error,
+  quickActions,
   items,
   onItems,
   onSyncTotal,
@@ -47,6 +54,8 @@ export function SplitSection<M extends SplitMode>({
   /** Resulting amounts (original currency) by member, when the split is valid. */
   preview: Map<string, number> | null
   error?: string
+  /** Optional quick-pick chips in the section header (e.g. "Just me", "Everyone"). */
+  quickActions?: SplitQuickAction[]
   items?: ItemDraft[]
   onItems?: (items: ItemDraft[]) => void
   /** Sets the expense's total amount to match the receipt items sum. */
@@ -60,8 +69,21 @@ export function SplitSection<M extends SplitMode>({
   const groupLabel = `${title}: ${MODE_LABEL[mode]}`
   return (
     <section className="flex flex-col gap-2" aria-label={title}>
-      <h3 className="text-label text-muted">{title}</h3>
-      <SegmentedControl<M> label={`${title} mode`} value={mode} onChange={onMode} options={modes.map((m) => ({ value: m, label: MODE_LABEL[m] }))} />
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-label text-muted">{title}</h3>
+        {quickActions && quickActions.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {quickActions.map((a) => (
+              <Chip key={a.label} active={a.active} aria-pressed={a.active} onClick={a.onClick}>
+                {a.label}
+              </Chip>
+            ))}
+          </div>
+        )}
+      </div>
+      {modes.length > 1 && (
+        <SegmentedControl<M> label={`${title} mode`} value={mode} onChange={onMode} options={modes.map((m) => ({ value: m, label: MODE_LABEL[m] }))} />
+      )}
       {mode === 'items' && items && onItems ? (
         <ItemsEditor
           items={items}
@@ -358,7 +380,7 @@ function ItemsEditor({
         </div>
       )}
 
-      {preview && preview.size > 0 && (
+      {people.length > 1 && preview && preview.size > 0 && (
         <div className="flex flex-col gap-1 rounded-lg bg-surface-2 px-3 py-2">
           <span className="text-label text-muted">Each person&apos;s share</span>
           {people

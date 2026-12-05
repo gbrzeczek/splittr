@@ -1,6 +1,7 @@
-import { ArrowRight, Copy, HandCoins } from 'lucide-react'
+import { ArrowRight, Copy, HandCoins, Users } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Amount, Avatar, Button, ListGroup, ListRow, useToast } from '../../components/ui'
+import { Link } from 'react-router'
+import { Amount, Avatar, Button, EmptyState, ListGroup, ListRow, useToast } from '../../components/ui'
 import type { Member, PaymentHandle } from '../../db/types'
 import type { Transfer } from '../../ledger'
 import { computeLedgers, netsOf } from '../groups/balance'
@@ -41,9 +42,25 @@ export function BalancesTab({ detail }: { detail: GroupDetail }) {
   const record = (t: CurrencyTransfer) => setSheet({ prefill: { from: t.from, to: t.to, amount: t.amount, currency: t.currency } })
   // Show active members, and anyone who left with money still open.
   const listed = members.filter((m) => m.deleted_at === null && (m.left_at === null || (nets(m.id) ?? []).length > 0))
+  const solo = active.length < 2 && listed.length < 2 && transfers.length === 0
 
   const copy = async (h: PaymentHandle) => {
     toast({ message: (await copyText(h.value)) ? `Copied ${h.label}` : `${h.label}: ${h.value}` })
+  }
+
+  if (solo) {
+    return (
+      <EmptyState
+        icon={Users}
+        title="Just you in this group"
+        subtitle="Track your own expenses, budgets and charts here. Add people in More whenever you want to split costs."
+        action={
+          <Link to={`/groups/${detail.group.id}/more`} className="text-body-strong text-accent">
+            Open More
+          </Link>
+        }
+      />
+    )
   }
 
   return (
@@ -98,11 +115,11 @@ export function BalancesTab({ detail }: { detail: GroupDetail }) {
             trailing={<NetBalancePill nets={nets(m.id)} self={m.id === me.id} />}
           />
         ))}
-        <ListRow title={<span className="text-accent">Record a payment</span>} onClick={() => setSheet({ prefill: null })} />
+        {listed.length >= 2 && <ListRow title={<span className="text-accent">Record a payment</span>} onClick={() => setSheet({ prefill: null })} />}
       </ListGroup>
 
       <SettlementSheet open={sheet !== null} onClose={() => setSheet(null)} detail={detail} prefill={sheet?.prefill ?? null} />
-      {active.length < 2 && <p className="mx-gutter text-center text-caption text-muted">Add people in More to start splitting.</p>}
+      {active.length < 2 && <p className="mx-gutter text-center text-caption text-muted">Add people in More whenever you want to split new expenses.</p>}
     </div>
   )
 }

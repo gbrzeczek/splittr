@@ -15,7 +15,7 @@ import { useAuth } from '../auth/AuthProvider'
 import type { GroupDetail } from '../groups/queries'
 import { applyScannedReceipt, scanReceiptBlob, useOcrEnabled, type ScannedReceipt } from '../receipts/scan'
 import { CategoryTile, findCategory, useCategories } from './categories'
-import { buildTemplate, draftFromExpense, evenHint, fxRate, keypadInput, newDraft, type Draft, type DraftErrors } from './draft'
+import { buildTemplate, draftFromExpense, evenHint, fxRate, keypadInput, newDraft, newItem, type Draft, type DraftErrors } from './draft'
 import { Keypad } from './Keypad'
 import { compressImage } from './photos'
 import { useFx } from './queries'
@@ -69,9 +69,24 @@ export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
     return members.filter((m) => ids.has(m.id) && m.deleted_at === null).map((m) => ({ id: m.id, name: m.id === me.id ? `${m.display_name} (you)` : m.display_name, ghost: m.user_id === null }))
   }, [active, members, editing, me.id])
   const order = people.map((p) => p.id)
+  const isSoloGroup = people.length === 1
+
+  const onlyLines = (ids: string[]) => Object.fromEntries(order.map((m) => [m, { on: ids.includes(m), text: '' }]))
 
   const fresh = (): Draft => {
-    if (editing) return draftFromExpense(editing, order, locale)
+    if (editing) {
+      const baseDraft = draftFromExpense(editing, order, locale)
+      if (!isSoloGroup) return baseDraft
+      // In a 1-person group there is only one payer/participant; keep even mode
+      // (unless itemized) so editing the amount never hits a stale split mismatch.
+      return {
+        ...baseDraft,
+        payerMode: 'even',
+        payers: onlyLines(order),
+        shareMode: baseDraft.shareMode === 'items' ? 'items' : 'even',
+        shares: onlyLines(order),
+      }
+    }
     const defaults = group.default_split_member_ids.filter((id) => active.some((m) => m.id === id))
     return newDraft({ memberIds: order, me: me.id, participants: defaults.length ? defaults : order, currency: base, date: todayISO() })
   }
@@ -227,13 +242,21 @@ export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
 
   const payersOn = order.filter((id) => d.payers[id]?.on)
   const sharesOn = order.filter((id) => d.shares[id]?.on)
+  const personName = (id: string) => people.find((p) => p.id === id)?.name.replace(/ \(you\)$/, '') ?? 'nobody'
+  const soloShareLabel = sharesOn.length === 1 ? (sharesOn[0] === me.id ? 'Just me' : `Just ${personName(sharesOn[0])}`) : undefined
   const payerChip =
     d.payerMode !== 'even' || payersOn.length > 1
       ? `Paid by ${payersOn.length} people`
       : payersOn[0] === me.id
         ? 'Paid by me'
-        : `Paid by ${people.find((p) => p.id === payersOn[0])?.name ?? 'nobody'}`
-  const splitChip = d.shareMode === 'even' ? `Evenly · ${sharesOn.length}` : { exact: 'Exact amounts', percent: 'By percent', shares: 'By shares', items: 'By items' }[d.shareMode]
+        : `Paid by ${personName(payersOn[0])}`
+  const splitChip =
+    d.shareMode === 'even'
+      ? (soloShareLabel ?? `Evenly · ${sharesOn.length}`)
+      : { exact: 'Exact amounts', percent: 'By percent', shares: 'By shares', items: 'By items' }[d.shareMode]
+  const justMePaid = d.payerMode === 'even' && payersOn.length === 1 && payersOn[0] === me.id
+  const justMeSplit = d.shareMode === 'even' && sharesOn.length === 1 && sharesOn[0] === me.id
+  const everyoneSplit = d.shareMode === 'even' && sharesOn.length === order.length
 
   const title = editing ? 'Edit expense' : 'New expense'
   const photoButton = (
@@ -260,15 +283,27 @@ export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
               setPanel('main')
             }}
             footer={
-              <Button variant="ghost" onClick={() => { setFull(true); setPanel('main') }}>
-                Several people paid
-              </Button>
+              !isSoloGroup ? (
+                <Button variant="ghost" onClick={() => { setFull(true); setPanel('main') }}>
+                  Several people paid
+                </Button>
+              ) : undefined
             }
           />
         )}
         {panel === 'people' && (
           <div className="flex flex-col gap-3">
             <p className="text-subhead text-muted">Split evenly between</p>
+            {!isSoloGroup && (
+              <div className="flex flex-wrap gap-2">
+                <Chip active={justMeSplit} aria-pressed={justMeSplit} onClick={() => set({ shareMode: 'even', shares: onlyLines([me.id]) })}>
+                  Just me
+                </Chip>
+                <Chip active={everyoneSplit} aria-pressed={everyoneSplit} onClick={() => set({ shareMode: 'even', shares: onlyLines(order) })}>
+                  Everyone
+                </Chip>
+              </div>
+            )}
             <div className="overflow-hidden rounded-lg bg-surface-2">
               {people.map((p) => (
                 <label key={p.id} className="flex min-h-11 cursor-pointer items-center gap-3 px-4 py-2">
@@ -282,9 +317,11 @@ export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
                 </label>
               ))}
             </div>
-            <Button variant="ghost" onClick={() => { setFull(true); setPanel('main') }}>
-              Split unevenly
-            </Button>
+            {!isSoloGroup && (
+              <Button variant="ghost" onClick={() => { setFull(true); setPanel('main') }}>
+                Split unevenly
+              </Button>
+            )}
             <Button size="lg" onClick={() => setPanel('main')} disabled={sharesOn.length === 0}>
               Done
             </Button>
@@ -358,7 +395,7 @@ export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
           {!symFirst && <span className="ml-1 text-[0.6em] opacity-75">{symbol}</span>}
         </p>
         <p className="-mt-2 text-center text-caption text-muted">
-          {d.shareMode === 'even' ? evenHint(total, sharesOn.length, d.currency, locale) : splitChip}
+          {d.shareMode === 'even' ? evenHint(total, sharesOn.length, d.currency, locale, isSoloGroup ? 'Just you' : soloShareLabel) : splitChip}
           {d.currency !== base && template && ` · ${formatAmount(computeAmounts({ ...template, id: 'p', base_currency: base }).base_amount_minor, base, { locale }).text}`}
         </p>
         {(shown.payers || shown.shares || shown.rate) && (
@@ -367,12 +404,16 @@ export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
           </p>
         )}
         <ChipRow>
-          <Chip active onClick={() => setPanel('payer')}>
-            {payerChip}
-          </Chip>
-          <Chip active onClick={() => (d.shareMode === 'even' ? setPanel('people') : setFull(true))}>
-            {splitChip}
-          </Chip>
+          {!isSoloGroup && (
+            <Chip active onClick={() => setPanel('payer')}>
+              {payerChip}
+            </Chip>
+          )}
+          {(!isSoloGroup || d.shareMode === 'items') && (
+            <Chip active onClick={() => (d.shareMode === 'even' ? setPanel('people') : setFull(true))}>
+              {splitChip}
+            </Chip>
+          )}
           <Chip active onClick={() => setPanel('currency')} aria-label={`Currency ${d.currency}`}>
             {d.currency}
           </Chip>
@@ -435,37 +476,105 @@ export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
             </button>
           </div>
         </div>
-        <SplitSection
-          title="Paid by"
-          modes={['even', 'exact', 'percent', 'shares']}
-          mode={d.payerMode}
-          onMode={(payerMode) => set({ payerMode })}
-          lines={d.payers}
-          onLines={(payers) => set({ payers })}
-          people={people}
-          currency={d.currency}
-          total={total}
-          preview={preview.payers}
-          error={shown.payers}
-        />
-        <SplitSection
-          title="Split"
-          modes={['even', 'exact', 'percent', 'shares', 'items']}
-          mode={d.shareMode}
-          onMode={(shareMode) => set({ shareMode })}
-          lines={d.shares}
-          onLines={(shares) => set({ shares })}
-          people={people}
-          currency={d.currency}
-          total={total}
-          preview={preview.shares}
-          error={shown.shares ?? shown.items}
-          items={d.items}
-          onItems={(items) => set({ items })}
-          onSyncTotal={(minor) => set({ amount: amountInput(minor, d.currency, locale) })}
-          onScanReceipt={ocrEnabled ? () => scanFileRef.current?.click() : undefined}
-          scanning={scanning}
-        />
+        {isSoloGroup ? (
+          d.shareMode === 'items' ? (
+            <SplitSection
+              title="Items"
+              modes={['items']}
+              mode="items"
+              onMode={() => {}}
+              lines={d.shares}
+              onLines={(shares) => set({ shares })}
+              people={people}
+              currency={d.currency}
+              total={total}
+              preview={preview.shares}
+              error={shown.items}
+              quickActions={[
+                {
+                  label: 'Simple amount',
+                  active: false,
+                  onClick: () => set({ shareMode: 'even', shares: onlyLines(order) }),
+                },
+              ]}
+              items={d.items}
+              onItems={(items) => set({ items })}
+              onSyncTotal={(minor) => set({ amount: amountInput(minor, d.currency, locale) })}
+              onScanReceipt={ocrEnabled ? () => scanFileRef.current?.click() : undefined}
+              scanning={scanning}
+            />
+          ) : (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-subhead text-muted">Personal expense · just you</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="-mr-3.5"
+                onClick={() =>
+                  set({
+                    shareMode: 'items',
+                    items: d.items.length ? d.items : [newItem('item', { [me.id]: 1 })],
+                  })
+                }
+              >
+                Itemize receipt
+              </Button>
+            </div>
+          )
+        ) : (
+          <>
+            <SplitSection
+              title="Paid by"
+              modes={['even', 'exact', 'percent', 'shares']}
+              mode={d.payerMode}
+              onMode={(payerMode) => set({ payerMode })}
+              lines={d.payers}
+              onLines={(payers) => set({ payers })}
+              people={people}
+              currency={d.currency}
+              total={total}
+              preview={preview.payers}
+              error={shown.payers}
+              quickActions={[
+                {
+                  label: 'Just me',
+                  active: justMePaid,
+                  onClick: () => set({ payerMode: 'even', payers: onlyLines([me.id]) }),
+                },
+              ]}
+            />
+            <SplitSection
+              title="Split"
+              modes={['even', 'exact', 'percent', 'shares', 'items']}
+              mode={d.shareMode}
+              onMode={(shareMode) => set({ shareMode })}
+              lines={d.shares}
+              onLines={(shares) => set({ shares })}
+              people={people}
+              currency={d.currency}
+              total={total}
+              preview={preview.shares}
+              error={shown.shares ?? shown.items}
+              quickActions={[
+                {
+                  label: 'Just me',
+                  active: justMeSplit,
+                  onClick: () => set({ shareMode: 'even', shares: onlyLines([me.id]) }),
+                },
+                {
+                  label: 'Everyone',
+                  active: everyoneSplit,
+                  onClick: () => set({ shareMode: 'even', shares: onlyLines(order) }),
+                },
+              ]}
+              items={d.items}
+              onItems={(items) => set({ items })}
+              onSyncTotal={(minor) => set({ amount: amountInput(minor, d.currency, locale) })}
+              onScanReceipt={ocrEnabled ? () => scanFileRef.current?.click() : undefined}
+              scanning={scanning}
+            />
+          </>
+        )}
         <TextField label="Notes" value={d.notes} maxLength={1000} onChange={(e) => set({ notes: e.target.value })} />
         {!editing && (
           <div className="flex flex-col gap-2">

@@ -7,12 +7,15 @@ export interface TextFieldProps extends InputHTMLAttributes<HTMLInputElement> {
   error?: string
 }
 
+const DATE_INPUT_TYPES = new Set(['date', 'time', 'datetime-local', 'month', 'week'])
+
 /** Labelled input (DESIGN.md §7.4): label above, error below, 16px text. */
 export function TextField({ label, hint, error, className, id, ...rest }: TextFieldProps) {
   const auto = useId()
   const inputId = id ?? auto
   const hintId = `${inputId}-hint`
   const errId = `${inputId}-err`
+  const isDate = rest.type !== undefined && DATE_INPUT_TYPES.has(rest.type)
   return (
     <div className={cx('flex min-w-0 flex-col gap-1.5', className)}>
       <label htmlFor={inputId} className="text-subhead font-semibold">
@@ -23,7 +26,8 @@ export function TextField({ label, hint, error, className, id, ...rest }: TextFi
         aria-invalid={error ? true : undefined}
         aria-describedby={error ? errId : hint ? hintId : undefined}
         className={cx(
-          'block min-h-11 w-full min-w-0 max-w-full appearance-none rounded-md bg-surface-2 px-3 text-left text-input text-fg placeholder:text-muted',
+          isDate ? 'block min-h-11 py-[11px]' : 'block min-h-11',
+          'w-full min-w-0 max-w-full appearance-none rounded-md bg-surface-2 px-3 text-left text-input text-fg placeholder:text-muted',
           'outline-none focus-visible:outline-none focus:ring-2',
           error ? 'ring-2 ring-negative focus:ring-negative' : 'focus:ring-accent',
           'disabled:opacity-40',

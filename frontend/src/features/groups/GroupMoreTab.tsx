@@ -194,16 +194,18 @@ export function GroupMoreTab({ detail, openActivity = false }: { detail: GroupDe
           onClick={() => setOpen({ kind: 'settings' })}
           chevron
         />
-        <ListRow
-          title="Default participants"
-          subtitle={
-            group.default_split_member_ids.length === 0
-              ? 'Everyone in the group'
-              : `${active.filter((m) => group.default_split_member_ids.includes(m.id)).length} of ${active.length} people`
-          }
-          onClick={() => setOpen({ kind: 'split' })}
-          chevron
-        />
+        {active.length > 1 && (
+          <ListRow
+            title="Default participants"
+            subtitle={
+              group.default_split_member_ids.length === 0
+                ? 'Everyone in the group'
+                : `${active.filter((m) => group.default_split_member_ids.includes(m.id)).length} of ${active.length} people`
+            }
+            onClick={() => setOpen({ kind: 'split' })}
+            chevron
+          />
+        )}
       </ListGroup>
 
       <ListGroup header="Expenses">

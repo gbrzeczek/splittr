@@ -276,9 +276,10 @@ export function remainderHint(lines: Record<string, LineDraft>, mode: SplitMode,
 }
 
 /** "4 people · €16.12–€16.13 each" for an even split (DESIGN.md §7.13). */
-export function evenHint(total: number | null, count: number, currency: string, locale?: string): string {
+export function evenHint(total: number | null, count: number, currency: string, locale?: string, soloLabel?: string): string {
   if (count === 0) return 'Nobody to split with'
-  const people = count === 1 ? '1 person' : `${count} people`
+  if (count === 1) return soloLabel ?? '1 person'
+  const people = `${count} people`
   if (!total || total <= 0) return people
   const lo = Math.floor(total / count)
   const hi = lo + (total % count ? 1 : 0)

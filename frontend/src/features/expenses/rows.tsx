@@ -34,6 +34,13 @@ export function paidLine(x: Expense, people: Map<string, Person>, me: string | n
   return `${who} paid ${orig} → ${formatAmount(x.base_amount_minor, x.base_currency, { locale }).text}`
 }
 
+/** True when only `memberId` paid and only `memberId` has a share. */
+export function isSoloExpense(x: Pick<Expense, 'payers' | 'shares'>, memberId: string): boolean {
+  const payers = x.payers.filter((p) => p.amount_minor > 0)
+  const shares = x.shares.filter((s) => s.amount_minor > 0)
+  return payers.length === 1 && shares.length === 1 && payers[0].member_id === memberId && shares[0].member_id === memberId
+}
+
 /** My effect on an expense: paid − share (base currency); null = not involved. */
 export function myEffect(x: Expense, me: string | null): number | null {
   if (!me) return null
@@ -43,7 +50,15 @@ export function myEffect(x: Expense, me: string | null): number | null {
   return (paid ?? 0) - (share ?? 0)
 }
 
-function Effect({ net, currency }: { net: number | null; currency: string }) {
+function Effect({ net, currency, soloAmount }: { net: number | null; currency: string; soloAmount?: number }) {
+  if (soloAmount !== undefined) {
+    return (
+      <span className="flex flex-col items-end">
+        <span className="text-caption text-muted">just you</span>
+        <Amount minor={soloAmount} currency={currency} className="text-body-strong" />
+      </span>
+    )
+  }
   if (net === null) return <span className="text-caption text-muted">not involved</span>
   if (net === 0) return <span className="text-caption text-muted">your share</span>
   const owed = net > 0
@@ -122,7 +137,7 @@ const rowCls =
   'relative flex w-full min-h-14 items-center gap-3 px-4 py-3 text-left active:bg-surface-2 transition-[background-color] duration-150'
 
 /** Expense row (DESIGN.md §7.6). `me` = my member id; null in the guest view. */
-export function ExpenseRow({ x, people, me, categories, pending, attachment, onOpen, trip }: {
+export function ExpenseRow({ x, people, me, categories, pending, attachment, onOpen, trip, solo = false }: {
   x: Expense
   people: Map<string, Person>
   me: string | null
@@ -131,9 +146,19 @@ export function ExpenseRow({ x, people, me, categories, pending, attachment, onO
   attachment?: boolean
   onOpen?: () => void
   trip?: { start: string | null; end: string | null }
+  /** True in a 1-person group where every expense is solely yours. */
+  solo?: boolean
 }) {
   const cat = findCategory(categories, x.category_id)
   const outside = trip && ((trip.start && x.expense_date < trip.start) || (trip.end && x.expense_date > trip.end))
+  const soloMine = me !== null && isSoloExpense(x, me)
+  const locale = userLocale()
+  const subtitle =
+    solo && soloMine
+      ? x.original_currency !== x.base_currency
+        ? `${formatAmount(x.original_amount_minor, x.original_currency, { locale }).text} → ${formatAmount(x.base_amount_minor, x.base_currency, { locale }).text}`
+        : cat.name
+      : paidLine(x, people, me, locale)
   const body = (
     <>
       <CategoryTile category={cat} />
@@ -146,15 +171,15 @@ export function ExpenseRow({ x, people, me, categories, pending, attachment, onO
         </span>
         <span className="truncate text-subhead text-muted">
           {outside && <span className="mr-1 inline-block size-1.5 rounded-full bg-warning align-middle" aria-hidden />}
-          {paidLine(x, people, me)}
+          {subtitle}
           {outside && ' · Outside trip dates'}
         </span>
       </span>
       <span className="shrink-0 text-right">
-        {me === null ? (
+        {me === null || (solo && soloMine) ? (
           <Amount minor={x.base_amount_minor} currency={x.base_currency} className="text-body-strong" />
         ) : (
-          <Effect net={myEffect(x, me)} currency={x.base_currency} />
+          <Effect net={myEffect(x, me)} currency={x.base_currency} soloAmount={soloMine ? x.base_amount_minor : undefined} />
         )}
       </span>
     </>

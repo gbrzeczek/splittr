@@ -85,6 +85,7 @@ export function ChartsTab({ summaries, categories, people, me, tripNote }: Chart
     ? [me, ...s.byMember.map((m) => m.member_id).filter((id) => id !== me)]
     : s.byMember.map((m) => m.member_id)
   const canFilter = memberOptions.length > 1
+  const soloGroup = !canFilter && people.size <= 1 && me !== null && s.net === 0 && s.spentByMe === s.total && s.paidByMe === s.total
   const activeMemberId = canFilter && selectedPerson !== null && memberOptions.includes(selectedPerson) ? selectedPerson : null
   const activeMember = activeMemberId !== null
     ? (s.byMember.find((m) => m.member_id === activeMemberId) ?? emptyMemberSpend(s, activeMemberId, me))
@@ -122,7 +123,7 @@ export function ChartsTab({ summaries, categories, people, me, tripNote }: Chart
         <>
           <ListGroup header="Summary">
             <ListRow title="Total spent" subtitle={`${s.count} ${s.count === 1 ? 'expense' : 'expenses'}`} trailing={<Amount minor={s.total} currency={c} className="text-body-strong" />} />
-            {me !== null && (
+            {me !== null && !soloGroup && (
               <>
                 <ListRow title="Spent by me" subtitle="My share of expenses" trailing={<Amount minor={s.spentByMe} currency={c} className="text-body-strong" />} />
                 <ListRow title="Paid by me" subtitle="Out of my pocket" trailing={<Amount minor={s.paidByMe} currency={c} className="text-body-strong" />} />
@@ -135,13 +136,15 @@ export function ChartsTab({ summaries, categories, people, me, tripNote }: Chart
             )}
           </ListGroup>
 
-          <ListGroup header="Averages" footer="Payments between members never count as spending.">
+          <ListGroup header="Averages" footer={soloGroup ? undefined : 'Payments between members never count as spending.'}>
             <ListRow title="Per expense" trailing={<Amount minor={s.perExpense} currency={c} className="text-body-strong" />} />
-            <ListRow title="Per person" subtitle={`Among ${s.participants} ${s.participants === 1 ? 'person' : 'people'} in the splits`} trailing={<Amount minor={s.perMember} currency={c} className="text-body-strong" />} />
+            {!soloGroup && (
+              <ListRow title="Per person" subtitle={`Among ${s.participants} ${s.participants === 1 ? 'person' : 'people'} in the splits`} trailing={<Amount minor={s.perMember} currency={c} className="text-body-strong" />} />
+            )}
             {s.perDay !== null && (
               <ListRow
                 title="Per day"
-                subtitle={[tripNote ?? `${s.days} ${s.days === 1 ? 'day' : 'days'} of the trip`, s.myPerDay !== null ? `you ${formatAmount(s.myPerDay, c, { locale }).text} / day` : null].filter(Boolean).join(' · ')}
+                subtitle={[tripNote ?? `${s.days} ${s.days === 1 ? 'day' : 'days'} of the trip`, !soloGroup && s.myPerDay !== null ? `you ${formatAmount(s.myPerDay, c, { locale }).text} / day` : null].filter(Boolean).join(' · ')}
                 trailing={<Amount minor={s.perDay} currency={c} className="text-body-strong" />}
               />
             )}
@@ -189,8 +192,8 @@ export function ChartsTab({ summaries, categories, people, me, tripNote }: Chart
       )}
 
       <CategoryChart s={s} categories={categories} person={activeMember} personName={activeName} isMe={isMe} />
-      <OverTimeChart s={s} me={me} person={activeMember} personName={activeName} />
-      <MemberChart s={s} name={name} people={people} selectedId={activeMemberId} onSelect={selectFromMemberChart} canFilter={canFilter} />
+      <OverTimeChart s={s} me={me} person={activeMember} personName={activeName} solo={soloGroup} />
+      {!soloGroup && <MemberChart s={s} name={name} people={people} selectedId={activeMemberId} onSelect={selectFromMemberChart} canFilter={canFilter} />}
     </div>
   )
 }
@@ -472,11 +475,13 @@ function OverTimeChart({
   me,
   person,
   personName,
+  solo = false,
 }: {
   s: CurrencySummary
   me: string | null
   person: MemberSpend | null
   personName: string | null
+  solo?: boolean
 }) {
   const { bucket, points } = s.over
   const baseTitle = bucket === 'day' ? 'Spend per day' : 'Spend per month'
@@ -612,9 +617,10 @@ function OverTimeChart({
   const data = points.map((p) => ({ ...p, label: shortDate(p.key, bucket) }))
   const myTotal = points.reduce((a, p) => a + p.mine, 0)
   const peak = points.reduce((a, p) => (p.total > a.total ? p : a), points[0] ?? { key: '', total: 0, mine: 0 })
+  const showMineOverlay = me !== null && !solo
   const legend: ValueRow[] = [
-    { key: 'group', leading: <span aria-hidden className="h-0.5 w-5 shrink-0 rounded-full bg-accent" />, label: 'Group', sub: s.perDay !== null ? 'Average per trip day' : undefined, value: s.perDay !== null ? <Amount minor={s.perDay} currency={s.currency} /> : <Amount minor={s.total} currency={s.currency} /> },
-    ...(me !== null
+    { key: 'group', leading: <span aria-hidden className="h-0.5 w-5 shrink-0 rounded-full bg-accent" />, label: solo ? 'Spent' : 'Group', sub: s.perDay !== null ? 'Average per trip day' : undefined, value: s.perDay !== null ? <Amount minor={s.perDay} currency={s.currency} /> : <Amount minor={s.total} currency={s.currency} /> },
+    ...(showMineOverlay
       ? [{ key: 'me', leading: <span aria-hidden className="h-0 w-5 shrink-0 border-t-2 border-dashed border-muted" />, label: 'You', sub: s.myPerDay !== null ? 'Average per trip day' : undefined, value: s.myPerDay !== null ? <Amount minor={s.myPerDay} currency={s.currency} /> : <Amount minor={myTotal} currency={s.currency} /> }]
       : []),
   ]
@@ -624,7 +630,7 @@ function OverTimeChart({
         key: p.key,
         leading: null,
         label: shortDate(p.key, bucket),
-        sub: me !== null && p.mine !== 0 ? `You ${formatAmount(p.mine, s.currency, { locale }).text}` : undefined,
+        sub: showMineOverlay && p.mine !== 0 ? `You ${formatAmount(p.mine, s.currency, { locale }).text}` : undefined,
         value: <Amount minor={p.total} currency={s.currency} />,
       }))}
     />
@@ -656,9 +662,9 @@ function OverTimeChart({
                       <TooltipBox>
                         <span className="text-muted">{p.label}</span>
                         <span>
-                          Group <Amount minor={p.total} currency={s.currency} />
+                          {solo ? 'Spent' : 'Group'} <Amount minor={p.total} currency={s.currency} />
                         </span>
-                        {me !== null && (
+                        {showMineOverlay && (
                           <span>
                             You <Amount minor={p.mine} currency={s.currency} />
                           </span>
@@ -676,7 +682,7 @@ function OverTimeChart({
                     )
                   }
                   activeDot={{ r: 4, fill: 'var(--accent)', stroke: 'var(--surface)', strokeWidth: 2 }} />
-                {me !== null && <Line type="monotone" dataKey="mine" stroke="var(--text-muted)" strokeWidth={2} strokeDasharray="4 4" dot={false} isAnimationActive={anim} />}
+                {showMineOverlay && <Line type="monotone" dataKey="mine" stroke="var(--text-muted)" strokeWidth={2} strokeDasharray="4 4" dot={false} isAnimationActive={anim} />}
               </ComposedChart>
             </ResponsiveContainer>
           </div>

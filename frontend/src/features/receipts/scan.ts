@@ -105,12 +105,14 @@ export function applyScannedReceipt(draft: Draft, scan: ScannedReceipt, locale?:
   const currency = /^[A-Z]{3}$/.test(scan.currency) ? scan.currency : draft.currency
   const currencyChanged = currency !== draft.currency
 
+  const memberIds = Object.keys(draft.shares)
+  const soloId = memberIds.length === 1 ? memberIds[0] : null
   const items: ItemDraft[] = scan.items.map((it) => ({
     id: uuidv7(),
     name: it.name,
     amount: amountInput(it.amount_minor, currency, locale),
     type: it.item_type,
-    members: {},
+    members: it.item_type === 'item' && soloId ? { [soloId]: 1 } : {},
     hintQty: it.item_type === 'item' && it.quantity > 1 ? it.quantity : undefined,
   }))
 

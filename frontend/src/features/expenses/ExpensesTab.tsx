@@ -15,7 +15,7 @@ import { compressImage } from './photos'
 import { useAttachmentUrl, useGroupLedger } from './queries'
 import { HeroCard, useSummaries } from '../summaries/HeroCard'
 import { dayTotals, tripDayNumber, type TripWindow } from '../summaries/summary'
-import { ExpenseRow, SettlementRow, SwipeRow, dayLabel, paidLine, type Person } from './rows'
+import { ExpenseRow, SettlementRow, SwipeRow, dayLabel, isSoloExpense, paidLine, type Person } from './rows'
 import { SettlementSheet } from './SettlementSheet'
 
 type FeedItem = { kind: 'expense'; x: Expense } | { kind: 'settlement'; s: Settlement }
@@ -96,6 +96,10 @@ export function ExpensesTab({ detail, onEdit }: { detail: GroupDetail; onEdit: (
   const days = feedByDay(ledger.expenses, ledger.settlements)
   const withPhotos = new Set(ledger.attachments.filter((a) => a.deleted_at === null).map((a) => a.expense_id))
   const trip = group.kind === 'trip' ? { start: group.trip_start_date, end: group.trip_end_date } : undefined
+  const soloGroup =
+    detail.active.length <= 1 &&
+    ledger.expenses.every((x) => x.deleted_at !== null || isSoloExpense(x, me.id)) &&
+    ledger.settlements.every((s) => s.deleted_at !== null)
   const open = ledger.expenses.find((x) => x.id === openId) ?? null
 
   const remove = async (x: Expense) => {
@@ -131,6 +135,7 @@ export function ExpensesTab({ detail, onEdit }: { detail: GroupDetail; onEdit: (
                       pending={pending.has(i.x.id)}
                       attachment={withPhotos.has(i.x.id)}
                       trip={trip}
+                      solo={soloGroup}
                       onOpen={() => setOpenId(i.x.id)}
                     />
                   </SwipeRow>
@@ -264,8 +269,14 @@ function ExpenseDetailSheet({ x, detail, people, categories, attachments, onClos
             1 {x.original_currency} = {rateInput(x.fx_rate_micros, locale)} {x.base_currency} · {formatAmount(x.base_amount_minor, x.base_currency, { locale }).text} locked on this expense
           </p>
         )}
-        <Lines title="Paid by" entries={x.payers} people={people} me={detail.me.id} currency={x.base_currency} />
-        <Lines title="Split" entries={x.shares} people={people} me={detail.me.id} currency={x.base_currency} />
+        {isSoloExpense(x, detail.me.id) ? (
+          <p className="rounded-lg bg-surface-2 px-4 py-3 text-body text-muted">Personal expense · just you</p>
+        ) : (
+          <>
+            <Lines title="Paid by" entries={x.payers} people={people} me={detail.me.id} currency={x.base_currency} />
+            <Lines title="Split" entries={x.shares} people={people} me={detail.me.id} currency={x.base_currency} />
+          </>
+        )}
         {x.items.length > 0 && (
           <section className="flex flex-col gap-1">
             <h3 className="text-label text-muted">Items</h3>
