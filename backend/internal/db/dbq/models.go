@@ -8,6 +8,20 @@ import (
 	"database/sql"
 )
 
+type AppInvite struct {
+	ID         string
+	TokenHash  []byte
+	Email      sql.NullString
+	MaxUses    sql.NullInt64
+	Uses       int64
+	CreatedBy  string
+	CreatedAt  int64
+	ExpiresAt  int64
+	AcceptedBy sql.NullString
+	AcceptedAt sql.NullInt64
+	RevokedAt  sql.NullInt64
+}
+
 type Attachment struct {
 	ID          string
 	GroupID     string

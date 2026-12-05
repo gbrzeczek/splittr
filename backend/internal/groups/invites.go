@@ -207,6 +207,7 @@ func (s *Service) validInvite(ctx context.Context, q *dbq.Queries, token string)
 
 // InvitePreview is what someone holding an invite link sees before joining.
 type InvitePreview struct {
+	Kind          string        `json:"kind"`
 	GroupName     string        `json:"group_name"`
 	GroupKind     string        `json:"group_kind"`
 	TripStartDate *string       `json:"trip_start_date"`
@@ -241,7 +242,7 @@ func (s *Service) PreviewInvite(ctx context.Context, token, viewerID string) (In
 		return InvitePreview{}, err
 	}
 	p := InvitePreview{
-		GroupName: g.Name, GroupKind: g.Kind, TripStartDate: nullStr(g.TripStartDate), TripEndDate: nullStr(g.TripEndDate),
+		Kind: "group", GroupName: g.Name, GroupKind: g.Kind, TripStartDate: nullStr(g.TripStartDate), TripEndDate: nullStr(g.TripEndDate),
 		InvitedBy: inviter, MemberNames: []string{}, Placeholders: []Placeholder{}, ClaimMemberID: nullStr(inv.ClaimMemberID),
 	}
 	for _, m := range members {

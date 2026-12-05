@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router'
 import { Button, TextField } from '../../components/ui'
 import { api, type Me } from '../../lib/api'
 import { currencyForLocale, userLocale } from '../../lib/locale'
-import { inviteTokenFromReturnPath, returnPath } from '../../lib/returnPath'
+import { clearReturnPath, inviteTokenFromReturnPath, returnPath } from '../../lib/returnPath'
 import { inviteTokenFrom } from '../groups/JoinLinkSheet'
 import { AuthLayout } from './AuthLayout'
 import { useAuth } from './AuthProvider'
@@ -47,7 +47,12 @@ export function SignUpScreen() {
         ...(inviteToken ? { invite_token: inviteToken } : {}),
       })
       setMe(me)
-      navigate(returnPath(), { replace: true })
+      if (me.app_invite_used) {
+        clearReturnPath()
+        navigate('/', { replace: true })
+      } else {
+        navigate(returnPath(), { replace: true })
+      }
     } catch (err) {
       errors.set(err)
     } finally {
@@ -87,7 +92,7 @@ export function SignUpScreen() {
 
   if (regMode === 'invite_only' && !inviteToken) {
     return (
-      <AuthLayout title="Invite required" subtitle="Ask a friend to share a group invite link with you to create an account." footer={footer}>
+      <AuthLayout title="Invite required" subtitle="Ask a friend to share an invite link with you to create an account." footer={footer}>
         <form onSubmit={openInvite} className="flex flex-col gap-4" noValidate>
           <TextField
             label="Invite link"

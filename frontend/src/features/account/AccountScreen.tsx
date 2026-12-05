@@ -1,4 +1,4 @@
-import { Fingerprint, KeyRound, LogOut, MonitorSmartphone, Plus, Trash2, Wallet, X } from 'lucide-react'
+import { FileInput, Fingerprint, KeyRound, LogOut, MonitorSmartphone, Plus, Trash2, Wallet, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import {
@@ -18,6 +18,8 @@ import { COMMON_CURRENCIES, currencyName } from '../../lib/locale'
 import { setTheme, useTheme, type ThemeChoice } from '../../lib/theme'
 import { useOptionalData } from '../../db/DataProvider'
 import { useAuth } from '../auth/AuthProvider'
+import { AccountImportSheet } from '../imports/ImportSheet'
+import { AppInvitesGroup } from './AppInvitesGroup'
 import { NotificationsGroup } from './NotificationsGroup'
 import { addPasskey, isCancelled, passkeysSupported } from '../auth/passkeys'
 import { FormError, useFieldErrors } from '../auth/useFieldErrors'
@@ -34,6 +36,7 @@ export function AccountScreen() {
   const [profileOpen, setProfileOpen] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
   const [passwordOpen, setPasswordOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
   const [confirmAll, setConfirmAll] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
 
@@ -156,6 +159,19 @@ export function AccountScreen() {
           )}
         </ListGroup>
 
+        <AppInvitesGroup />
+
+        <ListGroup header="Import" footer="Runs on this device and works offline. Imports one or many groups from a Splitwise JSON export.">
+          <ListRow
+            leading={<FileInput size={20} strokeWidth={1.75} className="text-muted" aria-hidden />}
+            leadingWidth={20}
+            title="Import from Splitwise"
+            subtitle="Create groups from a Splitwise JSON export"
+            onClick={() => setImportOpen(true)}
+            chevron
+          />
+        </ListGroup>
+
         <NotificationsGroup />
 
         <ListGroup header="Appearance">
@@ -204,6 +220,7 @@ export function AccountScreen() {
       <ProfileSheet open={profileOpen} onClose={() => setProfileOpen(false)} me={me} onSaved={(m) => { setMe(m); toast({ message: 'Profile saved' }) }} />
       <PaymentSheet open={payOpen} onClose={() => setPayOpen(false)} me={me} onSaved={(m) => { setMe(m); toast({ message: 'Payment details saved' }) }} />
       <PasswordSheet open={passwordOpen} onClose={() => setPasswordOpen(false)} me={me} onSaved={() => { setMe({ ...me, has_password: true }); toast({ message: 'Password saved' }) }} />
+      <AccountImportSheet open={importOpen} onClose={() => setImportOpen(false)} onImported={() => navigate('/', { replace: true })} />
     </main>
   )
 }

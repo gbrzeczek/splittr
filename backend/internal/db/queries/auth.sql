@@ -66,6 +66,34 @@ SELECT EXISTS (
       AND g.deleted_at IS NULL
 );
 
+-- name: CreateAppInvite :exec
+INSERT INTO app_invites (id, token_hash, email, max_uses, created_by, created_at, expires_at)
+VALUES (?, ?, ?, ?, ?, ?, ?);
+
+-- name: GetAppInviteByTokenHash :one
+SELECT * FROM app_invites WHERE token_hash = ?;
+
+-- name: HasValidAppInvite :one
+SELECT EXISTS (
+    SELECT 1 FROM app_invites
+    WHERE token_hash = ?
+      AND revoked_at IS NULL
+      AND expires_at > ?
+      AND (max_uses IS NULL OR uses < max_uses)
+);
+
+-- name: ListActiveAppInvites :many
+SELECT * FROM app_invites
+WHERE created_by = ? AND revoked_at IS NULL AND expires_at > ? AND (max_uses IS NULL OR uses < max_uses)
+ORDER BY created_at DESC;
+
+-- name: RevokeAppInvite :execrows
+UPDATE app_invites SET revoked_at = ? WHERE id = ? AND created_by = ? AND revoked_at IS NULL;
+
+-- name: UseAppInvite :execrows
+UPDATE app_invites SET uses = uses + 1, accepted_by = ?, accepted_at = ?
+WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ? AND (max_uses IS NULL OR uses < max_uses);
+
 -- name: CreatePasskey :exec
 INSERT INTO passkeys (id, user_id, credential_id, credential_json, name, created_at)
 VALUES (?, ?, ?, ?, ?, ?);

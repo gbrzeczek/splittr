@@ -1,7 +1,7 @@
-// Splitwise import end-to-end run against the built binary on an emulated
-// iPhone: column matching, a placeholder for an unknown name, multi-payer
-// and multi-currency rows, payments, the balance check, offline import and
-// skipping rows imported before.
+// Splitwise JSON import end-to-end run against the built binary on an emulated
+// iPhone: single-group JSON import (exact multi-payer + self-paid rows,
+// placeholder creation, balance check, offline duplicate skipping, CSV
+// rejection) and account-level multi-group JSON import.
 // Run: make build; SPLITTR_BASE_URL=http://localhost:8080 backend/bin/splittr &
 // node e2e/import.cjs   (screenshots go to $SHOTS_DIR)
 const { chromium, devices } = require('playwright')
@@ -37,23 +37,67 @@ async function waitOutbox(page, n = 0, timeout = 15000) {
   }
 }
 
-const CSV = [
-  'Date,Description,Category,Cost,Currency,Ana Lopez,Ola,Marek',
-  '',
-  '2026-05-02,Dinner,Dining out,90.00,EUR,60.00,-30.00,-30.00',
-  '2026-05-02,"Taxi, airport",Taxi,10.00,EUR,-5.00,5.00,0.00',
-  '2026-05-03,Ola paid Ana,Payment,30.00,EUR,-30.00,30.00,0.00',
-  '2026-05-04,Hotel,Hotel,301.01,EUR,100.00,100.00,-200.00',
-  '2026-05-05,Sushi,Dining out,3000,JPY,-1000,2000,-1000',
-  '',
-  '2026-05-07,Total balance, , ,EUR,125.00,105.00,-230.00',
-  '2026-05-07,Total balance, , ,JPY,-1000,2000,-1000',
-].join('\r\n')
+const EXPORT_JSON = JSON.stringify({
+  format: 'splitwise-export-v1',
+  current_user: { id: 1, first_name: 'Ana', last_name: 'Lopez' },
+  groups: [
+    {
+      id: 100,
+      name: 'Lisbon',
+      group_type: 'trip',
+      members: [
+        { id: 1, first_name: 'Ana', last_name: 'Lopez', balance: [{ currency_code: 'EUR', amount: '125.00' }, { currency_code: 'JPY', amount: '-1000' }] },
+        { id: 2, first_name: 'Ola', last_name: '', balance: [{ currency_code: 'EUR', amount: '105.00' }, { currency_code: 'JPY', amount: '2000' }] },
+        { id: 3, first_name: 'Marek', last_name: '', balance: [{ currency_code: 'EUR', amount: '-230.00' }, { currency_code: 'JPY', amount: '-1000' }] },
+      ],
+      expenses: [
+        {
+          id: 1, description: 'Dinner', date: '2026-05-02T12:00:00Z', cost: '90.00', currency_code: 'EUR', payment: false, category: { name: 'Dining out' },
+          users: [
+            { user_id: 1, first_name: 'Ana', last_name: 'Lopez', paid_share: '90.00', owed_share: '30.00' },
+            { user_id: 2, first_name: 'Ola', last_name: '', paid_share: '0.00', owed_share: '30.00' },
+            { user_id: 3, first_name: 'Marek', last_name: '', paid_share: '0.00', owed_share: '30.00' },
+          ],
+        },
+        {
+          id: 2, description: 'Taxi, airport', date: '2026-05-02T14:00:00Z', cost: '10.00', currency_code: 'EUR', payment: false, category: { name: 'Taxi' },
+          users: [
+            { user_id: 1, first_name: 'Ana', last_name: 'Lopez', paid_share: '0.00', owed_share: '5.00' },
+            { user_id: 2, first_name: 'Ola', last_name: '', paid_share: '10.00', owed_share: '5.00' },
+          ],
+        },
+        {
+          id: 3, description: 'Payment', details: 'Ola paid Ana', date: '2026-05-03T12:00:00Z', cost: '30.00', currency_code: 'EUR', payment: true,
+          users: [
+            { user_id: 2, first_name: 'Ola', last_name: '', paid_share: '30.00', owed_share: '0.00' },
+            { user_id: 1, first_name: 'Ana', last_name: 'Lopez', paid_share: '0.00', owed_share: '30.00' },
+          ],
+        },
+        {
+          id: 4, description: 'Hotel', date: '2026-05-04T12:00:00Z', cost: '301.01', currency_code: 'EUR', payment: false, category: { name: 'Hotel' },
+          users: [
+            { user_id: 1, first_name: 'Ana', last_name: 'Lopez', paid_share: '150.51', owed_share: '50.51' },
+            { user_id: 2, first_name: 'Ola', last_name: '', paid_share: '150.50', owed_share: '50.50' },
+            { user_id: 3, first_name: 'Marek', last_name: '', paid_share: '0.00', owed_share: '200.00' },
+          ],
+        },
+        {
+          id: 5, description: 'Sushi', date: '2026-05-05T12:00:00Z', cost: '3000', currency_code: 'JPY', payment: false, category: { name: 'Dining out' },
+          users: [
+            { user_id: 1, first_name: 'Ana', last_name: 'Lopez', paid_share: '0', owed_share: '1000' },
+            { user_id: 2, first_name: 'Ola', last_name: '', paid_share: '3000', owed_share: '1000' },
+            { user_id: 3, first_name: 'Marek', last_name: '', paid_share: '0', owed_share: '1000' },
+          ],
+        },
+      ],
+    },
+  ],
+})
 
 ;(async () => {
   const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'sw-'))
-  const file = path.join(dir, 'lisbon_2026-05-07_export.csv')
-  fs.writeFileSync(file, CSV)
+  const file = path.join(dir, 'lisbon_2026-05-07_export.json')
+  fs.writeFileSync(file, EXPORT_JSON)
   const browser = await chromium.launch()
   const ctx = await browser.newContext({ ...devices['iPhone 13'], reducedMotion: 'reduce' })
   const page = await ctx.newPage()
@@ -104,19 +148,15 @@ const CSV = [
   await waitOutbox(page, 0, 20000)
   log('imported and synced')
 
-  // The server's copy gives the same balances as Splitwise's totals.
-  const balances = await page.evaluate(async (gid) => {
+  const balances = await page.evaluate(async () => {
     const r = await fetch('/api/sync/pull?since=0')
-    const j = await r.json()
-    return j
-  }, groupUrl.split('/').pop())
+    return r.json()
+  })
   const xs = JSON.stringify(balances)
   if (!xs.includes('"Marek"')) throw new Error('Marek placeholder missing on server')
   await page.goto(groupUrl + '/balances')
   await expectText(page, '¥')
   await page.screenshot({ path: SHOTS + 'import-03-balances.png', fullPage: true })
-  const text = (await page.locator('main').innerText()).replace(/\s+/g, ' ')
-  log('balances:', text.slice(0, 400))
 
   // Offline: importing the same file again finds nothing new.
   await ctx.setOffline(true)
@@ -128,11 +168,12 @@ const CSV = [
   log('re-import skips everything (offline)')
   await ctx.setOffline(false)
 
-  // Bad file.
-  fs.writeFileSync(file, 'Name,Amount\nx,1\n')
-  await dlg(page).getByLabel('Splitwise export file').setInputFiles(file)
-  await expectText(page, "doesn't look like a Splitwise export")
-  log('wrong file rejected')
+  // Bad (CSV) file rejected.
+  const csvFile = path.join(dir, 'bad.csv')
+  fs.writeFileSync(csvFile, 'Date,Description,Category,Cost,Currency,Ana\n2026-05-02,Dinner,General,10,EUR,0\n')
+  await dlg(page).getByLabel('Splitwise export file').setInputFiles(csvFile)
+  await expectText(page, "doesn't look like a Splitwise JSON export")
+  log('CSV rejected')
   await browser.close()
 })().catch((e) => {
   console.error(e)

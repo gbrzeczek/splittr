@@ -211,12 +211,20 @@ func (s *Server) handleInvitePreview(w http.ResponseWriter, r *http.Request) {
 	if si := current(r); si != nil {
 		viewer = si.user.ID
 	}
-	out, err := s.groups.PreviewInvite(r.Context(), chi.URLParam(r, "token"), viewer)
-	if err != nil {
-		s.groupFailure(w, err)
+	tok := chi.URLParam(r, "token")
+	out, err := s.groups.PreviewInvite(r.Context(), tok, viewer)
+	if err == nil {
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	var ge *groups.Error
+	if errors.As(err, &ge) && ge.Code == "invalid_invite" {
+		if appPreview, appErr := s.auth.PreviewAppInvite(r.Context(), tok); appErr == nil {
+			writeJSON(w, http.StatusOK, appPreview)
+			return
+		}
+	}
+	s.groupFailure(w, err)
 }
 
 func (s *Server) handleInviteAccept(w http.ResponseWriter, r *http.Request) {

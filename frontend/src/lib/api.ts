@@ -49,6 +49,8 @@ export interface Me {
   created_at: number
   /** Shown to members of my groups next to settle-up suggestions. */
   payment_info?: Array<{ label: string; value: string }>
+  /** True on registration responses when an account-level invite was consumed. */
+  app_invite_used?: boolean
 }
 
 export interface Passkey {
