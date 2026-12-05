@@ -14,6 +14,7 @@ import { amountInput, decimalSeparator, formatAmount, parseAmount, rateInput } f
 import { useAuth } from '../auth/AuthProvider'
 import type { GroupDetail } from '../groups/queries'
 import { applyScannedReceipt, scanReceiptBlob, useOcrEnabled, type ScannedReceipt } from '../receipts/scan'
+import { suggestCategory, useCategoryHistory } from './autocategorize'
 import { CategoryTile, findCategory, useCategories } from './categories'
 import { buildTemplate, draftFromExpense, evenHint, fxRate, keypadInput, newDraft, newItem, type Draft, type DraftErrors } from './draft'
 import { Keypad } from './Keypad'
@@ -57,6 +58,7 @@ export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
   const fx = useFx()
   const ocrEnabled = useOcrEnabled()
   const categories = useCategories(detail.group.id)
+  const categoryHistory = useCategoryHistory(detail.group.id, open)
   const { group, me, active, members } = detail
   // New expenses count in the group's currency; an edited one keeps its own.
   const base = editing?.base_currency ?? group.default_currency
@@ -128,6 +130,21 @@ export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
     const text = r ? rateInput(r, locale) : ''
     if (text !== d.rate) setD((cur) => ({ ...cur, rate: text }))
   }, [d.currency, d.rateEdited, fx, base]) // d.rate compared inside
+
+  // Auto-fill the category from the title (and scanned items) until edited.
+  const itemNamesKey = d.shareMode === 'items' ? d.items.map((i) => i.name).join('\n') : ''
+  useEffect(() => {
+    if (!open || d.categoryEdited) return
+    const suggested = suggestCategory({
+      title: d.title,
+      itemNames: d.shareMode === 'items' ? d.items.map((i) => i.name) : undefined,
+      groupId: group.id,
+      groupKind: group.kind,
+      categories,
+      history: categoryHistory,
+    })
+    if (suggested !== d.categoryId) setD((cur) => (cur.categoryEdited ? cur : { ...cur, categoryId: suggested }))
+  }, [open, d.title, itemNamesKey, d.shareMode, d.categoryEdited, d.categoryId, group.id, group.kind, categories, categoryHistory])
 
   const cat = findCategory(categories, d.categoryId)
   const { template, errors } = buildTemplate(d, order, base, cat.name, locale)
@@ -367,7 +384,7 @@ export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
             categories={categories.filter((c) => !c.deleted || c.id === d.categoryId)}
             value={d.categoryId}
             onChange={(id) => {
-              set({ categoryId: id })
+              set({ categoryId: id, categoryEdited: true })
               setPanel('main')
             }}
           />

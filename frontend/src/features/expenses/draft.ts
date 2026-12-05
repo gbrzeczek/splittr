@@ -32,6 +32,8 @@ export interface Draft {
   title: string
   notes: string
   categoryId: string | null
+  /** True once the user picked or cleared a category (auto-fill stops overwriting it). */
+  categoryEdited: boolean
   date: string
   amount: string
   currency: string
@@ -55,7 +57,7 @@ export function newDraft(opts: { memberIds: string[]; me: string; participants: 
     shares[id] = { on: opts.participants.includes(id), text: '' }
   }
   return {
-    title: '', notes: '', categoryId: null, date: opts.date, amount: '', currency: opts.currency, rate: '', rateEdited: false,
+    title: '', notes: '', categoryId: null, categoryEdited: false, date: opts.date, amount: '', currency: opts.currency, rate: '', rateEdited: false,
     payerMode: 'even', payers, shareMode: 'even', shares, items: [], repeat: 'never',
   }
 }
@@ -83,6 +85,7 @@ export function draftFromExpense(x: Expense, memberIds: string[], locale?: strin
     title: x.title,
     notes: x.notes,
     categoryId: x.category_id,
+    categoryEdited: true,
     date: x.expense_date,
     amount: amountInput(x.original_amount_minor, x.original_currency, locale),
     currency: x.original_currency,
