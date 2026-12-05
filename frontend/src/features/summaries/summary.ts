@@ -65,6 +65,18 @@ export interface MemberSpend {
   spent: number
   /** What they paid out of pocket. */
   paid: number
+  /** Their net balance from the ledger (payments included); 0 = settled. */
+  net: number
+  /** Number of live expenses where they had a non-zero share. */
+  count: number
+  /** Average share per expense they took part in. */
+  perExpense: number
+  /** Trips: spent / days elapsed. Null outside a running trip. */
+  perDay: number | null
+  /** Category id → their share, largest first. */
+  byCategory: Array<{ id: string | null; total: number }>
+  /** Daily/monthly spend aligned to CurrencySummary.over.points (same keys & bucket). */
+  over: Array<{ key: string; total: number }>
 }
 
 export interface TimePoint {
@@ -126,12 +138,10 @@ function nextMonth(k: string): string {
   return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`
 }
 
-/**
- * Spend over time: daily for spans up to 92 days (trips, short groups),
- * monthly beyond. Days without spend are included as zeros so the burn line
- * is honest. Trips cover their days so far even before anything was spent.
- */
-export function overTime(expenses: readonly Expense[], me: string | null, g: TripWindow, today = todayISO()): CurrencySummary['over'] {
+const sortCategories = (cats: Map<string | null, number>) =>
+  [...cats].map(([id, total]) => ({ id, total })).sort((a, b) => b.total - a.total || String(a.id).localeCompare(String(b.id)))
+
+function timeKeys(expenses: readonly Expense[], g: TripWindow, today: string): { bucket: 'day' | 'month'; keys: string[]; keyOf: (d: string) => string } {
   const dates = expenses.map((x) => x.expense_date).sort()
   let lo = dates[0]
   let hi = dates[dates.length - 1]
@@ -140,21 +150,35 @@ export function overTime(expenses: readonly Expense[], me: string | null, g: Tri
     if (!lo || g.trip_start_date < lo) lo = g.trip_start_date
     if (!hi || last > hi) hi = last
   }
-  if (!lo || !hi) return { bucket: 'day', points: [] }
+  if (!lo || !hi) return { bucket: 'day', keys: [], keyOf: (d) => d }
   const daily = daysBetween(lo, hi) <= 92
-  const key = (d: string) => (daily ? d : d.slice(0, 7))
+  const keyOf = (d: string) => (daily ? d : d.slice(0, 7))
+  const keys: string[] = []
+  for (let k = keyOf(lo), end = keyOf(hi); k <= end; k = daily ? nextDay(k) : nextMonth(k)) {
+    keys.push(k)
+  }
+  return { bucket: daily ? 'day' : 'month', keys, keyOf }
+}
+
+/**
+ * Spend over time: daily for spans up to 92 days (trips, short groups),
+ * monthly beyond. Days without spend are included as zeros so the burn line
+ * is honest. Trips cover their days so far even before anything was spent.
+ */
+export function overTime(expenses: readonly Expense[], me: string | null, g: TripWindow, today = todayISO()): CurrencySummary['over'] {
+  const { bucket, keys, keyOf } = timeKeys(expenses, g, today)
+  if (keys.length === 0) return { bucket, points: [] }
   const total = new Map<string, number>()
   const mine = new Map<string, number>()
   for (const x of expenses) {
-    addTo(total, key(x.expense_date), x.base_amount_minor)
+    addTo(total, keyOf(x.expense_date), x.base_amount_minor)
     const s = me ? x.shares.find((e) => e.member_id === me) : undefined
-    if (s) addTo(mine, key(x.expense_date), s.amount_minor)
+    if (s) addTo(mine, keyOf(x.expense_date), s.amount_minor)
   }
-  const points: TimePoint[] = []
-  for (let k = key(lo), end = key(hi); k <= end; k = daily ? nextDay(k) : nextMonth(k)) {
-    points.push({ key: k, total: total.get(k) ?? 0, mine: mine.get(k) ?? 0 })
+  return {
+    bucket,
+    points: keys.map((k) => ({ key: k, total: total.get(k) ?? 0, mine: mine.get(k) ?? 0 })),
   }
-  return { bucket: daily ? 'day' : 'month', points }
 }
 
 /**
@@ -171,16 +195,46 @@ export function summarize(input: SummaryInput): CurrencySummary[] {
   const out: CurrencySummary[] = []
   for (const currency of currencies) {
     const xs = live.filter((x) => x.base_currency === currency)
+    const ledgerBalances = new Map<string, number>((ledgers.find((l) => l.currency === currency)?.balances ?? []).map((b) => [b.member_id, b.net]))
+    const { bucket, keys, keyOf } = timeKeys(xs, input.group, today)
     let total = 0
     let spentByMe = 0
     let paidByMe = 0
     const cats = new Map<string | null, number>()
     const spent = new Map<string, number>()
     const paid = new Map<string, number>()
+    const memberCount = new Map<string, number>()
+    const memberCats = new Map<string, Map<string | null, number>>()
+    const groupTime = new Map<string, number>()
+    const memberTime = new Map<string, Map<string, number>>()
     for (const x of xs) {
       total += x.base_amount_minor
       addTo(cats, x.category_id, x.base_amount_minor)
-      for (const s of x.shares) if (s.amount_minor !== 0) addTo(spent, s.member_id, s.amount_minor)
+      const tk = keyOf(x.expense_date)
+      if (keys.length > 0) addTo(groupTime, tk, x.base_amount_minor)
+      const seenShare = new Set<string>()
+      for (const s of x.shares) {
+        if (s.amount_minor === 0) continue
+        addTo(spent, s.member_id, s.amount_minor)
+        if (!seenShare.has(s.member_id)) {
+          seenShare.add(s.member_id)
+          addTo(memberCount, s.member_id, 1)
+        }
+        let mc = memberCats.get(s.member_id)
+        if (!mc) {
+          mc = new Map()
+          memberCats.set(s.member_id, mc)
+        }
+        addTo(mc, x.category_id, s.amount_minor)
+        if (keys.length > 0) {
+          let mt = memberTime.get(s.member_id)
+          if (!mt) {
+            mt = new Map()
+            memberTime.set(s.member_id, mt)
+          }
+          addTo(mt, tk, s.amount_minor)
+        }
+      }
       for (const p of x.payers) if (p.amount_minor !== 0) addTo(paid, p.member_id, p.amount_minor)
     }
     if (input.me) {
@@ -189,6 +243,7 @@ export function summarize(input: SummaryInput): CurrencySummary[] {
     }
     const participants = spent.size
     const ids = new Set([...spent.keys(), ...paid.keys()])
+    const myTime = input.me ? memberTime.get(input.me) : undefined
     out.push({
       currency,
       count: xs.length,
@@ -202,11 +257,29 @@ export function summarize(input: SummaryInput): CurrencySummary[] {
       perDay: days ? divRound(total, days) : null,
       myPerDay: days && input.me ? divRound(spentByMe, days) : null,
       days,
-      byCategory: [...cats].map(([id, t]) => ({ id, total: t })).sort((a, b) => b.total - a.total || String(a.id).localeCompare(String(b.id))),
+      byCategory: sortCategories(cats),
       byMember: [...ids]
-        .map((id) => ({ member_id: id, spent: spent.get(id) ?? 0, paid: paid.get(id) ?? 0 }))
+        .map((id) => {
+          const mSpent = spent.get(id) ?? 0
+          const mCount = memberCount.get(id) ?? 0
+          const mt = memberTime.get(id)
+          return {
+            member_id: id,
+            spent: mSpent,
+            paid: paid.get(id) ?? 0,
+            net: ledgerBalances.get(id) ?? 0,
+            count: mCount,
+            perExpense: mCount ? divRound(mSpent, mCount) : 0,
+            perDay: days ? divRound(mSpent, days) : null,
+            byCategory: sortCategories(memberCats.get(id) ?? new Map()),
+            over: keys.map((k) => ({ key: k, total: mt?.get(k) ?? 0 })),
+          }
+        })
         .sort((a, b) => b.spent - a.spent || b.paid - a.paid || (a.member_id < b.member_id ? -1 : 1)),
-      over: overTime(xs, input.me, input.group, today),
+      over: {
+        bucket,
+        points: keys.map((k) => ({ key: k, total: groupTime.get(k) ?? 0, mine: myTime?.get(k) ?? 0 })),
+      },
     })
   }
   const first = input.group.default_currency

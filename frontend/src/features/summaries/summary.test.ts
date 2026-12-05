@@ -145,6 +145,84 @@ describe('summarize', () => {
       ['c', 3333, 500],
     ])
   })
+  it('breaks down categories, daily spend, averages and net balance per person', () => {
+    const byId = new Map(eur.byMember.map((m) => [m.member_id, m]))
+    const a = byId.get('a')!
+    const b = byId.get('b')!
+    const c = byId.get('c')!
+
+    expect(a.count).toBe(2)
+    expect(a.perExpense).toBe(divRound(3334, 2))
+    expect(a.perDay).toBe(divRound(3334, 3))
+    expect(a.net).toBe(2666)
+    expect(a.byCategory).toEqual([
+      { id: 'lodging', total: 3000 },
+      { id: 'food', total: 334 },
+    ])
+    expect(a.over).toEqual([
+      { key: '2026-06-12', total: 3000 },
+      { key: '2026-06-13', total: 334 },
+      { key: '2026-06-14', total: 0 },
+    ])
+
+    // b took part in all 3 expenses (including the 500 solo food expense)
+    expect(b.count).toBe(3)
+    expect(b.perExpense).toBe(divRound(3834, 3))
+    expect(b.perDay).toBe(divRound(3834, 3))
+    // paid 1001 - share 3834 + settlement paid 2000 = -833
+    expect(b.net).toBe(-833)
+    expect(b.byCategory).toEqual([
+      { id: 'lodging', total: 3000 },
+      { id: 'food', total: 834 },
+    ])
+    expect(b.over).toEqual([
+      { key: '2026-06-12', total: 3000 },
+      { key: '2026-06-13', total: 834 },
+      { key: '2026-06-14', total: 0 },
+    ])
+
+    // c paid 500 - share 3333 + settlement paid 1000 = -1833
+    expect(c.count).toBe(2)
+    expect(c.net).toBe(-1833)
+    expect(c.byCategory).toEqual([
+      { id: 'lodging', total: 3000 },
+      { id: 'food', total: 333 },
+    ])
+
+    // Invariants: per-member categories and time series sum exactly to the group totals.
+    for (const cat of eur.byCategory) {
+      const sum = eur.byMember.reduce((acc, m) => acc + (m.byCategory.find((x) => x.id === cat.id)?.total ?? 0), 0)
+      expect(sum).toBe(cat.total)
+    }
+    for (let i = 0; i < eur.over.points.length; i++) {
+      const sum = eur.byMember.reduce((acc, m) => acc + m.over[i].total, 0)
+      expect(sum).toBe(eur.over.points[i].total)
+      expect(a.over[i].total).toBe(eur.over.points[i].mine)
+    }
+  })
+  it('handles a member who only paid for others (zero share)', () => {
+    const house = { kind: 'household' as const, trip_start_date: null, trip_end_date: null, default_currency: 'EUR' }
+    const [s] = summarize({
+      expenses: [expense({ date: '2026-06-12', base: 5000, cat: 'food', payers: { a: 5000 }, shares: { b: 5000 } })],
+      settlements: [],
+      memberIds: ['a', 'b'],
+      me: 'a',
+      group: house,
+      today: '2026-06-14',
+    })
+    const a = s.byMember.find((m) => m.member_id === 'a')!
+    expect(a).toEqual({
+      member_id: 'a',
+      spent: 0,
+      paid: 5000,
+      net: 5000,
+      count: 0,
+      perExpense: 0,
+      perDay: null,
+      byCategory: [],
+      over: [{ key: '2026-06-12', total: 0 }],
+    })
+  })
   it('plots daily spend across the trip so far, zeros included', () => {
     expect(eur.over.bucket).toBe('day')
     expect(eur.over.points).toEqual([
@@ -178,6 +256,12 @@ describe('summarize', () => {
         { key: '2026-04', total: 300, mine: 100 },
       ],
     })
+    expect(s.byMember.find((m) => m.member_id === 'b')?.over).toEqual([
+      { key: '2026-01', total: 0 },
+      { key: '2026-02', total: 0 },
+      { key: '2026-03', total: 0 },
+      { key: '2026-04', total: 200 },
+    ])
   })
   it('works without a viewer (guest view)', () => {
     const [g] = summarize({ expenses: xs, settlements: ss, memberIds: ['a', 'b', 'c'], me: null, group: trip, today: '2026-06-14' })
