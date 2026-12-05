@@ -146,6 +146,10 @@ type meResponse struct {
 	// PaymentInfo is shown to members of the account's groups next to
 	// settlement suggestions.
 	PaymentInfo []groups.PaymentHandle `json:"payment_info"`
+	// AppInviteUsed is true on registration responses when an account-level
+	// invite token was redeemed (so the client lands on Groups rather than
+	// returning to the now-consumed invite link).
+	AppInviteUsed bool `json:"app_invite_used,omitempty"`
 }
 
 func toMe(u dbq.User) meResponse {
@@ -164,18 +168,22 @@ func toMe(u dbq.User) meResponse {
 // startSession rotates the session: any session the browser already had is
 // ended, and a new token is issued.
 func (s *Server) startSession(w http.ResponseWriter, r *http.Request, u dbq.User) {
+	s.startSessionResponse(w, r, toMe(u))
+}
+
+func (s *Server) startSessionResponse(w http.ResponseWriter, r *http.Request, resp meResponse) {
 	if old := s.sessionToken(r); old != "" {
 		if sess, _, _, err := s.auth.Authenticate(r.Context(), old); err == nil {
 			_ = s.auth.Logout(r.Context(), sess.ID)
 		}
 	}
-	token, err := s.auth.CreateSession(r.Context(), u.ID, r.UserAgent())
+	token, err := s.auth.CreateSession(r.Context(), resp.ID, r.UserAgent())
 	if err != nil {
 		s.internal(w, err)
 		return
 	}
 	s.setSessionCookie(w, token)
-	writeJSON(w, http.StatusOK, toMe(u))
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleAuthConfig(w http.ResponseWriter, r *http.Request) {
@@ -202,7 +210,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 	if decodeJSON(w, r, &in) != nil {
 		return
 	}
-	u, err := s.auth.Register(r.Context(), auth.RegisterInput{
+	u, appInviteUsed, err := s.auth.Register(r.Context(), auth.RegisterInput{
 		Username: in.Username, Password: in.Password, Email: in.Email,
 		Name: in.Name, DefaultCurrency: in.DefaultCurrency, InviteToken: in.InviteToken,
 	})
@@ -210,7 +218,9 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		s.authFailure(w, err)
 		return
 	}
-	s.startSession(w, r, u)
+	resp := toMe(u)
+	resp.AppInviteUsed = appInviteUsed
+	s.startSessionResponse(w, r, resp)
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -438,6 +448,48 @@ func (s *Server) handlePasskeyRegisterFinish(w http.ResponseWriter, r *http.Requ
 
 func (s *Server) handlePasskeyDelete(w http.ResponseWriter, r *http.Request) {
 	if err := s.auth.DeletePasskey(r.Context(), current(r).user, chi.URLParam(r, "id")); err != nil {
+		s.authFailure(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleCreateAppInvite(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Email string `json:"email"`
+	}
+	if r.ContentLength != 0 {
+		if decodeJSON(w, r, &in) != nil {
+			return
+		}
+	}
+	user := current(r).user
+	if strings.TrimSpace(in.Email) != "" {
+		// Shares the per-account 20/day invite email cap with group invites.
+		if ok, _ := s.inviteMailLimiter.allow(user.ID); !ok {
+			writeError(w, http.StatusTooManyRequests, "rate_limited", "You've sent a lot of email invites today. Share the link instead.")
+			return
+		}
+	}
+	out, err := s.auth.CreateAppInvite(r.Context(), user, in.Email)
+	if err != nil {
+		s.authFailure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleListAppInvites(w http.ResponseWriter, r *http.Request) {
+	out, err := s.auth.ListAppInvites(r.Context(), current(r).user.ID)
+	if err != nil {
+		s.internal(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) handleRevokeAppInvite(w http.ResponseWriter, r *http.Request) {
+	if err := s.auth.RevokeAppInvite(r.Context(), current(r).user.ID, chi.URLParam(r, "inviteID")); err != nil {
 		s.authFailure(w, err)
 		return
 	}

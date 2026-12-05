@@ -35,6 +35,22 @@ func (q *Queries) ConsumeMagicLink(ctx context.Context, arg ConsumeMagicLinkPara
 	return user_id, err
 }
 
+const countRecentMagicLinks = `-- name: CountRecentMagicLinks :one
+SELECT COUNT(*) FROM magic_links WHERE user_id = ? AND created_at > ?
+`
+
+type CountRecentMagicLinksParams struct {
+	UserID    string
+	CreatedAt int64
+}
+
+func (q *Queries) CountRecentMagicLinks(ctx context.Context, arg CountRecentMagicLinksParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countRecentMagicLinks, arg.UserID, arg.CreatedAt)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countUserSessions = `-- name: CountUserSessions :one
 SELECT COUNT(*) FROM sessions WHERE user_id = ? AND expires_at > ?
 `
@@ -49,6 +65,34 @@ func (q *Queries) CountUserSessions(ctx context.Context, arg CountUserSessionsPa
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const createAppInvite = `-- name: CreateAppInvite :exec
+INSERT INTO app_invites (id, token_hash, email, max_uses, created_by, created_at, expires_at)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+`
+
+type CreateAppInviteParams struct {
+	ID        string
+	TokenHash []byte
+	Email     sql.NullString
+	MaxUses   sql.NullInt64
+	CreatedBy string
+	CreatedAt int64
+	ExpiresAt int64
+}
+
+func (q *Queries) CreateAppInvite(ctx context.Context, arg CreateAppInviteParams) error {
+	_, err := q.db.ExecContext(ctx, createAppInvite,
+		arg.ID,
+		arg.TokenHash,
+		arg.Email,
+		arg.MaxUses,
+		arg.CreatedBy,
+		arg.CreatedAt,
+		arg.ExpiresAt,
+	)
+	return err
 }
 
 const createCeremony = `-- name: CreateCeremony :exec
@@ -254,6 +298,29 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, userID string) error {
 	return err
 }
 
+const getAppInviteByTokenHash = `-- name: GetAppInviteByTokenHash :one
+SELECT id, token_hash, email, max_uses, uses, created_by, created_at, expires_at, accepted_by, accepted_at, revoked_at FROM app_invites WHERE token_hash = ?
+`
+
+func (q *Queries) GetAppInviteByTokenHash(ctx context.Context, tokenHash []byte) (AppInvite, error) {
+	row := q.db.QueryRowContext(ctx, getAppInviteByTokenHash, tokenHash)
+	var i AppInvite
+	err := row.Scan(
+		&i.ID,
+		&i.TokenHash,
+		&i.Email,
+		&i.MaxUses,
+		&i.Uses,
+		&i.CreatedBy,
+		&i.CreatedAt,
+		&i.ExpiresAt,
+		&i.AcceptedBy,
+		&i.AcceptedAt,
+		&i.RevokedAt,
+	)
+	return i, err
+}
+
 const getLoginThrottle = `-- name: GetLoginThrottle :one
 SELECT "key", failed_count, locked_until, updated_at FROM login_throttles WHERE key = ?
 `
@@ -313,6 +380,52 @@ func (q *Queries) GetSessionByTokenHash(ctx context.Context, arg GetSessionByTok
 	return i, err
 }
 
+const hasValidAppInvite = `-- name: HasValidAppInvite :one
+SELECT EXISTS (
+    SELECT 1 FROM app_invites
+    WHERE token_hash = ?
+      AND revoked_at IS NULL
+      AND expires_at > ?
+      AND (max_uses IS NULL OR uses < max_uses)
+)
+`
+
+type HasValidAppInviteParams struct {
+	TokenHash []byte
+	ExpiresAt int64
+}
+
+func (q *Queries) HasValidAppInvite(ctx context.Context, arg HasValidAppInviteParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasValidAppInvite, arg.TokenHash, arg.ExpiresAt)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
+const hasValidGroupInvite = `-- name: HasValidGroupInvite :one
+SELECT EXISTS (
+    SELECT 1 FROM group_invites i
+    JOIN groups g ON g.id = i.group_id
+    WHERE i.token_hash = ?
+      AND i.revoked_at IS NULL
+      AND i.expires_at > ?
+      AND (i.max_uses IS NULL OR i.uses < i.max_uses)
+      AND g.deleted_at IS NULL
+)
+`
+
+type HasValidGroupInviteParams struct {
+	TokenHash []byte
+	ExpiresAt int64
+}
+
+func (q *Queries) HasValidGroupInvite(ctx context.Context, arg HasValidGroupInviteParams) (bool, error) {
+	row := q.db.QueryRowContext(ctx, hasValidGroupInvite, arg.TokenHash, arg.ExpiresAt)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const incrementMailQuota = `-- name: IncrementMailQuota :one
 INSERT INTO mail_quota (day, sent) VALUES (?, 1)
 ON CONFLICT (day) DO UPDATE SET sent = sent + 1
@@ -324,6 +437,52 @@ func (q *Queries) IncrementMailQuota(ctx context.Context, day string) (int64, er
 	var sent int64
 	err := row.Scan(&sent)
 	return sent, err
+}
+
+const listActiveAppInvites = `-- name: ListActiveAppInvites :many
+SELECT id, token_hash, email, max_uses, uses, created_by, created_at, expires_at, accepted_by, accepted_at, revoked_at FROM app_invites
+WHERE created_by = ? AND revoked_at IS NULL AND expires_at > ? AND (max_uses IS NULL OR uses < max_uses)
+ORDER BY created_at DESC
+`
+
+type ListActiveAppInvitesParams struct {
+	CreatedBy string
+	ExpiresAt int64
+}
+
+func (q *Queries) ListActiveAppInvites(ctx context.Context, arg ListActiveAppInvitesParams) ([]AppInvite, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveAppInvites, arg.CreatedBy, arg.ExpiresAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AppInvite{}
+	for rows.Next() {
+		var i AppInvite
+		if err := rows.Scan(
+			&i.ID,
+			&i.TokenHash,
+			&i.Email,
+			&i.MaxUses,
+			&i.Uses,
+			&i.CreatedBy,
+			&i.CreatedAt,
+			&i.ExpiresAt,
+			&i.AcceptedBy,
+			&i.AcceptedAt,
+			&i.RevokedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listPasskeys = `-- name: ListPasskeys :many
@@ -359,6 +518,24 @@ func (q *Queries) ListPasskeys(ctx context.Context, userID string) ([]Passkey, e
 		return nil, err
 	}
 	return items, nil
+}
+
+const revokeAppInvite = `-- name: RevokeAppInvite :execrows
+UPDATE app_invites SET revoked_at = ? WHERE id = ? AND created_by = ? AND revoked_at IS NULL
+`
+
+type RevokeAppInviteParams struct {
+	RevokedAt sql.NullInt64
+	ID        string
+	CreatedBy string
+}
+
+func (q *Queries) RevokeAppInvite(ctx context.Context, arg RevokeAppInviteParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, revokeAppInvite, arg.RevokedAt, arg.ID, arg.CreatedBy)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const takeCeremony = `-- name: TakeCeremony :one
@@ -441,42 +618,27 @@ func (q *Queries) UpsertLoginThrottle(ctx context.Context, arg UpsertLoginThrott
 	return err
 }
 
-const countRecentMagicLinks = `-- name: CountRecentMagicLinks :one
-SELECT COUNT(*) FROM magic_links WHERE user_id = ? AND created_at > ?
+const useAppInvite = `-- name: UseAppInvite :execrows
+UPDATE app_invites SET uses = uses + 1, accepted_by = ?, accepted_at = ?
+WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ? AND (max_uses IS NULL OR uses < max_uses)
 `
 
-type CountRecentMagicLinksParams struct {
-	UserID    string
-	CreatedAt int64
+type UseAppInviteParams struct {
+	AcceptedBy sql.NullString
+	AcceptedAt sql.NullInt64
+	TokenHash  []byte
+	ExpiresAt  int64
 }
 
-func (q *Queries) CountRecentMagicLinks(ctx context.Context, arg CountRecentMagicLinksParams) (int64, error) {
-	row := q.db.QueryRowContext(ctx, countRecentMagicLinks, arg.UserID, arg.CreatedAt)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const hasValidGroupInvite = `-- name: HasValidGroupInvite :one
-SELECT EXISTS (
-    SELECT 1 FROM group_invites i
-    JOIN groups g ON g.id = i.group_id
-    WHERE i.token_hash = ?
-      AND i.revoked_at IS NULL
-      AND i.expires_at > ?
-      AND (i.max_uses IS NULL OR i.uses < i.max_uses)
-      AND g.deleted_at IS NULL
-)
-`
-
-type HasValidGroupInviteParams struct {
-	TokenHash []byte
-	ExpiresAt int64
-}
-
-func (q *Queries) HasValidGroupInvite(ctx context.Context, arg HasValidGroupInviteParams) (bool, error) {
-	row := q.db.QueryRowContext(ctx, hasValidGroupInvite, arg.TokenHash, arg.ExpiresAt)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+func (q *Queries) UseAppInvite(ctx context.Context, arg UseAppInviteParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, useAppInvite,
+		arg.AcceptedBy,
+		arg.AcceptedAt,
+		arg.TokenHash,
+		arg.ExpiresAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }

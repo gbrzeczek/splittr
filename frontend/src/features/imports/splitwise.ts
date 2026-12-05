@@ -1,159 +1,219 @@
-// Splitwise-compatible import (SPEC §1.4). Splitwise exports a group as a
-// CSV with one row per expense or payment:
+// Lossless Splitwise JSON import (SPEC §1.4).
 //
-//   Date,Description,Category,Cost,Currency,Ana,Ben,Cleo
-//   2026-05-02,Dinner,Dining out,90.00,EUR,60.00,-30.00,-30.00
-//   2026-05-03,Ben paid Ana,Payment,30.00,EUR,-30.00,30.00,0.00
-//   2026-05-04,Total balance, , ,EUR,30.00,0.00,-30.00
+// Reads either a multi-group bundle (`{ groups: [...] }`) or a raw single-group
+// Splitwise API response (`{ expenses: [...] }` from /api/v3.0/get_expenses).
+// Unlike Splitwise's CSV export—which only contains net balances and silently
+// misattributes multi-payer and self-paid expenses—the JSON carries each
+// person's exact `paid_share` and `owed_share`.
 //
-// Each person's column is what they paid minus their share. That's all the
-// export says about a split, so expenses are rebuilt to keep every
-// balance exact: people with a negative value owe exactly that share; the
-// rest of the cost is the payers' own share, divided evenly between them.
-// Payments (category "Payment") become settlements. Everything here is
-// plain integer minor units and runs on the device, so it works offline.
+// Everything runs on the device with integer/BigInt minor-unit math only, so
+// imports work offline.
 
 import { minorUnits, validCurrency } from '../../ledger'
-
-export interface SwRow {
-  /** 1-based line in the file, for messages. */
-  line: number
-  date: string
-  title: string
-  category: string
-  cost: number
-  currency: string
-  /** paid − owed per column (minor units), same order as `columns`. */
-  nets: number[]
-  payment: boolean
-}
-
-export interface SwFile {
-  columns: string[]
-  rows: SwRow[]
-  /** "Total balance" rows: expected per-column totals by currency. */
-  totals: Map<string, number[]>
-  /** Lines that couldn't be read at all. */
-  problems: Array<{ line: number; reason: string }>
-}
+import type { GroupKind } from '../../db/types'
 
 export class SplitwiseFormatError extends Error {}
 
-/** RFC 4180 CSV reader (quotes, doubled quotes, CRLF or LF, BOM). */
-export function parseCsv(text: string): string[][] {
-  const out: string[][] = []
-  let row: string[] = []
-  let cell = ''
-  let quoted = false
-  let i = text.charCodeAt(0) === 0xfeff ? 1 : 0
-  for (; i < text.length; i++) {
-    const c = text[i]
-    if (quoted) {
-      if (c === '"') {
-        if (text[i + 1] === '"') {
-          cell += '"'
-          i++
-        } else quoted = false
-      } else cell += c
-    } else if (c === '"') quoted = true
-    else if (c === ',') {
-      row.push(cell)
-      cell = ''
-    } else if (c === '\n' || c === '\r') {
-      if (c === '\r' && text[i + 1] === '\n') i++
-      row.push(cell)
-      out.push(row)
-      row = []
-      cell = ''
-    } else cell += c
-  }
-  if (cell !== '' || row.length) {
-    row.push(cell)
-    out.push(row)
-  }
-  return out
+export interface SwPerson {
+  /** Stable key within the file (Splitwise numeric user_id as string, else name). */
+  key: string
+  /** Display name built from first_name + last_name. */
+  name: string
+}
+
+export interface SwShareRaw {
+  personKey: string
+  /** Exact decimal strings as exported by Splitwise. */
+  paid: string
+  owed: string
+}
+
+export interface SwExpenseRaw {
+  /** 1-based index within the group's expenses array, for messages. */
+  index: number
+  id: string
+  date: string
+  title: string
+  notes: string
+  category: string
+  cost: string
+  currency: string
+  /** True for Splitwise payments and debt_consolidation ("Settle all balances"). */
+  payment: boolean
+  users: SwShareRaw[]
+}
+
+export interface SwGroup {
+  id: string
+  name: string
+  kind: GroupKind
+  /** Most frequent valid expense currency in this group, or null. */
+  defaultCurrency: string | null
+  /** People who appear in this group's members or live expenses. */
+  people: SwPerson[]
+  expenses: SwExpenseRaw[]
+  /** Expected per-currency balances per personKey, from `members[].balance` when present. */
+  expectedBalances: Map<string, Map<string, string>>
+  /** Items in this group that couldn't be read at all. */
+  problems: Array<{ index: number; label: string; reason: string }>
+}
+
+export interface SwFile {
+  /** Splitwise key of the exporting account, when present in the JSON. */
+  currentUserKey: string | null
+  /** All distinct people across all groups (stable order). */
+  people: SwPerson[]
+  groups: SwGroup[]
+}
+
+const MAX_TITLE = 120
+const MAX_NOTES = 1000
+const MAX_PAYMENT_NOTE = 200
+const MAX_NAME = 64
+
+/** Truncates a string to at most `max` Unicode code points (matching Go utf8.RuneCountInString). */
+export function clampRunes(s: string, max: number): string {
+  const chars = [...s]
+  return chars.length <= max ? s : chars.slice(0, max).join('')
+}
+
+const cleanOneLine = (s: string, max: number) => clampRunes(s.replace(/\s+/g, ' ').trim(), max)
+
+interface ParsedDecimal {
+  neg: boolean
+  /** Magnitude as an integer in units of 10^-fracLen. */
+  digits: bigint
+  fracLen: number
+}
+
+function parseDecimal(raw: unknown): ParsedDecimal | null {
+  const text = typeof raw === 'number' && Number.isFinite(raw) ? String(raw) : typeof raw === 'string' ? raw.trim() : ''
+  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text)
+  if (!m) return null
+  const frac = m[3] ?? ''
+  const digits = BigInt((m[2] + frac).replace(/^0+(?=\d)/, '') || '0')
+  return { neg: m[1] === '-' && digits !== 0n, digits, fracLen: frac.length }
+}
+
+function divRoundHalfAway(num: bigint, den: bigint): bigint {
+  const neg = num < 0n
+  const abs = neg ? -num : num
+  let q = abs / den
+  const r = abs % den
+  if (2n * r >= den) q += 1n
+  return neg ? -q : q
 }
 
 /**
- * Parses a signed decimal ("-12.50", "1234") into minor units of
- * `currency` without floating point. Extra decimals are allowed only when
- * they're zeros ("1000.00" in JPY).
+ * Parses a decimal string into integer minor units of `currency` without
+ * floating point, rounding half away from zero when Splitwise exports extra
+ * decimal places (e.g. ISK has 0 ISO minor units, yet Splitwise exports `.67`).
  */
-export function parseMinor(text: string, currency: string): number | null {
-  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text.trim())
-  if (!m) return null
+export function parseMinorRounded(raw: unknown, currency: string): { value: number; rounded: boolean } | null {
+  const d = parseDecimal(raw)
+  if (!d) return null
   const scale = minorUnits(currency)
-  let frac = m[3] ?? ''
-  if (frac.length > scale) {
-    if (!/^0*$/.test(frac.slice(scale))) return null
-    frac = frac.slice(0, scale)
+  let scaled: bigint
+  let rounded = false
+  if (d.fracLen <= scale) {
+    scaled = d.digits * 10n ** BigInt(scale - d.fracLen)
+  } else {
+    const den = 10n ** BigInt(d.fracLen - scale)
+    rounded = d.digits % den !== 0n
+    scaled = divRoundHalfAway(d.digits, den)
   }
-  const n = Number((m[2] + frac.padEnd(scale, '0')).replace(/^0+(?=\d)/, ''))
-  if (!Number.isSafeInteger(n)) return null
-  return m[1] && n !== 0 ? -n : n
+  const signed = d.neg ? -scaled : scaled
+  if (signed > BigInt(Number.MAX_SAFE_INTEGER) || signed < BigInt(Number.MIN_SAFE_INTEGER)) return null
+  return { value: Number(signed), rounded }
 }
 
-const FIXED = ['date', 'description', 'category', 'cost', 'currency']
+/**
+ * Scales non-negative decimal amounts into integer minor units that sum
+ * exactly to `targetTotal`, using Largest Remainder (Hamilton) when Splitwise
+ * has finer decimals than the currency's ISO minor units (e.g. ISK).
+ * Returns null if any amount is invalid/negative or the raw sum disagrees with
+ * `targetTotal` by more than 1 minor unit (or any unit when exact).
+ */
+function scalePartsToTotal(
+  entries: Array<{ key: string; raw: string }>,
+  currency: string,
+  targetTotal: number,
+): { parts: Array<{ key: string; amount: number }>; rounded: boolean } | null {
+  const scale = minorUnits(currency)
+  const parsed: Array<{ key: string; d: ParsedDecimal }> = []
+  let maxExtra = 0
+  for (const e of entries) {
+    const d = parseDecimal(e.raw)
+    if (!d || d.neg) return null
+    if (d.fracLen > scale) maxExtra = Math.max(maxExtra, d.fracLen - scale)
+    parsed.push({ key: e.key, d })
+  }
+  const den = 10n ** BigInt(maxExtra)
+  const scaled = parsed.map(({ key, d }) => {
+    const shift = scale + maxExtra - d.fracLen
+    return { key, num: d.digits * 10n ** BigInt(shift) }
+  })
 
-/** Reads a Splitwise export. Throws SplitwiseFormatError when it isn't one. */
-export function parseSplitwise(text: string): SwFile {
-  const lines = parseCsv(text)
-  const headerAt = lines.findIndex((r) => r.some((c) => c.trim() !== ''))
-  const header = headerAt < 0 ? [] : lines[headerAt].map((c) => c.trim())
-  if (header.length < 6 || FIXED.some((f, i) => header[i]?.toLowerCase() !== f)) {
-    throw new SplitwiseFormatError("This doesn't look like a Splitwise export. It should start with Date, Description, Category, Cost, Currency and a column per person.")
+  // Aggregate duplicate keys (e.g. two Splitwise users mapped to one Splittr member).
+  const byKey = new Map<string, bigint>()
+  for (const s of scaled) {
+    byKey.set(s.key, (byKey.get(s.key) ?? 0n) + s.num)
   }
-  const columns = header.slice(5)
-  const rows: SwRow[] = []
-  const totals = new Map<string, number[]>()
-  const problems: SwFile['problems'] = []
-  for (let i = headerAt + 1; i < lines.length; i++) {
-    const r = lines[i]
-    const line = i + 1
-    if (r.every((c) => c.trim() === '')) continue
-    const [date = '', title = '', category = '', costText = '', cur = ''] = r.map((c) => c.trim())
-    const currency = cur.toUpperCase()
-    if (!validCurrency(currency)) {
-      problems.push({ line, reason: `Unknown currency "${cur}".` })
-      continue
+  const combined = [...byKey.entries()].filter(([, v]) => v > 0n)
+  if (combined.length === 0) return null
+
+  const totalNum = combined.reduce((a, [, v]) => a + v, 0n)
+  const targetNum = BigInt(targetTotal) * den
+  const diff = totalNum >= targetNum ? totalNum - targetNum : targetNum - totalNum
+
+  if (maxExtra === 0) {
+    if (diff !== 0n) return null
+    return {
+      parts: combined.map(([key, v]) => ({ key, amount: Number(v) })),
+      rounded: false,
     }
-    const nets: number[] = []
-    let bad = false
-    for (let c = 0; c < columns.length; c++) {
-      const raw = (r[5 + c] ?? '').trim()
-      const v = raw === '' ? 0 : parseMinor(raw, currency)
-      if (v === null) bad = true
-      nets.push(v ?? 0)
-    }
-    if (bad) {
-      problems.push({ line, reason: 'An amount in a person column is not a number.' })
-      continue
-    }
-    if (title.toLowerCase() === 'total balance') {
-      const t = totals.get(currency) ?? columns.map(() => 0)
-      totals.set(currency, t.map((x, k) => x + nets[k]))
-      continue
-    }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date.slice(0, 10)) || Number.isNaN(Date.parse(date.slice(0, 10)))) {
-      problems.push({ line, reason: `"${date}" is not a date (YYYY-MM-DD).` })
-      continue
-    }
-    const cost = parseMinor(costText, currency)
-    if (cost === null || cost <= 0) {
-      problems.push({ line, reason: `"${costText}" is not an amount above zero.` })
-      continue
-    }
-    rows.push({ line, date: date.slice(0, 10), title, category, cost, currency, nets, payment: category.toLowerCase() === 'payment' })
   }
-  return { columns, rows, totals, problems }
+
+  // Splitwise's own fractional sums can drift by a fraction of a minor unit.
+  if (diff > den) return null
+
+  const rounded = combined.some(([, v]) => v % den !== 0n)
+  const items = combined.map(([key, v], idx) => ({
+    key,
+    idx,
+    floor: Number(v / den),
+    rem: v % den,
+  }))
+  let sum = items.reduce((a, x) => a + x.floor, 0)
+  const delta = targetTotal - sum
+  if (delta > 0) {
+    // Largest remainders get +1 each (ties broken by original order).
+    const order = [...items].sort((a, b) => (a.rem === b.rem ? a.idx - b.idx : a.rem > b.rem ? -1 : 1))
+    for (let i = 0; i < delta; i++) order[i % order.length].floor += 1
+  } else if (delta < 0) {
+    // Smallest remainders with floor > 0 give back 1 each.
+    const order = [...items].filter((x) => x.floor > 0).sort((a, b) => (a.rem === b.rem ? a.idx - b.idx : a.rem < b.rem ? -1 : 1))
+    let rem = -delta
+    for (const item of order) {
+      if (rem === 0) break
+      if (item.floor > 0) {
+        item.floor -= 1
+        rem -= 1
+      }
+    }
+    if (rem > 0) return null
+  }
+  const parts = items.filter((x) => x.floor > 0).map((x) => ({ key: x.key, amount: x.floor }))
+  if (parts.reduce((a, p) => a + p.amount, 0) !== targetTotal) return null
+  return { parts, rounded }
 }
 
-// Splitwise's categories (subcategory names, as exported) → built-in ids.
+// Splitwise categories → Splittr built-in category ids.
 const CATEGORY_MAP: Record<string, string> = {
   'dining out': 'food', 'food and drink': 'food', liquor: 'food',
   groceries: 'groceries',
   bicycle: 'transport', 'bus/train': 'transport', car: 'transport', 'gas/fuel': 'transport', parking: 'transport', plane: 'transport', taxi: 'transport', transportation: 'transport',
-  hotel: 'lodging', rent: 'lodging', mortgage: 'lodging',
+  hotel: 'lodging', rent: 'lodging', mortgage: 'lodging', home: 'lodging',
   entertainment: 'activities', games: 'activities', movies: 'activities', music: 'activities', sports: 'activities',
   utilities: 'utilities', cleaning: 'utilities', electricity: 'utilities', 'heat/gas': 'utilities', trash: 'utilities', 'tv/phone/internet': 'utilities', water: 'utilities',
   electronics: 'shopping', furniture: 'shopping', 'household supplies': 'shopping', clothing: 'shopping', gifts: 'shopping',
@@ -165,29 +225,242 @@ export function mapCategory(name: string): string {
   return CATEGORY_MAP[n] ?? CATEGORY_MAP[n.split(' - ')[0]] ?? 'other'
 }
 
-/** Column → member id, or null for "make a new placeholder". */
-export type ColumnMap = Array<string | null>
+function mapGroupKind(raw: unknown): GroupKind {
+  const s = typeof raw === 'string' ? raw.trim().toLowerCase() : ''
+  if (s === 'trip') return 'trip'
+  if (s === 'home' || s === 'house' || s === 'apartment' || s === 'household') return 'household'
+  return 'other'
+}
+
+type Rec = Record<string, unknown>
+const isObj = (v: unknown): v is Rec => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+function personName(first: unknown, last: unknown, fallback: string): string {
+  const parts = [typeof first === 'string' ? first.trim() : '', typeof last === 'string' ? last.trim() : ''].filter(Boolean)
+  const joined = cleanOneLine(parts.join(' '), MAX_NAME)
+  return joined || cleanOneLine(fallback, MAX_NAME) || 'Unknown'
+}
+
+function personKeyOf(id: unknown, name: string): string {
+  if (typeof id === 'number' && Number.isFinite(id)) return `sw:${id}`
+  if (typeof id === 'string' && id.trim() !== '') return `sw:${id.trim()}`
+  return `name:${name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()}`
+}
+
+function parseGroupObject(rawGroup: Rec, rawExpenses: unknown[], globalPeople: Map<string, SwPerson>): SwGroup {
+  const groupPeople = new Map<string, SwPerson>()
+  const remember = (key: string, name: string) => {
+    if (!groupPeople.has(key)) groupPeople.set(key, { key, name })
+    if (!globalPeople.has(key)) globalPeople.set(key, { key, name })
+  }
+
+  const expectedBalances = new Map<string, Map<string, string>>()
+  const rawMembers = Array.isArray(rawGroup.members) ? rawGroup.members : []
+  for (const m of rawMembers) {
+    if (!isObj(m)) continue
+    const name = personName(m.first_name, m.last_name, typeof m.name === 'string' ? m.name : '')
+    const key = personKeyOf(m.id, name)
+    remember(key, name)
+    if (Array.isArray(m.balance)) {
+      for (const b of m.balance) {
+        if (!isObj(b)) continue
+        const cur = typeof b.currency_code === 'string' ? b.currency_code.trim().toUpperCase() : ''
+        const amt = typeof b.amount === 'string' || typeof b.amount === 'number' ? String(b.amount).trim() : ''
+        if (!validCurrency(cur) || !parseDecimal(amt)) continue
+        let byPerson = expectedBalances.get(cur)
+        if (!byPerson) {
+          byPerson = new Map()
+          expectedBalances.set(cur, byPerson)
+        }
+        byPerson.set(key, amt)
+      }
+    }
+  }
+
+  const expenses: SwExpenseRaw[] = []
+  const problems: SwGroup['problems'] = []
+  const curCounts = new Map<string, number>()
+
+  rawExpenses.forEach((item, idx) => {
+    const index = idx + 1
+    if (!isObj(item)) {
+      problems.push({ index, label: `Item #${index}`, reason: 'Not a valid expense object.' })
+      return
+    }
+    // Skip deleted Splitwise rows silently.
+    if (item.deleted_at !== null && item.deleted_at !== undefined && item.deleted_at !== '') return
+
+    const desc = typeof item.description === 'string' ? item.description : ''
+    const label = cleanOneLine(desc, 48) || `Item #${index}`
+    const dateRaw = typeof item.date === 'string' ? item.date.slice(0, 10) : ''
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateRaw) || Number.isNaN(Date.parse(dateRaw))) {
+      problems.push({ index, label, reason: `"${String(item.date ?? '')}" is not a valid date.` })
+      return
+    }
+    const cur = typeof item.currency_code === 'string' ? item.currency_code.trim().toUpperCase() : ''
+    if (!validCurrency(cur)) {
+      problems.push({ index, label, reason: `Unknown currency "${String(item.currency_code ?? '')}".` })
+      return
+    }
+    const costStr = typeof item.cost === 'string' || typeof item.cost === 'number' ? String(item.cost).trim() : ''
+    const costDec = parseDecimal(costStr)
+    if (!costDec || costDec.neg || costDec.digits === 0n) {
+      problems.push({ index, label, reason: `"${costStr}" is not an amount above zero.` })
+      return
+    }
+
+    const rawUsers = Array.isArray(item.users) ? item.users : []
+    const users: SwShareRaw[] = []
+    let badUser = false
+    for (const u of rawUsers) {
+      if (!isObj(u)) {
+        badUser = true
+        break
+      }
+      const nested = isObj(u.user) ? u.user : null
+      const uid = u.user_id ?? nested?.id
+      const name = personName(
+        u.first_name ?? nested?.first_name,
+        u.last_name ?? nested?.last_name,
+        typeof u.name === 'string' ? u.name : typeof nested?.name === 'string' ? nested.name : '',
+      )
+      const key = personKeyOf(uid, name)
+      remember(key, name)
+      const paid = typeof u.paid_share === 'string' || typeof u.paid_share === 'number' ? String(u.paid_share).trim() : ''
+      const owed = typeof u.owed_share === 'string' || typeof u.owed_share === 'number' ? String(u.owed_share).trim() : ''
+      if (!parseDecimal(paid) || !parseDecimal(owed)) {
+        badUser = true
+        break
+      }
+      users.push({ personKey: key, paid, owed })
+    }
+    if (badUser || users.length === 0) {
+      problems.push({ index, label, reason: 'Missing or invalid paid/owed amounts.' })
+      return
+    }
+
+    const method = typeof item.creation_method === 'string' ? item.creation_method.trim().toLowerCase() : ''
+    const payment = item.payment === true || method === 'debt_consolidation'
+    if (!payment) curCounts.set(cur, (curCounts.get(cur) ?? 0) + 1)
+
+    const catObj = isObj(item.category) ? item.category : null
+    const category = typeof catObj?.name === 'string' ? catObj.name : typeof item.category === 'string' ? item.category : ''
+    const details = typeof item.details === 'string' ? clampRunes(item.details.trim(), MAX_NOTES) : ''
+
+    expenses.push({
+      index,
+      id: item.id !== undefined && item.id !== null ? String(item.id) : `${index}`,
+      date: dateRaw,
+      title: cleanOneLine(desc, MAX_TITLE) || (payment ? 'Payment' : 'Imported expense'),
+      notes: details,
+      category,
+      cost: costStr,
+      currency: cur,
+      payment,
+      users,
+    })
+  })
+
+  let defaultCurrency: string | null = null
+  let bestCount = -1
+  for (const [c, n] of curCounts) {
+    if (n > bestCount || (n === bestCount && c < (defaultCurrency ?? ''))) {
+      bestCount = n
+      defaultCurrency = c
+    }
+  }
+  if (!defaultCurrency && expenses.length > 0) defaultCurrency = expenses[0].currency
+
+  const name = typeof rawGroup.name === 'string' ? cleanOneLine(rawGroup.name, MAX_NAME) : ''
+  const id = rawGroup.id !== undefined && rawGroup.id !== null ? String(rawGroup.id) : 'group-0'
+
+  return {
+    id,
+    name,
+    kind: mapGroupKind(rawGroup.group_type),
+    defaultCurrency,
+    people: [...groupPeople.values()],
+    expenses,
+    expectedBalances,
+    problems,
+  }
+}
+
+/**
+ * Parses a Splitwise JSON export (multi-group bundle or single-group
+ * `/api/v3.0/get_expenses` JSON). Throws `SplitwiseFormatError` otherwise.
+ */
+export function parseSplitwiseJson(text: string): SwFile {
+  let root: unknown
+  try {
+    root = JSON.parse(text.replace(/^\uFEFF/, ''))
+  } catch {
+    throw new SplitwiseFormatError("This doesn't look like a Splitwise JSON export. CSV files are no longer supported because Splitwise's CSV omits who paid what.")
+  }
+  if (!isObj(root)) {
+    throw new SplitwiseFormatError("This doesn't look like a Splitwise JSON export.")
+  }
+
+  let currentUserKey: string | null = null
+  if (isObj(root.current_user)) {
+    const cu = root.current_user
+    const name = personName(cu.first_name, cu.last_name, '')
+    currentUserKey = personKeyOf(cu.id, name)
+  }
+
+  const globalPeople = new Map<string, SwPerson>()
+  const groups: SwGroup[] = []
+
+  if (Array.isArray(root.groups)) {
+    for (const g of root.groups) {
+      if (!isObj(g) || !Array.isArray(g.expenses)) continue
+      groups.push(parseGroupObject(g, g.expenses, globalPeople))
+    }
+    if (groups.length === 0) {
+      throw new SplitwiseFormatError('This JSON file contains no Splitwise groups with expenses.')
+    }
+  } else if (Array.isArray(root.expenses)) {
+    const rawGroup = isObj(root.group) ? root.group : {}
+    groups.push(parseGroupObject(rawGroup, root.expenses, globalPeople))
+  } else {
+    throw new SplitwiseFormatError("This doesn't look like a Splitwise JSON export. Expected a \"groups\" or \"expenses\" array.")
+  }
+
+  return {
+    currentUserKey,
+    people: [...globalPeople.values()],
+    groups,
+  }
+}
 
 export interface PlannedExpense {
-  line: number
+  index: number
   title: string
+  notes: string
   date: string
   category_id: string
   currency: string
   amount: number
   /** Exact amounts in minor units (both sum to `amount`). */
-  payers: Array<{ column: number; amount: number }>
-  shares: Array<{ column: number; amount: number }>
+  payers: Array<{ personKey: string; amount: number }>
+  shares: Array<{ personKey: string; amount: number }>
 }
 
 export interface PlannedPayment {
-  line: number
+  index: number
   date: string
-  from: number
-  to: number
+  from: string
+  to: string
   amount: number
   currency: string
   note: string
+}
+
+export interface CurrencyBalanceCheck {
+  currency: string
+  matches: boolean
+  /** True when Splitwise exported fractional decimals for a 0-decimal currency (e.g. ISK). */
+  rounded: boolean
 }
 
 export interface ImportPlan {
@@ -195,40 +468,50 @@ export interface ImportPlan {
   payments: PlannedPayment[]
   /** Rows already in the group (same date, title/people, amount, currency). */
   duplicates: number
-  skipped: Array<{ line: number; reason: string }>
-  /** Columns that appear in at least one imported row. */
-  usedColumns: Set<number>
-  /**
-   * Per currency: whether the imported rows add up to Splitwise's own
-   * "Total balance" row (absent when the file has none).
-   */
-  check: Array<{ currency: string; matches: boolean }>
+  skipped: Array<{ index: number; label: string; reason: string }>
+  /** Person keys (canonical per mapped target) that appear in at least one imported row. */
+  usedPeople: Set<string>
+  /** Per currency: whether the imported rows add up to Splitwise's `members[].balance`. */
+  check: CurrencyBalanceCheck[]
 }
 
-/** What's already in the group, to skip rows imported before. */
 export interface ExistingKeys {
   expenses: string[]
   payments: string[]
 }
 
-export const expenseKey = (date: string, title: string, amount: number, currency: string) => `${date}\u0000${title.trim().toLowerCase()}\u0000${amount}\u0000${currency}`
-export const paymentKey = (date: string, from: string, to: string, amount: number, currency: string) => `${date}\u0000${from}\u0000${to}\u0000${amount}\u0000${currency}`
-
-const MAX_TITLE = 120
+export const expenseKey = (date: string, title: string, amount: number, currency: string) =>
+  `${date}\u0000${title.trim().toLowerCase()}\u0000${amount}\u0000${currency}`
+export const paymentKey = (date: string, from: string, to: string, amount: number, currency: string) =>
+  `${date}\u0000${from}\u0000${to}\u0000${amount}\u0000${currency}`
 
 /**
- * Turns the parsed rows into expenses and payments. `columnMember` names
- * the member each column becomes (an existing id or a placeholder id the
- * caller will create), used only to recognise rows imported before.
+ * Turns one parsed Splitwise group into exact expenses and payments.
+ * `personTarget` maps each `personKey` to a target identifier (an existing
+ * member id, a known user id, `'__me__'`, or a placeholder token) so duplicate
+ * mappings merge cleanly and already-imported rows are recognised.
  */
-export function planImport(file: SwFile, columnMember: string[], existing: ExistingKeys = { expenses: [], payments: [] }): ImportPlan {
-  const left = (keys: string[]) => {
+export function planGroupImport(
+  group: SwGroup,
+  personTarget: ReadonlyMap<string, string>,
+  existing: ExistingKeys = { expenses: [], payments: [] },
+): ImportPlan {
+  const targetOf = (key: string) => personTarget.get(key) ?? `__new__:${key}`
+  // Pick a stable representative personKey per target id.
+  const repByTarget = new Map<string, string>()
+  for (const p of group.people) {
+    const t = targetOf(p.key)
+    if (!repByTarget.has(t)) repByTarget.set(t, p.key)
+  }
+  const repOf = (key: string) => repByTarget.get(targetOf(key)) ?? key
+
+  const bag = (keys: string[]) => {
     const m = new Map<string, number>()
     for (const k of keys) m.set(k, (m.get(k) ?? 0) + 1)
     return m
   }
-  const xs = left(existing.expenses)
-  const ps = left(existing.payments)
+  const xs = bag(existing.expenses)
+  const ps = bag(existing.payments)
   const take = (m: Map<string, number>, k: string) => {
     const n = m.get(k) ?? 0
     if (n === 0) return false
@@ -236,129 +519,226 @@ export function planImport(file: SwFile, columnMember: string[], existing: Exist
     return true
   }
 
-  const plan: ImportPlan = { expenses: [], payments: [], duplicates: 0, skipped: [], usedColumns: new Set(), check: [] }
-  const imported = new Map<string, number[]>()
-  const count = (r: SwRow) => {
-    const t = imported.get(r.currency) ?? file.columns.map(() => 0)
-    imported.set(r.currency, t.map((x, k) => x + r.nets[k]))
+  const plan: ImportPlan = {
+    expenses: [],
+    payments: [],
+    duplicates: 0,
+    skipped: [],
+    usedPeople: new Set(),
+    check: [],
   }
 
-  for (const r of file.rows) {
-    // Two columns mapped to one member are added together.
-    const byMember = new Map<string, number>()
-    r.nets.forEach((v, c) => byMember.set(columnMember[c], (byMember.get(columnMember[c]) ?? 0) + v))
-    const firstColumn = (member: string) => columnMember.indexOf(member)
-    const nets = [...byMember].filter(([, v]) => v !== 0).map(([m, v]) => ({ column: firstColumn(m), net: v }))
-    if (r.nets.reduce((a, b) => a + b, 0) !== 0) {
-      plan.skipped.push({ line: r.line, reason: "The person columns don't add up to zero." })
+  // Track imported nets by (currency → targetId → netMinor) to compare with Splitwise's expected balances.
+  const importedNets = new Map<string, Map<string, number>>()
+  const roundedCurrencies = new Set<string>()
+  const roundedCounts = new Map<string, number>()
+  const addNet = (cur: string, target: string, delta: number) => {
+    let m = importedNets.get(cur)
+    if (!m) {
+      m = new Map()
+      importedNets.set(cur, m)
+    }
+    m.set(target, (m.get(target) ?? 0) + delta)
+  }
+
+  for (const e of group.expenses) {
+    const costParsed = parseMinorRounded(e.cost, e.currency)
+    if (!costParsed || costParsed.value <= 0) {
+      plan.skipped.push({ index: e.index, label: e.title, reason: 'Amount is zero or invalid.' })
       continue
     }
-    const pos = nets.filter((n) => n.net > 0)
-    const neg = nets.filter((n) => n.net < 0)
-    if (pos.length === 0) {
-      plan.skipped.push({ line: r.line, reason: 'Nobody owes anybody anything on this row.' })
-      continue
+    const cost = costParsed.value
+    if (costParsed.rounded) {
+      roundedCurrencies.add(e.currency)
+      roundedCounts.set(e.currency, (roundedCounts.get(e.currency) ?? 0) + 1)
     }
 
-    if (r.payment) {
-      if (pos.length !== 1 || neg.length !== 1) {
-        plan.skipped.push({ line: r.line, reason: 'A payment should be between two people.' })
+    if (e.payment) {
+      const paidParts = scalePartsToTotal(
+        e.users.map((u) => ({ key: repOf(u.personKey), raw: u.paid })),
+        e.currency,
+        cost,
+      )
+      const owedParts = scalePartsToTotal(
+        e.users.map((u) => ({ key: repOf(u.personKey), raw: u.owed })),
+        e.currency,
+        cost,
+      )
+      if (!paidParts || !owedParts || paidParts.parts.length !== 1 || owedParts.parts.length !== 1) {
+        plan.skipped.push({ index: e.index, label: e.title, reason: 'A payment should be between two people.' })
         continue
       }
-      const p: PlannedPayment = {
-        line: r.line, date: r.date, from: pos[0].column, to: neg[0].column, amount: pos[0].net, currency: r.currency,
-        note: r.title.slice(0, 200),
+      const from = paidParts.parts[0].key
+      const to = owedParts.parts[0].key
+      if (targetOf(from) === targetOf(to)) {
+        plan.skipped.push({ index: e.index, label: e.title, reason: 'Payment is between two entries mapped to the same person.' })
+        continue
       }
-      count(r)
-      if (take(ps, paymentKey(p.date, columnMember[p.from], columnMember[p.to], p.amount, p.currency))) {
+      if (paidParts.rounded || owedParts.rounded) {
+        roundedCurrencies.add(e.currency)
+        roundedCounts.set(e.currency, (roundedCounts.get(e.currency) ?? 0) + 1)
+      }
+      addNet(e.currency, targetOf(from), cost)
+      addNet(e.currency, targetOf(to), -cost)
+      const noteText = e.notes || (e.title.toLowerCase() === 'payment' ? '' : e.title)
+      const p: PlannedPayment = {
+        index: e.index,
+        date: e.date,
+        from,
+        to,
+        amount: cost,
+        currency: e.currency,
+        note: cleanOneLine(noteText, MAX_PAYMENT_NOTE),
+      }
+      if (take(ps, paymentKey(p.date, targetOf(p.from), targetOf(p.to), p.amount, p.currency))) {
         plan.duplicates++
         continue
       }
       plan.payments.push(p)
-      plan.usedColumns.add(p.from).add(p.to)
+      plan.usedPeople.add(p.from).add(p.to)
       continue
     }
 
-    const paidOwn = pos.reduce((a, n) => a + n.net, 0)
-    if (paidOwn > r.cost) {
-      plan.skipped.push({ line: r.line, reason: 'The balances are larger than the cost.' })
+    const payersScaled = scalePartsToTotal(
+      e.users.map((u) => ({ key: repOf(u.personKey), raw: u.paid })),
+      e.currency,
+      cost,
+    )
+    const sharesScaled = scalePartsToTotal(
+      e.users.map((u) => ({ key: repOf(u.personKey), raw: u.owed })),
+      e.currency,
+      cost,
+    )
+    if (!payersScaled || !sharesScaled) {
+      plan.skipped.push({ index: e.index, label: e.title, reason: "Paid or owed shares don't add up to the cost." })
       continue
     }
-    // What the payers spent on themselves, divided evenly between them
-    // (the export doesn't say); the leftover units go to the first ones.
-    const own = r.cost - paidOwn
-    const base = Math.floor(own / pos.length)
-    let extra = own - base * pos.length
-    const payers = pos.map((n) => {
-      const s = base + (extra > 0 ? 1 : 0)
-      if (extra > 0) extra--
-      return { column: n.column, amount: n.net + s, share: s }
-    })
-    const title = r.title.replace(/\s+/g, ' ').trim().slice(0, MAX_TITLE) || 'Imported expense'
-    const x: PlannedExpense = {
-      line: r.line,
-      title,
-      date: r.date,
-      category_id: mapCategory(r.category),
-      currency: r.currency,
-      amount: r.cost,
-      payers: payers.map((p) => ({ column: p.column, amount: p.amount })),
-      shares: [...payers.filter((p) => p.share > 0).map((p) => ({ column: p.column, amount: p.share })), ...neg.map((n) => ({ column: n.column, amount: -n.net }))],
+    if (payersScaled.rounded || sharesScaled.rounded) {
+      roundedCurrencies.add(e.currency)
+      roundedCounts.set(e.currency, (roundedCounts.get(e.currency) ?? 0) + 1)
     }
-    count(r)
+
+    for (const p of payersScaled.parts) addNet(e.currency, targetOf(p.key), p.amount)
+    for (const s of sharesScaled.parts) addNet(e.currency, targetOf(s.key), -s.amount)
+
+    const x: PlannedExpense = {
+      index: e.index,
+      title: e.title,
+      notes: e.notes,
+      date: e.date,
+      category_id: mapCategory(e.category),
+      currency: e.currency,
+      amount: cost,
+      payers: payersScaled.parts.map((p) => ({ personKey: p.key, amount: p.amount })),
+      shares: sharesScaled.parts.map((s) => ({ personKey: s.key, amount: s.amount })),
+    }
     if (take(xs, expenseKey(x.date, x.title, x.amount, x.currency))) {
       plan.duplicates++
       continue
     }
     plan.expenses.push(x)
-    for (const e of [...x.payers, ...x.shares]) plan.usedColumns.add(e.column)
+    for (const p of x.payers) plan.usedPeople.add(p.personKey)
+    for (const s of x.shares) plan.usedPeople.add(s.personKey)
   }
 
-  for (const [currency, want] of file.totals) {
-    const got = imported.get(currency) ?? file.columns.map(() => 0)
-    plan.check.push({ currency, matches: want.every((v, k) => v === got[k]) })
+  for (const [currency, byPerson] of group.expectedBalances) {
+    // Aggregate expected balances by mapped target (in case two people map to one).
+    const wantByTarget = new Map<string, number>()
+    let anyRounded = roundedCurrencies.has(currency)
+    for (const [key, amtStr] of byPerson) {
+      const parsed = parseMinorRounded(amtStr, currency)
+      if (!parsed) continue
+      if (parsed.rounded) anyRounded = true
+      const t = targetOf(key)
+      wantByTarget.set(t, (wantByTarget.get(t) ?? 0) + parsed.value)
+    }
+    const gotByTarget = importedNets.get(currency) ?? new Map<string, number>()
+    const allTargets = new Set([...wantByTarget.keys(), ...gotByTarget.keys()])
+    // Exact currencies must match to the minor unit; rounded 0-decimal currencies
+    // (like ISK where Splitwise stores .67) can drift by at most 1 unit per rounded row.
+    const tolerance = anyRounded ? Math.max(1, roundedCounts.get(currency) ?? 1) : 0
+    let matches = true
+    for (const t of allTargets) {
+      const diff = Math.abs((wantByTarget.get(t) ?? 0) - (gotByTarget.get(t) ?? 0))
+      if (diff > tolerance) {
+        matches = false
+        break
+      }
+    }
+    plan.check.push({ currency, matches, rounded: anyRounded })
   }
+
   return plan
 }
 
+/** Mapping from Splitwise personKey → target id (member id, user id, `'__me__'`), or null for new placeholder. */
+export type PersonMap = Record<string, string | null>
+
+const norm = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase()
+const firstWord = (s: string) => norm(s).split(/\s+/)[0]
+
 /**
- * Suggests a member for each column: the same name (ignoring case and
- * accents), else a unique first-name match, else null (new placeholder).
+ * Suggests a target for each Splitwise person: `currentUserKey` maps to `meTarget`
+ * immediately; remaining people match by normalized name (or alias), else a unique
+ * first-name match, else null (new placeholder).
  */
-export function suggestColumns(columns: string[], members: ReadonlyArray<{ id: string; display_name: string }>): ColumnMap {
-  const norm = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase()
-  const first = (s: string) => norm(s).split(/\s+/)[0]
+export function suggestPeople(
+  people: ReadonlyArray<SwPerson>,
+  candidates: ReadonlyArray<{ id: string; names: string[] }>,
+  currentUserKey: string | null,
+  meTarget: string | null,
+): PersonMap {
+  const out: PersonMap = {}
   const used = new Set<string>()
-  const pick = (f: (m: { display_name: string }) => boolean) => {
-    const hits = members.filter((m) => !used.has(m.id) && f(m))
+  for (const p of people) out[p.key] = null
+
+  if (currentUserKey && meTarget && currentUserKey in out) {
+    out[currentUserKey] = meTarget
+    used.add(meTarget)
+  }
+
+  const pick = (pred: (c: { id: string; names: string[] }) => boolean) => {
+    const hits = candidates.filter((c) => !used.has(c.id) && pred(c))
     return hits.length === 1 ? hits[0].id : null
   }
-  const out: ColumnMap = columns.map(() => null)
-  columns.forEach((c, i) => {
-    const id = pick((m) => norm(m.display_name) === norm(c))
+
+  for (const p of people) {
+    if (out[p.key]) continue
+    const pn = norm(p.name)
+    const id = pick((c) => c.names.some((n) => norm(n) === pn))
     if (id) {
-      out[i] = id
+      out[p.key] = id
       used.add(id)
     }
-  })
-  columns.forEach((c, i) => {
-    if (out[i]) return
-    const id = pick((m) => first(m.display_name) === first(c))
+  }
+  for (const p of people) {
+    if (out[p.key]) continue
+    const pf = firstWord(p.name)
+    if (!pf) continue
+    const id = pick((c) => c.names.some((n) => firstWord(n) === pf))
     if (id) {
-      out[i] = id
+      out[p.key] = id
       used.add(id)
     }
-  })
+  }
   return out
 }
 
 /**
- * Toggles "That's me" for a CSV column: claims `col` as `meId` (clearing any
- * other column previously mapped to `meId`), or unclaims `col` back to a new
- * placeholder if it was already `meId`.
+ * Toggles "That's me" for a Splitwise person: claims `personKey` as `meTarget`
+ * (clearing any other person previously mapped to `meTarget`), or unclaims back
+ * to a new placeholder if it was already `meTarget`.
  */
-export function toggleColumnMe(mapping: ColumnMap, col: number, meId: string): ColumnMap {
-  if (col < 0 || col >= mapping.length) return mapping
-  if (mapping[col] === meId) return mapping.map((m, i) => (i === col ? null : m))
-  return mapping.map((m, i) => (i === col ? meId : m === meId ? null : m))
+export function togglePersonMe(mapping: PersonMap, personKey: string, meTarget: string): PersonMap {
+  if (!(personKey in mapping)) return mapping
+  const next: PersonMap = { ...mapping }
+  if (next[personKey] === meTarget) {
+    next[personKey] = null
+    return next
+  }
+  for (const k of Object.keys(next)) {
+    if (next[k] === meTarget) next[k] = null
+  }
+  next[personKey] = meTarget
+  return next
 }

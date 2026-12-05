@@ -11,7 +11,8 @@ import { AuthLayout } from '../auth/AuthLayout'
 import { useAuth } from '../auth/AuthProvider'
 import { FormError } from '../auth/useFieldErrors'
 
-interface Preview {
+interface GroupPreview {
+  kind?: 'group'
   group_name: string
   group_kind: 'trip' | 'household' | 'other'
   trip_start_date: string | null
@@ -23,6 +24,13 @@ interface Preview {
   already_member: boolean
   group_id: string | null
 }
+
+interface AppPreview {
+  kind: 'app'
+  invited_by: string
+}
+
+type Preview = GroupPreview | AppPreview
 
 const NEW = 'new'
 
@@ -65,7 +73,9 @@ export function InviteScreen() {
       .then((p) => {
         if (cancelled) return
         setPreview(p)
-        setClaim(p.claim_member_id && p.placeholders.some((x) => x.id === p.claim_member_id) ? p.claim_member_id : NEW)
+        if (p.kind !== 'app') {
+          setClaim(p.claim_member_id && p.placeholders.some((x) => x.id === p.claim_member_id) ? p.claim_member_id : NEW)
+        }
       })
       .catch((e: unknown) => !cancelled && setError(e instanceof ApiError ? e : new ApiError(0, 'unknown', 'Something went wrong.')))
     return () => {
@@ -93,6 +103,40 @@ export function InviteScreen() {
     )
   }
   if (!preview) return null
+
+  if (preview.kind === 'app') {
+    return (
+      <AuthLayout title="Join Splittr" subtitle={`${preview.invited_by} invited you to Splittr`}>
+        <div className="flex flex-col gap-4">
+          {me ? (
+            <>
+              <p className="text-body">You're already signed in as {me.name}.</p>
+              <Button size="lg" onClick={() => navigate('/', { replace: true })}>
+                Open Splittr
+              </Button>
+            </>
+          ) : regClosed ? (
+            <>
+              <p className="text-body">New account registration is currently disabled on this server.</p>
+              <Button size="lg" onClick={() => navigate('/sign-in', { replace: true })}>
+                Sign in
+              </Button>
+            </>
+          ) : (
+            <>
+              <p className="text-body">Create a free account (no email needed) to start splitting expenses with friends.</p>
+              <Button size="lg" onClick={() => (setReturnPath(`/invite/${token}`), navigate('/sign-up'))}>
+                Create account
+              </Button>
+              <Button variant="ghost" onClick={() => navigate('/sign-in')}>
+                I have an account
+              </Button>
+            </>
+          )}
+        </div>
+      </AuthLayout>
+    )
+  }
 
   const dates = preview.group_kind === 'trip' ? formatTripRange(preview.trip_start_date, preview.trip_end_date, userLocale()) : ''
   const people = preview.member_names.join(', ')

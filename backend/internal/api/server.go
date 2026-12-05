@@ -124,6 +124,9 @@ func New(cfg config.Config, a *auth.Service, g *groups.Service, p *push.Dispatch
 			r.Get("/me", s.handleMe)
 			r.Patch("/me", s.handleUpdateMe)
 			r.Put("/me/payment-info", s.handleSetPaymentInfo)
+			r.Get("/me/invites", s.handleListAppInvites)
+			r.Post("/me/invites", s.handleCreateAppInvite)
+			r.Delete("/me/invites/{inviteID}", s.handleRevokeAppInvite)
 
 			r.Get("/sync/pull", s.handlePull)
 			r.Post("/sync/push", s.handlePush)

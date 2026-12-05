@@ -115,61 +115,78 @@ func (s *Service) EffectiveRegistrationMode(ctx context.Context) (string, error)
 	}
 }
 
-func (s *Service) checkInvite(ctx context.Context, q *dbq.Queries, token string, now int64) error {
+func (s *Service) checkInvite(ctx context.Context, q *dbq.Queries, token string, now int64) (bool, error) {
 	switch s.cfg.RegistrationMode {
 	case config.RegistrationOpen:
-		return nil
+		token = strings.TrimSpace(token)
+		if token != "" && len(token) <= 128 {
+			ok, err := q.HasValidAppInvite(ctx, dbq.HasValidAppInviteParams{TokenHash: HashToken(token), ExpiresAt: now})
+			if err != nil {
+				return false, err
+			}
+			return ok, nil
+		}
+		return false, nil
 	case config.RegistrationClosed:
-		return ErrRegistrationClosed
+		return false, ErrRegistrationClosed
 	}
 	hasUsers, err := q.UsersExist(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if !hasUsers {
-		return nil // first account bootstraps a fresh instance
+		return false, nil // first account bootstraps a fresh instance
 	}
 	token = strings.TrimSpace(token)
 	if token == "" || len(token) > 128 {
-		return ErrInviteRequired
+		return false, ErrInviteRequired
 	}
-	ok, err := q.HasValidGroupInvite(ctx, dbq.HasValidGroupInviteParams{TokenHash: HashToken(token), ExpiresAt: now})
+	hash := HashToken(token)
+	ok, err := q.HasValidGroupInvite(ctx, dbq.HasValidGroupInviteParams{TokenHash: hash, ExpiresAt: now})
 	if err != nil {
-		return err
+		return false, err
 	}
-	if !ok {
-		return ErrInviteRequired
+	if ok {
+		return false, nil
 	}
-	return nil
+	appOK, err := q.HasValidAppInvite(ctx, dbq.HasValidAppInviteParams{TokenHash: hash, ExpiresAt: now})
+	if err != nil {
+		return false, err
+	}
+	if !appOK {
+		return false, ErrInviteRequired
+	}
+	return true, nil
 }
 
 // Register creates an account with a password. Once at least one account
-// exists, a valid group invite token is required; existing accounts are
-// unaffected.
-func (s *Service) Register(ctx context.Context, in RegisterInput) (dbq.User, error) {
+// exists, a valid group or app invite token is required in invite_only mode;
+// existing accounts are unaffected. The returned bool reports whether an
+// app-level invite token was consumed during registration.
+func (s *Service) Register(ctx context.Context, in RegisterInput) (dbq.User, bool, error) {
 	// Gate on the invite before validating uniqueness or spending Argon2id CPU
 	// so uninvited callers cannot enumerate usernames/emails or starve logins.
-	if err := s.checkInvite(ctx, s.q, in.InviteToken, s.nowMs()); err != nil {
-		return dbq.User{}, err
+	if _, err := s.checkInvite(ctx, s.q, in.InviteToken, s.nowMs()); err != nil {
+		return dbq.User{}, false, err
 	}
 
 	username := NormalizeUsername(in.Username)
 	if err := validateUsername(username); err != nil {
-		return dbq.User{}, err
+		return dbq.User{}, false, err
 	}
 	if err := validatePassword(in.Password); err != nil {
-		return dbq.User{}, err
+		return dbq.User{}, false, err
 	}
 	var email sql.NullString
 	if e := NormalizeEmail(in.Email); e != "" {
 		if err := validateEmail(e); err != nil {
-			return dbq.User{}, err
+			return dbq.User{}, false, err
 		}
 		email = sql.NullString{String: e, Valid: true}
 	}
 	name, err := validateName(in.Name)
 	if err != nil {
-		return dbq.User{}, err
+		return dbq.User{}, false, err
 	}
 	if name == "" {
 		name = username
@@ -179,42 +196,44 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (dbq.User, err
 		currency = "EUR"
 	}
 	if !ledger.ValidCurrency(currency) {
-		return dbq.User{}, &FieldError{"default_currency", "invalid", "Choose a valid currency."}
+		return dbq.User{}, false, &FieldError{"default_currency", "invalid", "Choose a valid currency."}
 	}
 
 	if taken, err := s.q.UsernameExists(ctx, username); err != nil {
-		return dbq.User{}, err
+		return dbq.User{}, false, err
 	} else if taken {
-		return dbq.User{}, &FieldError{"username", "taken", "That username is taken."}
+		return dbq.User{}, false, &FieldError{"username", "taken", "That username is taken."}
 	}
 	if email.Valid {
 		if taken, err := s.q.EmailExists(ctx, email); err != nil {
-			return dbq.User{}, err
+			return dbq.User{}, false, err
 		} else if taken {
-			return dbq.User{}, &FieldError{"email", "taken", "That email is already used by another account."}
+			return dbq.User{}, false, &FieldError{"email", "taken", "That email is already used by another account."}
 		}
 	}
 
 	hash, err := HashPasswordContext(ctx, in.Password)
 	if err != nil {
-		return dbq.User{}, err
+		return dbq.User{}, false, err
 	}
 	handle := make([]byte, 32)
 	if _, err := rand.Read(handle); err != nil {
-		return dbq.User{}, err
+		return dbq.User{}, false, err
 	}
 	now := s.nowMs()
 	id := uuid.Must(uuid.NewV7()).String()
 	// Re-check invite/bootstrap atomically in a write transaction so two
-	// concurrent requests on an empty DB cannot both bypass invite-only.
+	// concurrent requests on an empty DB or single-use app invite cannot both
+	// bypass invite-only.
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return dbq.User{}, err
+		return dbq.User{}, false, err
 	}
 	defer tx.Rollback()
 	q := s.q.WithTx(tx)
-	if err := s.checkInvite(ctx, q, in.InviteToken, now); err != nil {
-		return dbq.User{}, err
+	isAppInvite, err := s.checkInvite(ctx, q, in.InviteToken, now)
+	if err != nil {
+		return dbq.User{}, false, err
 	}
 	err = q.CreateUser(ctx, dbq.CreateUserParams{
 		ID: id, Username: username, Email: email,
@@ -226,14 +245,31 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (dbq.User, err
 	})
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
-			return dbq.User{}, &FieldError{"username", "taken", "That username or email is taken."}
+			return dbq.User{}, false, &FieldError{"username", "taken", "That username or email is taken."}
 		}
-		return dbq.User{}, err
+		return dbq.User{}, false, err
+	}
+	appInviteUsed := false
+	if isAppInvite {
+		used, err := q.UseAppInvite(ctx, dbq.UseAppInviteParams{
+			AcceptedBy: sql.NullString{String: id, Valid: true},
+			AcceptedAt: sql.NullInt64{Int64: now, Valid: true},
+			TokenHash:  HashToken(strings.TrimSpace(in.InviteToken)),
+			ExpiresAt:  now,
+		})
+		if err != nil {
+			return dbq.User{}, false, err
+		}
+		if used == 0 && s.cfg.RegistrationMode == config.RegistrationInviteOnly {
+			return dbq.User{}, false, ErrInviteRequired
+		}
+		appInviteUsed = used > 0
 	}
 	if err := tx.Commit(); err != nil {
-		return dbq.User{}, err
+		return dbq.User{}, false, err
 	}
-	return s.q.GetUser(ctx, id)
+	u, err := s.q.GetUser(ctx, id)
+	return u, appInviteUsed, err
 }
 
 // cooldown returns the lockout after the given number of consecutive failures.

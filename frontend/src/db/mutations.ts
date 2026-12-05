@@ -496,3 +496,77 @@ export function importBatch(db: SplittrDB, groupId: string, createdBy: string, b
     }
   })
 }
+
+export interface ImportedGroupBatch {
+  group: NewGroup
+  ownerMemberId: string
+  /** Extra members to create (known users with user_id, or placeholders without). */
+  members: Array<{ id: string; display_name: string; user_id?: string }>
+  expenses: Array<{ base_currency: string; template: ExpenseTemplate }>
+  settlements: SettlementInput[]
+}
+
+/**
+ * Creates one or more groups together with their members, expenses and
+ * settlements in a single offline transaction (account-level Splitwise import).
+ */
+export function importGroupsBatch(
+  db: SplittrDB,
+  me: { id: string; name: string },
+  groups: ImportedGroupBatch[],
+): Promise<string[]> {
+  return write(db, async () => {
+    const ids: string[] = []
+    for (const item of groups) {
+      const groupId = uuidv7()
+      ids.push(groupId)
+      const now = Date.now()
+      await db.members.put({
+        id: item.ownerMemberId,
+        group_id: groupId,
+        user_id: me.id,
+        display_name: me.name,
+        role: 'owner',
+        joined_at: now,
+        left_at: null,
+        version: 0,
+        updated_at: now,
+        deleted_at: null,
+      })
+      await queue(db, {
+        entity_type: 'group',
+        entity_id: groupId,
+        group_id: groupId,
+        op: 'create',
+        payload: { ...item.group, owner_member_id: item.ownerMemberId, default_split_member_ids: [] },
+      })
+      await db.groups.update(groupId, { created_by: me.id })
+      for (const m of item.members) {
+        const payload: Record<string, unknown> = { group_id: groupId, display_name: m.display_name }
+        if (m.user_id) payload.user_id = m.user_id
+        await queue(db, { entity_type: 'group_member', entity_id: m.id, group_id: groupId, op: 'create', payload })
+      }
+      for (const x of item.expenses) {
+        const id = uuidv7()
+        await queue(db, {
+          entity_type: 'expense',
+          entity_id: id,
+          group_id: groupId,
+          op: 'create',
+          payload: { ...x.template, group_id: groupId, base_currency: x.base_currency, quiet: true },
+        })
+        await db.expenses.update(id, { created_by: me.id })
+      }
+      for (const s of item.settlements) {
+        await queue(db, {
+          entity_type: 'settlement',
+          entity_id: uuidv7(),
+          group_id: groupId,
+          op: 'create',
+          payload: { ...s, group_id: groupId, quiet: true },
+        })
+      }
+    }
+    return ids
+  })
+}

@@ -246,7 +246,7 @@ export function GroupMoreTab({ detail, openActivity = false }: { detail: GroupDe
           leading={icon(FileInput)}
           leadingWidth={20}
           title="Import from Splitwise"
-          subtitle="Expenses and payments from a Splitwise export"
+          subtitle="Expenses and payments from a Splitwise JSON export"
           onClick={() => setOpen({ kind: 'import' })}
           chevron
         />
