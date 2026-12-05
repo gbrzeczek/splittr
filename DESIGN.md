@@ -224,13 +224,13 @@ The tab bar is a floating capsule with five slots: **Expenses · Balances · [ +
 
 ### 6.3 Top navigation
 
-- **Large title** (`title-large`) under a fixed compact bar holding the back link ("‹ Groups", `--accent`) and trailing actions (member avatar stack, sync indicator). When a group has a custom photo, it sits as a 48px rounded-square (`--r-md`) beside the large title (and 24px `--r-sm` beside the collapsed inline title); placeholder initials are not shown in the header. On root screens without a back link (Groups, Guest View), trailing actions sit inline with the large title and move into the collapsed glass bar on scroll.
+- **Large title** (`title-large`) under a fixed compact bar holding the back link ("‹ Groups", `--accent`) and trailing actions (member avatar stack, sync indicator). Inside a group (and in Guest View), the group's miniature — either its custom photo or its deterministic geometric quilt — sits as a 48px rounded-square (`--r-md`) beside the large title and a 24px (`--r-sm`) beside the collapsed inline title. On root screens without a back link (Groups, Guest View), trailing actions sit inline with the large title and move into the collapsed glass bar on scroll.
 - **Collapsing:** on scroll, the large title collapses into a centred inline `headline` title in the fixed compact bar, which switches to the glass recipe, square-edged and full width with a bottom hairline.
 - **Trip subtitle** under the large title, in `subhead` muted: "Trip · Jun 12–18 · Day 3 of 7".
 
 ### 6.4 App structure
 
-- **Groups** (root): large title "Groups". Each group is an inset row showing the group photo or initial avatar, its name and kind, and your net balance in that group. Account sits behind the avatar button at top-right. There is no tab bar here; the primary action is a full-width "New group" capsule button at the bottom of the list (the New group sheet also includes a searchable picker for adding people from your other groups), plus "Join with link" as a ghost button.
+- **Groups** (root): large title "Groups". Each group is an inset row showing the group photo or generated quilt miniature, its name and kind, and your net balance in that group. Account sits behind the avatar button at top-right. There is no tab bar here; the primary action is a full-width "New group" capsule button at the bottom of the list (the New group sheet also includes a searchable picker for adding people from your other groups), plus "Join with link" as a ghost button.
 - **Group:** tab bar with Expenses, Balances, Charts and More (settings, members, invites, guest link, export, activity log, appearance, notifications).
 
 ---
@@ -363,7 +363,7 @@ A **Payment details** group on Account lists my handles (`wallet` icon, label, v
 - **Sizes:** 24 (stacks), 32 (chips), 40 (rows), 64 (profile). Circles with initials at 40% of the size, weight 700.
 - **Stacks:** overlap by 30%, with a 2px `--bg` ring.
 - **Placeholder (ghost) members:** a dashed 1.5px `--text-muted` ring, `--surface-2` fill and muted initials. Their name is followed by "· not joined" in muted text.
-- **Group photo:** a rounded-square 40px (`--r-md`) image. Without a photo, use an initial on the hashed avatar color.
+- **Group miniature:** a rounded-square image (`--r-md` at 40/48/64px, `--r-sm` at 24px). Without a custom photo, render a deterministic 2×2 geometric "Splittr Quilt" derived from `group.id` (no letter overlay) using 12 curated palettes that avoid pure green/red balance semantics. The same quilt renders in the 128px circular crop on the PNG summary card.
 
 ### 7.11 Receipt avatar chips (itemized split)
 
@@ -480,7 +480,7 @@ The Charts tab, top to bottom: a currency SegmentedControl when the group has se
 - **Theme:** always light, independent of the device theme, so shared images look consistent. Colors are read from the tokens under the `.theme-light` class in `tokens.css`, never hard-coded.
 - **Names:** real display names, never "You": the image is for other people.
 - **Layout:**
-  1. Blue (`--accent`) header band, 280px tall. It holds the group photo (128px circle with a 6px white ring), the group name (64px / 800, white), and the trip dates (28px / 500, white at 80%).
+  1. Blue (`--accent`) header band, 280px tall. It holds the group miniature (custom photo or deterministic Splittr Quilt, 128px circle with a 6px white ring), the group name (64px / 800, white), and the trip dates (28px / 500, white at 80%).
   2. Two stat blocks side by side on `--surface` cards: **Total spent** and **Spent by me**, each with a `label` and the amount at 72px / 800 (shrunk to fit), in the group's current currency; other currencies follow as "+ $120.00" lines at 28px muted.
   3. **Settle up:** up to 5 simplified transfers ("Ola → Marek €48.20") at 32px, with avatars. If there are more, "+2 more in Splittr".
   4. **By category:** a single horizontal stacked bar (48px tall, `--r-full`, 3px `--surface` gaps) with a two-column legend of the top 4 categories plus "Other" and their percentages (main currency; the header adds the code when there are several).

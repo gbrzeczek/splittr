@@ -146,7 +146,7 @@ describe('NewGroupSheet default currency', () => {
   })
 })
 
-describe('GroupScreen custom header photo', () => {
+describe('GroupScreen header miniature', () => {
   it('shows the custom group photo next to the title when set', () => {
     mockDetail = makeDetail({ name: 'Lisbon', photo: 'abc123' })
     mockPhotoUrl = 'blob:custom-photo'
@@ -161,9 +161,10 @@ describe('GroupScreen custom header photo', () => {
     )
     const imgs = container.querySelectorAll('img[src="blob:custom-photo"]')
     expect(imgs.length).toBe(2)
+    expect(container.querySelectorAll('svg[data-group-quilt]').length).toBe(0)
   })
 
-  it('does not render any placeholder photo in the header when no custom photo is set', () => {
+  it('shows the deterministic Splittr Quilt in the header without a letter overlay when no custom photo is set', () => {
     mockDetail = makeDetail({ name: 'Lisbon', photo: null })
     mockPhotoUrl = null
     const { container } = render(
@@ -176,6 +177,11 @@ describe('GroupScreen custom header photo', () => {
       </MemoryRouter>,
     )
     expect(container.querySelectorAll('img').length).toBe(0)
+    const quilts = container.querySelectorAll('svg[data-group-quilt="g1"]')
+    expect(quilts.length).toBe(2)
+    for (const q of quilts) {
+      expect(q.textContent).toBe('')
+    }
   })
 })
 

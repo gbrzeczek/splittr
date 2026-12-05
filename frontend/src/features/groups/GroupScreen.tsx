@@ -9,7 +9,7 @@ import { BalancesTab } from '../expenses/BalancesTab'
 import { ExpenseSheet } from '../expenses/ExpenseSheet'
 import { ExpensesTab } from '../expenses/ExpensesTab'
 import type { ScannedReceipt } from '../receipts/scan'
-import { SyncIndicator } from './GroupBits'
+import { GroupImage, SyncIndicator } from './GroupBits'
 import { GroupMoreTab } from './GroupMoreTab'
 import { useGroupPhoto } from './photo'
 import { useFirstSyncPending, useGroup, type GroupDetail } from './queries'
@@ -56,8 +56,8 @@ function GroupView({ detail }: { detail: GroupDetail }) {
     <main className="mx-auto min-h-dvh w-full max-w-2xl pb-tabbar">
       <NavBar
         title={group.name}
-        leading={photoUrl ? <img src={photoUrl} alt="" className="size-12 shrink-0 rounded-md object-cover" /> : undefined}
-        compactLeading={photoUrl ? <img src={photoUrl} alt="" className="size-6 shrink-0 rounded-sm object-cover" /> : undefined}
+        leading={<GroupImage id={group.id} url={photoUrl} size={48} />}
+        compactLeading={<GroupImage id={group.id} url={photoUrl} size={24} />}
         back={{ to: '/', label: 'Groups' }}
         subtitle={groupSubtitle(group, userLocale())}
         trailing={

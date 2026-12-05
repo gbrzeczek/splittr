@@ -1,34 +1,82 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { Fragment } from 'react'
 import { Amount, BalancePill, SyncPill, cx } from '../../components/ui'
 import { useData, useSyncStatus } from '../../db/DataProvider'
 import type { Group } from '../../db/types'
-import { avatarColorIndex } from '../../lib/hash'
+import { quiltSpec, type QuiltCell } from '../../lib/quilt'
 import { groupLedgers, netsOf, type Net } from './balance'
 import { useGroupPhoto } from './photo'
 
-function initial(name: string) {
-  return ([...name.trim()][0] ?? '?').toUpperCase()
+export type GroupImageSize = 24 | 40 | 48 | 64
+
+const imageSizeClass: Record<GroupImageSize, string> = {
+  24: 'size-6 rounded-sm',
+  40: 'size-10 rounded-md',
+  48: 'size-12 rounded-md',
+  64: 'size-16 rounded-md',
 }
 
-/** Group photo as a 40px rounded square, or its initial (DESIGN.md §7.10). */
-export function GroupImage({ id, name, url, size = 40 }: { id: string; name: string; url: string | null; size?: 40 | 64 }) {
-  const cls = cx('shrink-0 rounded-md object-cover', size === 40 ? 'size-10' : 'size-16')
-  if (url) return <img src={url} alt="" className={cls} />
+function QuiltCellShape({ cell }: { cell: QuiltCell }) {
+  const x = cell.col * 32
+  const y = cell.row * 32
+  const cxPos = x + 16
+  const cyPos = y + 16
+  const transform = cell.rot !== 0 ? `rotate(${cell.rot} ${cxPos} ${cyPos})` : undefined
+
   return (
-    <span
-      aria-hidden
-      className={cx(cls, 'inline-flex items-center justify-center font-bold')}
-      style={{ background: `var(--avatar-${avatarColorIndex(id)})`, color: 'var(--avatar-initials)', fontSize: size * 0.4 }}
-    >
-      {initial(name)}
-    </span>
+    <Fragment>
+      <rect x={x} y={y} width={32} height={32} fill={cell.bg} />
+      {cell.kind === 0 && <path d={`M ${x} ${y} L ${x + 32} ${y} A 32 32 0 0 1 ${x} ${y + 32} Z`} fill={cell.fg} transform={transform} />}
+      {cell.kind === 1 && <polygon points={`${x},${y} ${x + 32},${y} ${x},${y + 32}`} fill={cell.fg} transform={transform} />}
+      {cell.kind === 2 && <path d={`M ${x} ${y + 32} A 16 16 0 0 1 ${x + 32} ${y + 32} Z`} fill={cell.fg} transform={transform} />}
+      {cell.kind === 3 && <circle cx={cxPos} cy={cyPos} r={10.5} fill={cell.fg} />}
+      {cell.kind === 4 && (
+        <Fragment>
+          <circle cx={cxPos} cy={cyPos} r={11.5} fill={cell.fg} />
+          <circle cx={cxPos} cy={cyPos} r={5.2} fill={cell.bg} />
+        </Fragment>
+      )}
+      {cell.kind === 5 && <rect x={x} y={y} width={16} height={32} fill={cell.fg} transform={transform} />}
+      {cell.kind === 6 && (
+        <path
+          d={`M ${x} ${y} A 16 16 0 0 1 ${x + 16} ${y + 16} L ${x} ${y + 16} Z M ${x + 32} ${y + 32} A 16 16 0 0 1 ${x + 16} ${y + 16} L ${x + 32} ${y + 16} Z`}
+          fill={cell.fg}
+          transform={transform}
+        />
+      )}
+    </Fragment>
+  )
+}
+
+/** Group photo as a rounded square, or its deterministic Splittr Quilt (DESIGN.md §7.10). */
+export function GroupImage({
+  id,
+  url,
+  size = 40,
+  onError,
+}: {
+  id: string
+  url: string | null
+  size?: GroupImageSize
+  onError?: () => void
+}) {
+  const cls = cx('shrink-0 object-cover', imageSizeClass[size])
+  if (url) return <img src={url} alt="" className={cls} onError={onError} />
+  const spec = quiltSpec(id)
+  return (
+    <svg viewBox="0 0 64 64" aria-hidden="true" data-group-quilt={id} className={cx('shrink-0 overflow-hidden', imageSizeClass[size])}>
+      <rect width={64} height={64} fill={spec.bg} />
+      {spec.cells.map((cell, idx) => (
+        <QuiltCellShape key={idx} cell={cell} />
+      ))}
+    </svg>
   )
 }
 
 /** GroupImage for a synced group (photo from the local cache). */
-export function GroupAvatar({ group, size = 40 }: { group: Group; size?: 40 | 64 }) {
+export function GroupAvatar({ group, size = 40 }: { group: Group; size?: GroupImageSize }) {
   const url = useGroupPhoto(group)
-  return <GroupImage id={group.id} name={group.name} url={url} size={size} />
+  return <GroupImage id={group.id} url={url} size={size} />
 }
 
 /**

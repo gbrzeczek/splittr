@@ -11,7 +11,7 @@ import { cx } from './cx'
  */
 export function NavBar({ title, leading, compactLeading, back, trailing, subtitle }: {
   title: string
-  /** Optional leading visual beside the large title (e.g. custom group photo). */
+  /** Optional leading visual beside the large title (e.g. group miniature). */
   leading?: ReactNode
   /** Optional compact visual beside the title in the collapsed bar. */
   compactLeading?: ReactNode

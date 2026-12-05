@@ -5,6 +5,7 @@
 
 import { formatAmount } from '../../lib/money'
 import { avatarColorIndex } from '../../lib/hash'
+import { drawQuilt } from '../../lib/quilt'
 import type { CategoryView } from '../expenses/categories'
 import type { CurrencySummary } from '../summaries/summary'
 
@@ -24,7 +25,7 @@ export interface CardInput {
   groupName: string
   /** "Jun 12–18" or "" */
   dates: string
-  /** First letter fallback when there's no photo. */
+  /** Seed for the deterministic Splittr Quilt fallback when there's no photo. */
   groupId: string
   photo: Blob | null
   /** Per currency, the group's currency first. */
@@ -192,7 +193,12 @@ export async function drawCard(canvas: HTMLCanvasElement, input: CardInput): Pro
     ctx.drawImage(img, pcx - (iw * sc) / 2, pcy - (ih * sc) / 2, iw * sc, ih * sc)
     ctx.restore()
   } else {
-    avatar(ctx, t, input.groupId, input.groupName, pcx, pcy, pr)
+    ctx.save()
+    ctx.beginPath()
+    ctx.arc(pcx, pcy, pr, 0, Math.PI * 2)
+    ctx.clip()
+    drawQuilt(ctx, input.groupId, pcx - pr, pcy - pr, pr * 2)
+    ctx.restore()
   }
   const tx = pcx + pr + 6 + 36
   const tw = CARD_W - tx - PAD

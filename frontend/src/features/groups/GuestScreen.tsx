@@ -13,7 +13,7 @@ import { groupSubtitle } from '../../lib/dates'
 import { userLocale } from '../../lib/locale'
 import { setTheme, useTheme, type ThemeChoice } from '../../lib/theme'
 import { netsOf } from './balance'
-import { NetBalancePill } from './GroupBits'
+import { GroupImage, NetBalancePill } from './GroupBits'
 
 interface GuestView {
   shared_by: string
@@ -132,8 +132,8 @@ export function GuestScreen() {
     <main className="mx-auto min-h-dvh w-full max-w-2xl pb-tabbar">
       <NavBar
         title={group.name}
-        leading={photoUrl ? <img src={photoUrl} alt="" className="size-12 shrink-0 rounded-md object-cover" onError={() => setPhotoFailed(true)} /> : undefined}
-        compactLeading={photoUrl ? <img src={photoUrl} alt="" className="size-6 shrink-0 rounded-sm object-cover" onError={() => setPhotoFailed(true)} /> : undefined}
+        leading={<GroupImage id={group.id} url={photoUrl} size={48} onError={() => setPhotoFailed(true)} />}
+        compactLeading={<GroupImage id={group.id} url={photoUrl} size={24} onError={() => setPhotoFailed(true)} />}
         subtitle={groupSubtitle(group, userLocale())}
         trailing={<SyncPill online={!offline} syncing={false} queued={0} />}
       />
