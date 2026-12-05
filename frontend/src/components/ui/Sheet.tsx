@@ -47,8 +47,8 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
   open: boolean
   onClose: () => void
   title: string
-  /** Optional trailing control in the header row (e.g. "Scan receipt"). */
-  headerAction?: ReactNode
+  /** Optional trailing control in the header row (e.g. "Scan receipt" or "Cancel"). */
+  headerAction?: ReactNode | ((requestClose: () => void) => ReactNode)
   detent?: 'medium' | 'large'
   /** e.g. "Discard expense?" — asked before dismissing unsaved input. */
   confirmDiscard?: string | false
@@ -287,7 +287,7 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
             <h2 id={titleId} className="truncate text-headline">
               {title}
             </h2>
-            {headerAction}
+            {!asking && (typeof headerAction === 'function' ? headerAction(requestClose) : headerAction)}
           </div>
         </div>
         {asking ? (

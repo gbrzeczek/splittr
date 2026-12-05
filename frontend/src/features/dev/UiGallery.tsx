@@ -78,7 +78,7 @@ export function UiGallery() {
             trailing={
               <span className="flex flex-col items-end">
                 <span className="text-caption text-muted">you lent</span>
-                <Amount minor={1065} currency="EUR" signed className="text-body-strong text-positive" effect="owed" />
+                <Amount minor={1065} currency="EUR" className="text-body-strong text-positive" effect="owed" />
               </span>
             }
           />
@@ -90,7 +90,7 @@ export function UiGallery() {
             trailing={
               <span className="flex flex-col items-end">
                 <span className="text-caption text-muted">you owe</span>
-                <Amount minor={-2400} currency="EUR" className="text-body-strong text-negative" effect="owe" />
+                <Amount minor={2400} currency="EUR" className="text-body-strong text-negative" effect="owe" />
               </span>
             }
           />
@@ -98,8 +98,8 @@ export function UiGallery() {
         </ListGroup>
 
         <section className="mx-gutter flex flex-wrap gap-2">
-          <BalancePill tone="positive">+€86.40 owed to you</BalancePill>
-          <BalancePill tone="negative">−€24.00 you owe</BalancePill>
+          <BalancePill tone="positive">€86.40 owed to you</BalancePill>
+          <BalancePill tone="negative">€24.00 you owe</BalancePill>
           <Amount minor={1500} currency="JPY" className="text-title" />
           <Amount minor={3465} currency="KWD" className="text-title" />
         </section>

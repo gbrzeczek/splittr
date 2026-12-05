@@ -65,7 +65,7 @@ function Effect({ net, currency, soloAmount }: { net: number | null; currency: s
   return (
     <span className="flex flex-col items-end">
       <span className="text-caption text-muted">{owed ? 'you lent' : 'you owe'}</span>
-      <Amount minor={net} currency={currency} signed effect={owed ? 'owed' : 'owe'} className={cx('text-body-strong', owed ? 'text-positive' : 'text-negative')} />
+      <Amount minor={Math.abs(net)} currency={currency} effect={owed ? 'owed' : 'owe'} className={cx('text-body-strong', owed ? 'text-positive' : 'text-negative')} />
     </span>
   )
 }

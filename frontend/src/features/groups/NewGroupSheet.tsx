@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { Button, Sheet } from '../../components/ui'
 import { useData } from '../../db/DataProvider'
@@ -8,7 +8,7 @@ import { useAuth } from '../auth/AuthProvider'
 import { GroupFormFields, validateGroupForm, type GroupFormValue } from './GroupForm'
 import { KnownUsersPicker, useKnownUsers, type KnownUser } from './knownUsers'
 
-const blank = (): GroupFormValue => ({ name: '', kind: 'trip', currency: currencyForLocale(userLocale()), start: '', end: '' })
+const blank = (currency: string): GroupFormValue => ({ name: '', kind: 'trip', currency, start: '', end: '' })
 
 /** Creates a group locally; it syncs in the background (works offline). */
 export function NewGroupSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -16,12 +16,21 @@ export function NewGroupSheet({ open, onClose }: { open: boolean; onClose: () =>
   const { me } = useAuth()
   const navigate = useNavigate()
   const knownUsers = useKnownUsers()
-  const [value, setValue] = useState(blank)
+  const defaultCurrency = me?.default_currency || currencyForLocale(userLocale())
+  const [value, setValue] = useState<GroupFormValue>(() => blank(defaultCurrency))
   const [selected, setSelected] = useState<string[]>([])
   const [errors, setErrors] = useState<Record<string, string>>({})
 
+  useEffect(() => {
+    if (open) {
+      setValue(blank(defaultCurrency))
+      setSelected([])
+      setErrors({})
+    }
+  }, [open])
+
   const close = () => {
-    setValue(blank())
+    setValue(blank(defaultCurrency))
     setSelected([])
     setErrors({})
     onClose()

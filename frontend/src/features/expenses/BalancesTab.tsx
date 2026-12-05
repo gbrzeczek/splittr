@@ -73,7 +73,7 @@ export function BalancesTab({ detail }: { detail: GroupDetail }) {
           ) : (
             myNets.map(({ currency, net }) => (
               <span key={currency} className={net > 0 ? 'text-headline text-positive' : 'text-headline text-negative'}>
-                <Amount minor={net} currency={currency} signed effect={net > 0 ? 'owed' : 'owe'} /> {net > 0 ? 'owed to you' : 'you owe'}
+                <Amount minor={Math.abs(net)} currency={currency} effect={net > 0 ? 'owed' : 'owe'} /> {net > 0 ? 'owed to you' : 'you owe'}
               </span>
             ))
           )}

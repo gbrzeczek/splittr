@@ -38,4 +38,23 @@ describe('NavBar', () => {
     const titleWrap = screen.getByRole('heading', { level: 1, name: 'Lisbon' }).parentElement!
     expect(titleWrap.className).toContain('pt-navbar-offset')
   })
+
+  it('renders leading and compactLeading visuals beside the title when provided', () => {
+    const { container } = render(
+      <MemoryRouter>
+        <NavBar
+          title="Lisbon"
+          leading={<img data-testid="large-photo" src="blob:photo" alt="" />}
+          compactLeading={<img data-testid="compact-photo" src="blob:photo" alt="" />}
+          back={{ to: '/', label: 'Groups' }}
+          subtitle="Trip · Jun 12–18"
+        />
+      </MemoryRouter>,
+    )
+    const largePhoto = screen.getByTestId('large-photo')
+    const compactPhoto = screen.getByTestId('compact-photo')
+    const h1 = screen.getByRole('heading', { level: 1, name: 'Lisbon' })
+    expect(container.querySelector('header')!.contains(compactPhoto)).toBe(true)
+    expect(h1.parentElement?.parentElement?.contains(largePhoto)).toBe(true)
+  })
 })

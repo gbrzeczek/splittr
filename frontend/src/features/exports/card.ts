@@ -102,29 +102,21 @@ function fit(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): str
 }
 
 /**
- * An amount with the DESIGN.md §3 anatomy (symbol and minor part at 0.6em,
- * 75% opacity), shrunk to fit maxWidth. Returns the width drawn.
+ * Draws an amount at uniform size, shrunk to fit maxWidth. Returns the width drawn.
  */
 function amount(ctx: CanvasRenderingContext2D, minor: number, currency: string, locale: string, x: number, y: number, size: number, color: string, maxWidth: number, align: 'left' | 'right' = 'left'): number {
-  const parts = formatAmount(minor, currency, { locale }).parts
-  const measure = (s: number) =>
-    parts.reduce((w, p) => {
-      ctx.font = font(p.type === 'major' ? s : s * 0.6, 800)
-      return w + ctx.measureText(p.value).width
-    }, 0)
+  const text = formatAmount(minor, currency, { locale }).text
+  const measure = (s: number) => {
+    ctx.font = font(s, 800)
+    return ctx.measureText(text).width
+  }
   let s = size
   while (s > 24 && measure(s) > maxWidth) s -= 2
   const total = measure(s)
-  let cx = align === 'right' ? x - total : x
+  const cx = align === 'right' ? x - total : x
   ctx.fillStyle = color
-  for (const p of parts) {
-    const big = p.type === 'major'
-    ctx.font = font(big ? s : s * 0.6, 800)
-    ctx.globalAlpha = big || p.type === 'literal' ? 1 : 0.75
-    ctx.fillText(p.value, cx, y)
-    cx += ctx.measureText(p.value).width
-  }
-  ctx.globalAlpha = 1
+  ctx.font = font(s, 800)
+  ctx.fillText(text, cx, y)
   return total
 }
 

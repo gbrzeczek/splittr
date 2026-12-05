@@ -65,7 +65,16 @@ const divider =
   "relative not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:left-16 not-first:before:z-10 not-first:before:h-px not-first:before:bg-border not-first:before:content-['']"
 
 /** The expense feed (DESIGN.md §7.5–7.6). */
-export function ExpensesTab({ detail, onEdit }: { detail: GroupDetail; onEdit: (x: Expense, scan?: ScannedReceipt) => void }) {
+export function ExpensesTab({
+  detail,
+  editorOpen = false,
+  onEdit,
+}: {
+  detail: GroupDetail
+  /** True while the expense editor sheet is open over this tab. */
+  editorOpen?: boolean
+  onEdit: (x: Expense, scan?: ScannedReceipt, onSaved?: () => void) => void
+}) {
   const { db } = useData()
   const toast = useToast()
   const ledger = useGroupLedger(detail.group.id)
@@ -100,7 +109,7 @@ export function ExpensesTab({ detail, onEdit }: { detail: GroupDetail; onEdit: (
     detail.active.length <= 1 &&
     ledger.expenses.every((x) => x.deleted_at !== null || isSoloExpense(x, me.id)) &&
     ledger.settlements.every((s) => s.deleted_at !== null)
-  const open = ledger.expenses.find((x) => x.id === openId) ?? null
+  const open = ledger.expenses.find((x) => x.id === openId && x.deleted_at === null) ?? null
 
   const remove = async (x: Expense) => {
     await setExpenseDeleted(db, x, true)
@@ -150,15 +159,13 @@ export function ExpensesTab({ detail, onEdit }: { detail: GroupDetail; onEdit: (
       })}
       <ExpenseDetailSheet
         x={open}
+        open={open !== null && !editorOpen}
         detail={detail}
         people={people}
         categories={categories}
         attachments={ledger.attachments.filter((a) => a.expense_id === openId && a.deleted_at === null)}
         onClose={closeExpense}
-        onEdit={(x, scan) => {
-          closeExpense()
-          onEdit(x, scan)
-        }}
+        onEdit={(x, scan) => onEdit(x, scan, closeExpense)}
         onDelete={remove}
       />
       <SettlementSheet open={settlement !== null} onClose={() => setSettlement(null)} detail={detail} editing={settlement} />
@@ -182,8 +189,9 @@ function Lines({ title, entries, people, me, currency }: { title: string; entrie
   )
 }
 
-function ExpenseDetailSheet({ x, detail, people, categories, attachments, onClose, onEdit, onDelete }: {
+function ExpenseDetailSheet({ x, open = true, detail, people, categories, attachments, onClose, onEdit, onDelete }: {
   x: Expense | null
+  open?: boolean
   detail: GroupDetail
   people: Map<string, Person>
   categories: CategoryView[]
@@ -238,7 +246,7 @@ function ExpenseDetailSheet({ x, detail, people, categories, attachments, onClos
     }
   }
   return (
-    <Sheet open onClose={onClose} title={showHistory ? 'History' : x.title} detent="large">
+    <Sheet open={open} onClose={onClose} title={showHistory ? 'History' : x.title} detent="large">
       {showHistory ? (
         <div className="flex flex-col gap-3">
           <button

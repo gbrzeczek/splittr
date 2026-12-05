@@ -11,7 +11,8 @@ import { ExpensesTab } from '../expenses/ExpensesTab'
 import type { ScannedReceipt } from '../receipts/scan'
 import { SyncIndicator } from './GroupBits'
 import { GroupMoreTab } from './GroupMoreTab'
-import { useFirstSyncPending, useGroup } from './queries'
+import { useGroupPhoto } from './photo'
+import { useFirstSyncPending, useGroup, type GroupDetail } from './queries'
 
 // Recharts is sizeable: load the Charts tab on first visit (the chunk is
 // precached by the service worker, so it still opens offline).
@@ -22,8 +23,6 @@ export function GroupScreen() {
   const { groupId = '' } = useParams()
   const detail = useGroup(groupId)
   const firstSync = useFirstSyncPending()
-  // The expense sheet: closed, adding (null) or editing an expense (with optional OCR result).
-  const [sheet, setSheet] = useState<{ editing: Expense | null; scan?: ScannedReceipt | null } | null>(null)
 
   if (detail === undefined || (detail === null && firstSync)) return null
   if (detail === null) {
@@ -44,12 +43,21 @@ export function GroupScreen() {
     )
   }
 
+  return <GroupView detail={detail} />
+}
+
+function GroupView({ detail }: { detail: GroupDetail }) {
   const { group, active } = detail
+  const photoUrl = useGroupPhoto(group)
+  // The expense sheet: closed, adding (null) or editing an expense (with optional OCR result).
+  const [sheet, setSheet] = useState<{ editing: Expense | null; scan?: ScannedReceipt | null; onSaved?: () => void } | null>(null)
   const base = `/groups/${group.id}`
   return (
     <main className="mx-auto min-h-dvh w-full max-w-2xl pb-tabbar">
       <NavBar
         title={group.name}
+        leading={photoUrl ? <img src={photoUrl} alt="" className="size-12 shrink-0 rounded-md object-cover" /> : undefined}
+        compactLeading={photoUrl ? <img src={photoUrl} alt="" className="size-6 shrink-0 rounded-sm object-cover" /> : undefined}
         back={{ to: '/', label: 'Groups' }}
         subtitle={groupSubtitle(group, userLocale())}
         trailing={
@@ -61,7 +69,16 @@ export function GroupScreen() {
       />
       <Routes>
         <Route index element={<Navigate to="expenses" replace />} />
-        <Route path="expenses" element={<ExpensesTab detail={detail} onEdit={(x, scan) => setSheet({ editing: x, scan })} />} />
+        <Route
+          path="expenses"
+          element={
+            <ExpensesTab
+              detail={detail}
+              editorOpen={sheet !== null}
+              onEdit={(x, scan, onSaved) => setSheet({ editing: x, scan, onSaved })}
+            />
+          }
+        />
         <Route path="balances" element={<BalancesTab detail={detail} />} />
         <Route path="charts" element={<Suspense><GroupCharts detail={detail} /></Suspense>} />
         <Route path="more" element={<GroupMoreTab detail={detail} />} />
@@ -69,7 +86,14 @@ export function GroupScreen() {
         <Route path="*" element={<Navigate to="expenses" replace />} />
       </Routes>
       <TabBar tabs={groupTabs(base)} onAdd={() => setSheet({ editing: null })} />
-      <ExpenseSheet open={sheet !== null} onClose={() => setSheet(null)} detail={detail} editing={sheet?.editing ?? null} initialScan={sheet?.scan ?? null} />
+      <ExpenseSheet
+        open={sheet !== null}
+        onClose={() => setSheet(null)}
+        onSaved={sheet?.onSaved}
+        detail={detail}
+        editing={sheet?.editing ?? null}
+        initialScan={sheet?.scan ?? null}
+      />
     </main>
   )
 }

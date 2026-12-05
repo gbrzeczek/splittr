@@ -42,7 +42,7 @@ export function NetBalancePill({ nets, self = true }: { nets: readonly Net[] | n
     <span className="flex flex-col items-end gap-1">
       {nets.map(({ currency, net }) => (
         <BalancePill key={currency} tone={net > 0 ? 'positive' : 'negative'}>
-          <Amount minor={net} currency={currency} signed />
+          <Amount minor={Math.abs(net)} currency={currency} effect={net > 0 ? 'owed' : 'owe'} />
           <span className="ml-1">{net > 0 ? (self ? 'owed to you' : 'is owed') : self ? 'you owe' : 'owes'}</span>
         </BalancePill>
       ))}

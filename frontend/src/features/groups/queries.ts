@@ -2,7 +2,8 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useData } from '../../db/DataProvider'
 import type { SplittrDB } from '../../db/database'
 import { defaultPrefs } from '../../db/mutations'
-import type { Group, Member, MemberPrefs } from '../../db/types'
+import type { Expense, Group, Member, MemberPrefs, Settlement } from '../../db/types'
+import { todayISO } from '../../lib/dates'
 import { useAuth } from '../auth/AuthProvider'
 
 export const isActiveMember = (m: Member) => m.left_at === null && m.deleted_at === null
@@ -13,12 +14,64 @@ export interface GroupSummary {
   me: Member
 }
 
+type ActivityStamp = { date: string; ts: number }
+
+/**
+ * Sorts groups newest first by most recent activity date (expense or payment),
+ * trip end/start date when newer or without expenses, or creation date when
+ * empty. Ties on the same date break by latest timestamp, then group creation
+ * time and UUIDv7 id.
+ */
+export function sortGroups(
+  summaries: GroupSummary[],
+  expenses: ReadonlyArray<Pick<Expense, 'group_id' | 'expense_date' | 'created_at' | 'deleted_at'>>,
+  settlements: ReadonlyArray<Pick<Settlement, 'group_id' | 'settled_at' | 'created_at' | 'deleted_at'>>,
+): GroupSummary[] {
+  const activity = new Map<string, ActivityStamp>()
+  const note = (groupId: string, date: string, ts: number) => {
+    const cur = activity.get(groupId)
+    if (!cur || date > cur.date) activity.set(groupId, { date, ts })
+    else if (date === cur.date && ts > cur.ts) cur.ts = ts
+  }
+  for (const x of expenses) {
+    if (x.deleted_at === null) note(x.group_id, x.expense_date, x.created_at)
+  }
+  for (const s of settlements) {
+    if (s.deleted_at === null) note(s.group_id, s.settled_at, s.created_at)
+  }
+
+  const keyOf = (g: Group): ActivityStamp => {
+    let stamp = activity.get(g.id)
+    const tripDate = g.kind === 'trip' ? (g.trip_end_date ?? g.trip_start_date) : null
+    if (tripDate) {
+      if (!stamp || tripDate > stamp.date) stamp = { date: tripDate, ts: g.created_at }
+      else if (tripDate === stamp.date && g.created_at > stamp.ts) stamp = { date: stamp.date, ts: g.created_at }
+    }
+    if (!stamp) stamp = { date: todayISO(new Date(g.created_at)), ts: g.created_at }
+    return stamp
+  }
+
+  const keyed = summaries.map((s) => ({ s, key: keyOf(s.group) }))
+  keyed.sort((a, b) => {
+    if (a.key.date !== b.key.date) return a.key.date < b.key.date ? 1 : -1
+    if (a.key.ts !== b.key.ts) return b.key.ts - a.key.ts
+    if (a.s.group.created_at !== b.s.group.created_at) return b.s.group.created_at - a.s.group.created_at
+    return a.s.group.id < b.s.group.id ? 1 : a.s.group.id > b.s.group.id ? -1 : 0
+  })
+  return keyed.map((k) => k.s)
+}
+
 /** Live groups the signed-in account belongs to, newest first. */
 export function useMyGroups(): GroupSummary[] | undefined {
   const { db } = useData()
   const { me } = useAuth()
   return useLiveQuery(async () => {
-    const [groups, members] = await Promise.all([db.groups.toArray(), db.members.toArray()])
+    const [groups, members, expenses, settlements] = await Promise.all([
+      db.groups.toArray(),
+      db.members.toArray(),
+      db.expenses.toArray(),
+      db.settlements.toArray(),
+    ])
     const byGroup = new Map<string, Member[]>()
     for (const m of members) byGroup.set(m.group_id, [...(byGroup.get(m.group_id) ?? []), m])
     const out: GroupSummary[] = []
@@ -28,8 +81,7 @@ export function useMyGroups(): GroupSummary[] | undefined {
       const mine = ms.find((m) => m.user_id === me?.id && isActiveMember(m))
       if (mine) out.push({ group: g, members: ms, me: mine })
     }
-    // UUIDv7 ids sort by creation time.
-    return out.sort((a, b) => (a.group.id < b.group.id ? 1 : -1))
+    return sortGroups(out, expenses, settlements)
   }, [db, me?.id])
 }
 

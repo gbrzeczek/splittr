@@ -13,7 +13,7 @@ import { groupSubtitle } from '../../lib/dates'
 import { userLocale } from '../../lib/locale'
 import { setTheme, useTheme, type ThemeChoice } from '../../lib/theme'
 import { netsOf } from './balance'
-import { GroupImage, NetBalancePill } from './GroupBits'
+import { NetBalancePill } from './GroupBits'
 
 interface GuestView {
   shared_by: string
@@ -65,7 +65,12 @@ export function GuestScreen() {
   const [offline, setOffline] = useState(false)
   const toast = useToast()
   const [revoked, setRevoked] = useState(false)
+  const [photoFailed, setPhotoFailed] = useState(false)
   const theme = useTheme()
+
+  useEffect(() => {
+    setPhotoFailed(false)
+  }, [view?.group.photo])
 
   useEffect(() => {
     let cancelled = false
@@ -122,17 +127,15 @@ export function GuestScreen() {
   const days = feedByDay(view.expenses ?? [], view.settlements ?? [])
   const base = `/g/${token}`
   const trip = group.kind === 'trip' ? { start: group.trip_start_date, end: group.trip_end_date } : undefined
+  const photoUrl = group.photo && !photoFailed ? `/api/guest/${encodeURIComponent(token)}/photo?v=${group.photo}` : null
   return (
     <main className="mx-auto min-h-dvh w-full max-w-2xl pb-tabbar">
       <NavBar
         title={group.name}
+        leading={photoUrl ? <img src={photoUrl} alt="" className="size-12 shrink-0 rounded-md object-cover" onError={() => setPhotoFailed(true)} /> : undefined}
+        compactLeading={photoUrl ? <img src={photoUrl} alt="" className="size-6 shrink-0 rounded-sm object-cover" onError={() => setPhotoFailed(true)} /> : undefined}
         subtitle={groupSubtitle(group, userLocale())}
-        trailing={
-          <>
-            <SyncPill online={!offline} syncing={false} queued={0} />
-            <GroupImage id={group.id} name={group.name} url={group.photo ? `/api/guest/${encodeURIComponent(token)}/photo?v=${group.photo}` : null} />
-          </>
-        }
+        trailing={<SyncPill online={!offline} syncing={false} queued={0} />}
       />
       <div className="mx-gutter mb-6 flex items-center gap-2 rounded-lg bg-surface-2 px-4 py-3 text-subhead text-muted" role="note">
         <Eye size={16} strokeWidth={1.75} aria-hidden />

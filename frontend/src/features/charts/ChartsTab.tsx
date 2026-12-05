@@ -202,7 +202,7 @@ function NetText({ net, currency, self }: { net: number; currency: string; self:
   if (net === 0) return <span className="text-body text-muted">Settled up</span>
   return (
     <span className={net > 0 ? 'text-body-strong text-positive' : 'text-body-strong text-negative'}>
-      <Amount minor={net} currency={currency} signed effect={net > 0 ? 'owed' : 'owe'} />{' '}
+      <Amount minor={Math.abs(net)} currency={currency} effect={net > 0 ? 'owed' : 'owe'} />{' '}
       {net > 0 ? (self ? 'owed to you' : 'is owed') : self ? 'you owe' : 'owes'}
     </span>
   )

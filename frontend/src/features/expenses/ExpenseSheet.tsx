@@ -44,9 +44,11 @@ function dateChip(d: string): string {
  * expenses start on the keypad; "More options" (or editing) shows the full
  * form. Saving writes to Dexie and the outbox at once and closes.
  */
-export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
+export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialScan }: {
   open: boolean
   onClose: () => void
+  /** Called right before onClose when an expense is created or saved (not on cancel/discard). */
+  onSaved?: () => void
   detail: GroupDetail
   editing?: Expense | null
   /** Optional OCR result (e.g. from scanning an existing expense's attached photo). */
@@ -179,6 +181,7 @@ export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
       if (SPLIT_KEYS.some((k) => k in patch)) for (const k of SPLIT_KEYS) (patch as Record<string, unknown>)[k] = template[k]
       if (Object.keys(patch).length) await updateExpense(db, editing, patch)
       for (const p of photos) await addAttachment(db, editing, p)
+      onSaved?.()
       onClose()
       return
     }
@@ -189,6 +192,7 @@ export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
       await createRecurring(db, group.id, base, { cadence: d.repeat, start_date: occurrence(d.date, d.repeat, 1), template })
       toast({ message: `${template.title} repeats ${d.repeat === 'weekly' ? 'every week' : d.repeat === 'monthly' ? 'every month' : 'every year'}` })
     }
+    onSaved?.()
     onClose()
   }
 
@@ -393,8 +397,11 @@ export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
     )
   } else if (!full) {
     const sym = formatAmount(0, d.currency, { locale }).parts
-    const symFirst = sym[0]?.type === 'symbol'
-    const symbol = sym.find((p) => p.type === 'symbol')?.value ?? d.currency
+    const symIdx = sym.findIndex((p) => p.type === 'symbol')
+    const symFirst = symIdx === 0
+    const symbol = symIdx >= 0 ? sym[symIdx].value : d.currency
+    const prefixSep = symFirst && sym[1]?.type === 'literal' ? sym[1].value : ''
+    const suffixSep = !symFirst ? (symIdx > 0 && sym[symIdx - 1]?.type === 'literal' ? sym[symIdx - 1].value : '\u00a0') : ''
     const typed = (d.amount || '0').replace('.', decimalSeparator(locale))
     body = (
       <div className="flex flex-col gap-3" onKeyDown={onKeyDown}>
@@ -407,9 +414,9 @@ export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
           onChange={(e) => set({ title: e.target.value })}
         />
         <p className="text-center text-amount-entry tabular-nums" aria-live="polite" aria-label={`Amount ${total ? formatAmount(total, d.currency, { locale }).spoken : 'zero'}`}>
-          {symFirst && <span className="text-[0.6em] opacity-75">{symbol}</span>}
-          <span>{typed}</span>
-          {!symFirst && <span className="ml-1 text-[0.6em] opacity-75">{symbol}</span>}
+          {symFirst && `${symbol}${prefixSep}`}
+          {typed}
+          {!symFirst && `${suffixSep}${symbol}`}
         </p>
         <p className="-mt-2 text-center text-caption text-muted">
           {d.shareMode === 'even' ? evenHint(total, sharesOn.length, d.currency, locale, isSoloGroup ? 'Just you' : soloShareLabel) : splitChip}
@@ -626,11 +633,19 @@ export function ExpenseSheet({ open, onClose, detail, editing, initialScan }: {
   }
 
   const headerAction =
-    panel === 'main' && !editing && ocrEnabled ? (
-      <Button variant="ghost" size="sm" loading={scanning} icon={<ScanLine size={16} strokeWidth={1.75} aria-hidden />} onClick={() => scanFileRef.current?.click()}>
-        Scan receipt
-      </Button>
-    ) : undefined
+    panel === 'main' && editing
+      ? (requestClose: () => void) => (
+          <Button variant="ghost" size="sm" onClick={requestClose}>
+            Cancel
+          </Button>
+        )
+      : panel === 'main' && !editing && ocrEnabled
+        ? (
+            <Button variant="ghost" size="sm" loading={scanning} icon={<ScanLine size={16} strokeWidth={1.75} aria-hidden />} onClick={() => scanFileRef.current?.click()}>
+              Scan receipt
+            </Button>
+          )
+        : undefined
 
   return (
     <Sheet

@@ -9,7 +9,7 @@ This document is the source of truth for tokens, components, and interaction rul
 ## 1. Principles
 
 1. **Amounts first.** Money is the largest, heaviest text on any screen. Everything else (chrome, icons, labels) is quieter.
-2. **Owe and owed never rely on color alone.** Every balance carries a sign *and* words ("owed to you", "you owe") as well as green/red. The brand accent (iOS system blue) is deliberately neither green nor red, so it never reads as a balance.
+2. **Owe and owed never rely on color alone.** Every balance carries words ("owed to you", "you owe", "you lent") as well as green/red. The brand accent (iOS system blue) is deliberately neither green nor red, so it never reads as a balance.
 3. **Thumb zone.** The primary action is in the bottom-centre of the screen. Sheets open from the bottom, and each sheet's commit button is its last element.
 4. **Native when installed.** The installed iOS standalone PWA is the baseline: safe areas, sheet grabbers, large titles, no hover-only affordances.
 5. **Offline is calm.** Local writes are instant, so there are no spinners for them. Sync state is a small, neutral indicator and never blocks the screen.
@@ -130,7 +130,7 @@ Category colors are decorative. Category names are always shown as text next to 
 | `tab` | 10 / 12 | 500 (600 active) | 0 | Tab bar labels |
 
 - Sizes are in `rem` (base 16px) so browser zoom and text scaling work. Layouts must survive 200% text without clipping amounts.
-- **Amount anatomy:** the currency symbol and the minor-unit part render at **0.6em** in the same color at 75% opacity; the major part stays full size. For example, €**412**.80. For 0-decimal currencies (JPY, KRW) there is no minor part.
+- **Amount anatomy:** the currency symbol, major part and minor-unit part render at full size and full opacity in tabular figures (e.g. €412.80). For 0-decimal currencies (JPY, KRW) there is no minor part.
 - Never truncate an amount. Truncate the row title instead.
 
 ---
@@ -224,7 +224,7 @@ The tab bar is a floating capsule with five slots: **Expenses · Balances · [ +
 
 ### 6.3 Top navigation
 
-- **Large title** (`title-large`) under a fixed compact bar holding the back link ("‹ Groups", `--accent`) and trailing actions (member avatar stack, sync indicator). On root screens without a back link (Groups, Guest View), trailing actions sit inline with the large title and move into the collapsed glass bar on scroll.
+- **Large title** (`title-large`) under a fixed compact bar holding the back link ("‹ Groups", `--accent`) and trailing actions (member avatar stack, sync indicator). When a group has a custom photo, it sits as a 48px rounded-square (`--r-md`) beside the large title (and 24px `--r-sm` beside the collapsed inline title); placeholder initials are not shown in the header. On root screens without a back link (Groups, Guest View), trailing actions sit inline with the large title and move into the collapsed glass bar on scroll.
 - **Collapsing:** on scroll, the large title collapses into a centred inline `headline` title in the fixed compact bar, which switches to the glass recipe, square-edged and full width with a bottom hairline.
 - **Trip subtitle** under the large title, in `subhead` muted: "Trip · Jun 12–18 · Day 3 of 7".
 
@@ -294,12 +294,12 @@ Used for mutually exclusive modes: **Evenly / Exact / Percent / Shares / Items**
 
 ```
 [cat tile 36]  Title (body-strong, truncates)          you lent (caption, muted)
-               Ana paid €12.00 (subhead, muted)            +€10.65 (body-strong, positive)
+               Ana paid €12.00 (subhead, muted)             €10.65 (body-strong, positive)
 ```
 
 - **Right column:** your effect on that expense:
-  - "you lent" **+€x** in `--positive`
-  - "you owe" **−€x** in `--negative`
+  - "you lent" **€x** in `--positive`
+  - "you owe" **€x** in `--negative`
   - "not involved" in `--text-muted` with no amount
 - **Multi-currency:** the secondary line reads "You paid $96.00 → €88.42". The original amount comes first; the converted base amount follows the arrow.
 - **Outside trip window:** add a 6px `--warning` dot plus "Outside trip dates" in the secondary line.
@@ -326,9 +326,9 @@ Used for mutually exclusive modes: **Evenly / Exact / Percent / Shares / Items**
 
 ### 7.8 Balance display
 
-- **Net balance row:** `label` "Net balance", then the amount in `body-strong` at 17px with words ("+€86.40 owed to you", "−€24.00 you owe", or "Settled up" in muted). A trailing `sm` primary "Settle up" button sits on the right.
+- **Net balance row:** `label` "Net balance", then the amount in `body-strong` at 17px with words ("€86.40 owed to you", "€24.00 you owe", or "Settled up" in muted). A trailing `sm` primary "Settle up" button sits on the right.
 - **Pills:** 26px capsules with 12px / 600 text in tabular figures. Positive pills use `--positive-soft` with `--positive` text; negative pills use the negative pair; neutral pills use `--surface-2` with `--text-muted`.
-- **Minus sign:** use U+2212 (−) for negative amounts and an explicit `+` for positive ones.
+- **Signs:** balances and expense effects paired with words ("owed to you", "you owe", "you lent") omit `+`/`−` signs; standalone negative amounts (such as receipt discounts) use U+2212 (−).
 
 ### 7.9 Settlement suggestion row (Balances tab)
 
@@ -397,7 +397,7 @@ Top to bottom (medium-large detent):
 7. **Commit:** an `lg` primary "Add expense", disabled until the amount is > 0. On tap, the sheet closes immediately and the new row animates into the feed.
 8. **Detent:** Quick Add opens at the large detent so the keypad and commit button are fully visible on phones.
 
-**Full split editor** (same sheet, large detent; also used for editing): Title (placeholder = category name), Amount with a secondary currency button, the exchange-rate field for foreign currencies ("Exchange rate: 1 USD in EUR", hint "€88.42, locked on the expense. ECB rate of 2026-12-03." or "Your rate."), Date and Category side by side, then **Paid by** and **Split** sections: a `label` header, the segmented control (Evenly/Exact/Percent/Shares, plus Items for Split) and a `--surface-2` group with a row per member: checkbox, 32px avatar, name (with the computed amount below it for Percent/Shares, trailing for Evenly) and an 80px right-aligned input for Exact/Percent/Shares. Below each section, a `caption` says what's left ("€3.00 left to assign", "5% too much") or, after a save attempt, the error in `--negative`. Items mode shows item cards (name, amount, receipt avatar chips per §7.11, remove) with "Add item", then Tax / Tip / Discount fields under "Distributed proportionally". Then Notes, **Repeat** (Never/Weekly/Monthly/Yearly, new expenses only, with "Next one is added on …"), photos, and the `lg` commit.
+**Full split editor** (same sheet, large detent; also used for editing): When editing an existing expense, a ghost `sm` **Cancel** button sits in the sticky sheet header and returns to the open expense detail sheet without saving (asking "Discard changes?" if edited). Fields: Title (placeholder = category name), Amount with a secondary currency button, the exchange-rate field for foreign currencies ("Exchange rate: 1 USD in EUR", hint "€88.42, locked on the expense. ECB rate of 2026-12-03." or "Your rate."), Date and Category side by side, then **Paid by** and **Split** sections: a `label` header, the segmented control (Evenly/Exact/Percent/Shares, plus Items for Split) and a `--surface-2` group with a row per member: checkbox, 32px avatar, name (with the computed amount below it for Percent/Shares, trailing for Evenly) and an 80px right-aligned input for Exact/Percent/Shares. Below each section, a `caption` says what's left ("€3.00 left to assign", "5% too much") or, after a save attempt, the error in `--negative`. Items mode shows item cards (name, amount, receipt avatar chips per §7.11, remove) with "Add item", then Tax / Tip / Discount fields under "Distributed proportionally". Then Notes, **Repeat** (Never/Weekly/Monthly/Yearly, new expenses only, with "Next one is added on …"), photos, and the `lg` commit.
 
 ### 7.14 Toasts
 
@@ -516,5 +516,5 @@ The Charts tab, top to bottom: a currency SegmentedControl when the group has se
 2. Expose them to Tailwind as theme colors and radii (e.g. `bg-surface`, `text-muted`, `bg-accent-soft`, `text-link`, `rounded-lg` → `--r-lg`). Components never use Tailwind's default palette (`blue-600`, `gray-100`, …).
 3. Ship type styles as component classes or utilities (`text-amount-hero`, `text-label`, …) matching §3.
 4. Build shared components in `frontend/src/components/ui/`: `Button`, `Chip`, `SegmentedControl`, `Sheet`, `TabBar`, `AddButton`, `Avatar`, `AvatarStack`, `Amount`, `BalancePill`, `Toast`, `SyncPill`, `ListGroup`, `ListRow`, `ProgressBar`, `Switch`. Screens compose these and never restyle them ad hoc.
-5. **`Amount` component:** it takes `minor: bigint | number` (an integer), `currency`, and an optional `signed` / `effect`. It builds the display string from integer minor units with string operations and gets the separators and symbol position from `Intl.NumberFormat(locale, { style: 'currency', currency }).formatToParts`. It must **never** divide by 100 into a float (see AGENTS.md rule 3). It renders the major part, minor part and symbol as separate spans for the §3 amount anatomy, and gives a full accessible label ("owed to you, 86 euros 40 cents").
+5. **`Amount` component:** it takes `minor: bigint | number` (an integer), `currency`, and an optional `signed` / `effect`. It builds the display string from integer minor units with string operations and gets the separators and symbol position from `Intl.NumberFormat(locale, { style: 'currency', currency }).formatToParts`. It must **never** divide by 100 into a float (see AGENTS.md rule 3). It renders uniformly at full size in tabular figures and gives a full accessible label ("owed to you, 86.40 euros").
 6. **Mockups:** the approved reference mockups live in the Phase 0 design-directions page (Direction A, "Inset"). Where a mockup and this document disagree, this document wins.

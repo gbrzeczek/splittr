@@ -139,4 +139,34 @@ describe('Sheet', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
     expect(onClose).toHaveBeenCalledTimes(1)
   })
+
+  it('supports a headerAction callback that invokes requestClose and hides while confirming discard', () => {
+    const onClose = vi.fn()
+    render(
+      <Sheet
+        open
+        onClose={onClose}
+        title="Edit expense"
+        confirmDiscard="Discard changes?"
+        headerAction={(requestClose) => (
+          <button type="button" onClick={requestClose}>
+            Cancel
+          </button>
+        )}
+      >
+        <div>Form</div>
+      </Sheet>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.getByText('Discard changes?')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
 })
