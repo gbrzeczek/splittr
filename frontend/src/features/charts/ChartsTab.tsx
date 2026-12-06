@@ -1,5 +1,5 @@
 import { ChartColumn, Check, Users } from 'lucide-react'
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { memo, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   Area,
   Bar,
@@ -35,20 +35,58 @@ export interface ChartsProps {
 
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
 
+const compactCurrencyCache = new Map<string, Intl.NumberFormat>()
+function compactCurrencyFormat(locale: string, currency: string): Intl.NumberFormat {
+  const key = `${locale}|${currency}`
+  let f = compactCurrencyCache.get(key)
+  if (!f) {
+    f = new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency,
+      currencyDisplay: 'narrowSymbol',
+      notation: 'compact',
+      maximumFractionDigits: 1,
+    })
+    compactCurrencyCache.set(key, f)
+  }
+  return f
+}
+
 /** Compact axis label from minor units ("€1.2K"), built from an exact decimal string. */
 function axisAmount(minor: number, currency: string): string {
   const major = toDecimalString(Math.round(minor), currency).split('.')[0]
   try {
-    return new Intl.NumberFormat(userLocale(), { style: 'currency', currency, currencyDisplay: 'narrowSymbol', notation: 'compact', maximumFractionDigits: 1 }).format(major as Intl.StringNumericLiteral)
+    return compactCurrencyFormat(userLocale(), currency).format(major as Intl.StringNumericLiteral)
   } catch {
     return major
   }
 }
 
+const shortDateCache = new Map<string, Intl.DateTimeFormat>()
+function shortDateFormat(locale: string, bucket: 'day' | 'month'): Intl.DateTimeFormat {
+  const key = `${locale}|${bucket}`
+  let f = shortDateCache.get(key)
+  if (!f) {
+    f = new Intl.DateTimeFormat(
+      locale,
+      bucket === 'day'
+        ? { month: 'short', day: 'numeric', timeZone: 'UTC' }
+        : { month: 'short', year: '2-digit', timeZone: 'UTC' },
+    )
+    shortDateCache.set(key, f)
+  }
+  return f
+}
+
 const shortDate = (key: string, bucket: 'day' | 'month') => {
   const [y, m, d] = key.split('-').map(Number)
-  return new Intl.DateTimeFormat(userLocale(), bucket === 'day' ? { month: 'short', day: 'numeric', timeZone: 'UTC' } : { month: 'short', year: '2-digit', timeZone: 'UTC' }).format(Date.UTC(y, m - 1, d || 1))
+  return shortDateFormat(userLocale(), bucket).format(Date.UTC(y, m - 1, d || 1))
 }
+
+const AXIS_TICK = { fill: 'var(--text-muted)', fontSize: 12, fontWeight: 500 } as const
+const LINE_CHART_MARGIN = { top: 8, right: 12, bottom: 0, left: 0 } as const
+const BAR_CHART_MARGIN = { top: 0, right: 16, bottom: 0, left: 0 } as const
+const TOOLTIP_CURSOR = { stroke: 'var(--border)' } as const
 
 function emptyMemberSpend(s: CurrencySummary, memberId: string, me: string | null): MemberSpend {
   return {
@@ -73,32 +111,80 @@ function emptyMemberSpend(s: CurrencySummary, memberId: string, me: string | nul
 export function ChartsTab({ summaries, categories, people, me, tripNote }: ChartsProps) {
   const [picked, setPicked] = useState<string | null>(null)
   const [selectedPerson, setSelectedPerson] = useState<string | null>(null)
-  if (summaries.length === 0 || summaries.every((s) => s.count === 0)) {
-    return <EmptyState icon={ChartColumn} title="No spending yet" subtitle="Charts appear once the group has expenses." />
-  }
-  const s = summaries.find((x) => x.currency === picked) ?? summaries[0]
-  const c = s.currency
-  const name = (id: string) => (id === me ? 'You' : (people.get(id)?.name ?? 'Someone'))
-  const locale = userLocale()
+  const [plotsReady, setPlotsReady] = useState(false)
 
-  const memberOptions = me !== null
-    ? [me, ...s.byMember.map((m) => m.member_id).filter((id) => id !== me)]
-    : s.byMember.map((m) => m.member_id)
+  useEffect(() => {
+    // Mount the heavy Recharts SVGs in an interruptible transition so the
+    // filter bar, summary, averages and legends become interactive on frame 1.
+    startTransition(() => setPlotsReady(true))
+  }, [])
+
+  const hasData = summaries.length > 0 && summaries.some((x) => x.count > 0)
+  const s = hasData ? (summaries.find((x) => x.currency === picked) ?? summaries[0]) : null
+  const name = useCallback((id: string) => (id === me ? 'You' : (people.get(id)?.name ?? 'Someone')), [me, people])
+
+  const memberOptions = useMemo(() => {
+    if (!s) return []
+    return me !== null
+      ? [me, ...s.byMember.map((m) => m.member_id).filter((id) => id !== me)]
+      : s.byMember.map((m) => m.member_id)
+  }, [s, me])
+
   const canFilter = memberOptions.length > 1
-  const soloGroup = !canFilter && people.size <= 1 && me !== null && s.net === 0 && s.spentByMe === s.total && s.paidByMe === s.total
+  const soloGroup = s !== null && !canFilter && people.size <= 1 && me !== null && s.net === 0 && s.spentByMe === s.total && s.paidByMe === s.total
   const activeMemberId = canFilter && selectedPerson !== null && memberOptions.includes(selectedPerson) ? selectedPerson : null
-  const activeMember = activeMemberId !== null
-    ? (s.byMember.find((m) => m.member_id === activeMemberId) ?? emptyMemberSpend(s, activeMemberId, me))
-    : null
-  const activeName = activeMember ? name(activeMember.member_id) : null
-  const isMe = activeMember !== null && activeMember.member_id === me
+  const activeMember = useMemo(
+    () =>
+      s && activeMemberId !== null
+        ? (s.byMember.find((m) => m.member_id === activeMemberId) ?? emptyMemberSpend(s, activeMemberId, me))
+        : null,
+    [s, activeMemberId, me],
+  )
 
-  const selectFromMemberChart = (id: string | null) => {
+  // Defer chart card updates via React concurrent rendering so rapid person or
+  // currency taps update the filter bar and summary immediately and cancel any
+  // in-flight chart render.
+  const deferredS = useDeferredValue(s)
+  const deferredMemberId = useDeferredValue(activeMemberId)
+  const chartS = deferredS ?? s
+  const deferredCanFilter = useMemo(() => {
+    if (!chartS) return false
+    const count = me !== null
+      ? 1 + chartS.byMember.filter((m) => m.member_id !== me).length
+      : chartS.byMember.length
+    return count > 1
+  }, [chartS, me])
+  const deferredValidMemberId = useMemo(() => {
+    if (!chartS || !deferredCanFilter || deferredMemberId === null) return null
+    if (deferredMemberId === me) return me
+    return chartS.byMember.some((m) => m.member_id === deferredMemberId) ? deferredMemberId : null
+  }, [chartS, deferredCanFilter, deferredMemberId, me])
+  const deferredMember = useMemo(
+    () =>
+      chartS && deferredValidMemberId !== null
+        ? (chartS.byMember.find((m) => m.member_id === deferredValidMemberId) ?? emptyMemberSpend(chartS, deferredValidMemberId, me))
+        : null,
+    [chartS, deferredValidMemberId, me],
+  )
+  const deferredSoloGroup =
+    chartS !== null && !deferredCanFilter && people.size <= 1 && me !== null && chartS.net === 0 && chartS.spentByMe === chartS.total && chartS.paidByMe === chartS.total
+  const deferredName = deferredMember ? name(deferredMember.member_id) : null
+  const deferredIsMe = deferredMember !== null && deferredMember.member_id === me
+
+  const selectFromMemberChart = useCallback((id: string | null) => {
     setSelectedPerson(id)
     if (id !== null && typeof window !== 'undefined') {
       window.scrollTo?.({ top: 0, behavior: reducedMotion() ? 'auto' : 'smooth' })
     }
+  }, [])
+
+  if (!s || !chartS) {
+    return <EmptyState icon={ChartColumn} title="No spending yet" subtitle="Charts appear once the group has expenses." />
   }
+  const c = s.currency
+  const locale = userLocale()
+  const activeName = activeMember ? name(activeMember.member_id) : null
+  const isMe = activeMember !== null && activeMember.member_id === me
 
   return (
     <div className="flex flex-col gap-6">
@@ -191,9 +277,11 @@ export function ChartsTab({ summaries, categories, people, me, tripNote }: Chart
         </>
       )}
 
-      <CategoryChart s={s} categories={categories} person={activeMember} personName={activeName} isMe={isMe} />
-      <OverTimeChart s={s} me={me} person={activeMember} personName={activeName} solo={soloGroup} />
-      {!soloGroup && <MemberChart s={s} name={name} people={people} selectedId={activeMemberId} onSelect={selectFromMemberChart} canFilter={canFilter} />}
+      <CategoryChart s={chartS} categories={categories} person={deferredMember} personName={deferredName} isMe={deferredIsMe} plotsReady={plotsReady} />
+      <OverTimeChart s={chartS} me={me} person={deferredMember} personName={deferredName} solo={deferredSoloGroup} plotsReady={plotsReady} />
+      {!deferredSoloGroup && (
+        <MemberChart s={chartS} name={name} people={people} selectedId={deferredValidMemberId} onSelect={selectFromMemberChart} canFilter={deferredCanFilter} plotsReady={plotsReady} />
+      )}
     </div>
   )
 }
@@ -228,11 +316,13 @@ function PersonFilterBar({
 }) {
   const sentinelRef = useRef<HTMLDivElement>(null)
   const barRef = useRef<HTMLDivElement>(null)
+  const scrollerRef = useRef<HTMLDivElement>(null)
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([])
   const [stuck, setStuck] = useState(false)
 
   const values: Array<string | null> = [null, ...memberIds]
   const activeIdx = Math.max(0, values.indexOf(selectedId))
+  const prevActiveIdx = useRef(activeIdx)
 
   useEffect(() => {
     const check = () => {
@@ -251,7 +341,30 @@ function PersonFilterBar({
   }, [])
 
   useEffect(() => {
-    itemRefs.current[activeIdx]?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: reducedMotion() ? 'auto' : 'smooth' })
+    if (prevActiveIdx.current === activeIdx) return
+    prevActiveIdx.current = activeIdx
+    const scroller = scrollerRef.current
+    const item = itemRefs.current[activeIdx]
+    if (!scroller || !item) return
+    // Only scroll the horizontal strip when the selected pill is clipped:
+    // calling scrollIntoView on iOS Safari can also trigger vertical scroll
+    // animations that swallow subsequent taps.
+    const sRect = scroller.getBoundingClientRect()
+    const iRect = item.getBoundingClientRect()
+    if (sRect.width === 0 || iRect.width === 0) return
+    const pad = 16
+    let nextLeft: number | null = null
+    if (iRect.left < sRect.left + pad) {
+      nextLeft = Math.max(0, scroller.scrollLeft - (sRect.left + pad - iRect.left))
+    } else if (iRect.right > sRect.right - pad) {
+      nextLeft = scroller.scrollLeft + (iRect.right - (sRect.right - pad))
+    }
+    if (nextLeft === null) return
+    if (typeof scroller.scrollTo === 'function') {
+      scroller.scrollTo({ left: nextLeft, behavior: reducedMotion() ? 'auto' : 'smooth' })
+    } else {
+      scroller.scrollLeft = nextLeft
+    }
   }, [activeIdx])
 
   const onKey = (e: KeyboardEvent) => {
@@ -274,6 +387,7 @@ function PersonFilterBar({
         )}
       >
         <div
+          ref={scrollerRef}
           role="radiogroup"
           aria-label="Filter charts by person"
           onKeyDown={onKey}
@@ -295,7 +409,7 @@ function PersonFilterBar({
                 tabIndex={active ? 0 : -1}
                 onClick={() => onSelect(id)}
                 className={cx(
-                  "press relative inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full pl-1.5 pr-3.5 text-chip transition-colors duration-200 after:absolute after:inset-x-0 after:-inset-y-1 after:content-['']",
+                  "press touch-manipulation relative inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-full pl-1.5 pr-3.5 text-chip transition-colors duration-200 after:absolute after:inset-x-0 after:-inset-y-1 after:content-['']",
                   active
                     ? 'border-[1.5px] border-accent bg-accent-soft font-semibold text-on-accent-soft'
                     : 'border border-border bg-surface text-muted',
@@ -383,7 +497,7 @@ function ValueRows({ rows }: { rows: ValueRow[] }) {
                 onClick={r.onClick}
                 aria-pressed={r.active}
                 className={cx(
-                  'press flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left transition-colors',
+                  'press touch-manipulation flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left transition-colors',
                   r.active && 'bg-accent-soft',
                 )}
               >
@@ -399,22 +513,26 @@ function ValueRows({ rows }: { rows: ValueRow[] }) {
   )
 }
 
-function CategoryChart({
+const CategoryChart = memo(function CategoryChart({
   s,
   categories,
   person,
   personName,
   isMe,
+  plotsReady,
 }: {
   s: CurrencySummary
   categories: CategoryView[]
   person: MemberSpend | null
   personName: string | null
   isMe: boolean
+  plotsReady: boolean
 }) {
   const title = person ? `By category · ${personName}` : 'By category'
   const activeTotal = person ? person.spent : s.total
   const activeCats = person ? person.byCategory : s.byCategory
+  const data = useMemo(() => activeCats.map((b) => ({ ...b, cat: findCategory(categories, b.id) })), [activeCats, categories])
+
   if (activeCats.length === 0 || activeTotal === 0) {
     return (
       <ChartCard
@@ -431,7 +549,6 @@ function CategoryChart({
       />
     )
   }
-  const data = activeCats.map((b) => ({ ...b, cat: findCategory(categories, b.id) }))
   const rows: ValueRow[] = data.map((d) => ({
     key: String(d.id),
     leading: <CategoryTile category={d.cat} size={32} />,
@@ -439,7 +556,6 @@ function CategoryChart({
     sub: `${percentOf(d.total, activeTotal)}%`,
     value: <Amount minor={d.total} currency={s.currency} />,
   }))
-  const anim = !reducedMotion()
   const totalLen = formatAmount(activeTotal, s.currency, { locale: userLocale() }).text.length
   const totalClass = totalLen > 11 ? 'text-headline font-extrabold' : totalLen > 8 ? 'text-title font-extrabold' : 'text-amount-chart'
   return (
@@ -449,15 +565,19 @@ function CategoryChart({
       chart={
         <>
           <div className="relative h-64 w-full py-2" aria-hidden>
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie data={data} dataKey="total" nameKey="cat.name" innerRadius="74%" outerRadius="92%" stroke="var(--surface)" strokeWidth={2} isAnimationActive={anim} startAngle={90} endAngle={-270}>
-                  {data.map((d) => (
-                    <Cell key={String(d.id)} fill={`var(--cat-${d.cat.color})`} style={{ fill: `var(--cat-${d.cat.color})` }} />
-                  ))}
-                </Pie>
-              </PieChart>
-            </ResponsiveContainer>
+            {plotsReady && (
+              <div className="size-full motion-safe:animate-fade-in">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={data} dataKey="total" nameKey="cat.name" innerRadius="74%" outerRadius="92%" stroke="var(--surface)" strokeWidth={2} isAnimationActive={false} startAngle={90} endAngle={-270}>
+                      {data.map((d) => (
+                        <Cell key={String(d.id)} fill={`var(--cat-${d.cat.color})`} style={{ fill: `var(--cat-${d.cat.color})` }} />
+                      ))}
+                    </Pie>
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
+            )}
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5 px-8 text-center">
               <span className="max-w-full truncate text-label text-muted">{person ? personName : 'Total'}</span>
               <Amount minor={activeTotal} currency={s.currency} className={totalClass} />
@@ -468,28 +588,67 @@ function CategoryChart({
       }
     />
   )
-}
+})
 
-function OverTimeChart({
+const OverTimeChart = memo(function OverTimeChart({
   s,
   me,
   person,
   personName,
   solo = false,
+  plotsReady,
 }: {
   s: CurrencySummary
   me: string | null
   person: MemberSpend | null
   personName: string | null
   solo?: boolean
+  plotsReady: boolean
 }) {
   const { bucket, points } = s.over
   const baseTitle = bucket === 'day' ? 'Spend per day' : 'Spend per month'
   const title = person ? `${baseTitle} · ${personName}` : baseTitle
   const locale = userLocale()
-  const anim = !reducedMotion()
+  const formatAxis = useCallback((v: number) => axisAmount(v, s.currency), [s.currency])
 
-  if (person !== null) {
+  const personData = useMemo(
+    () =>
+      person
+        ? person.over.map((p, i) => ({
+            key: p.key,
+            label: shortDate(p.key, bucket),
+            total: p.total,
+            groupTotal: points[i]?.total ?? 0,
+          }))
+        : null,
+    [person, points, bucket],
+  )
+  const groupData = useMemo(
+    () => (person ? null : points.map((p) => ({ ...p, label: shortDate(p.key, bucket) }))),
+    [person, points, bucket],
+  )
+
+  const colorIdx = person ? avatarColorIndex(person.member_id) : 0
+  const personColor = `var(--avatar-${colorIdx})`
+  const personLastIdx = personData ? personData.length - 1 : -1
+  const groupLastIdx = groupData ? groupData.length - 1 : -1
+
+  const renderPersonDot = useCallback(
+    (d: { cx?: number; cy?: number; index?: number }) =>
+      d.index === personLastIdx && d.cx !== undefined && d.cy !== undefined ? (
+        <circle key="end" cx={d.cx} cy={d.cy} r={5} fill={personColor} stroke="var(--surface)" strokeWidth={2} />
+      ) : null,
+    [personLastIdx, personColor],
+  )
+  const renderGroupDot = useCallback(
+    (d: { cx?: number; cy?: number; index?: number }) =>
+      d.index === groupLastIdx && d.cx !== undefined && d.cy !== undefined ? (
+        <circle key="end" cx={d.cx} cy={d.cy} r={5} fill="var(--accent)" stroke="var(--surface)" strokeWidth={2} />
+      ) : null,
+    [groupLastIdx],
+  )
+
+  if (person !== null && personData !== null) {
     if (person.spent === 0) {
       return (
         <ChartCard
@@ -502,20 +661,12 @@ function OverTimeChart({
         />
       )
     }
-    const colorIdx = avatarColorIndex(person.member_id)
-    const color = `var(--avatar-${colorIdx})`
     const gradId = `burnFill-${colorIdx}`
-    const data = person.over.map((p, i) => ({
-      key: p.key,
-      label: shortDate(p.key, bucket),
-      total: p.total,
-      groupTotal: points[i]?.total ?? 0,
-    }))
-    const peak = data.reduce((a, p) => (p.total > a.total ? p : a), data[0] ?? { key: '', label: '', total: 0, groupTotal: 0 })
+    const peak = personData.reduce((a, p) => (p.total > a.total ? p : a), personData[0] ?? { key: '', label: '', total: 0, groupTotal: 0 })
     const legend: ValueRow[] = [
       {
         key: person.member_id,
-        leading: <span aria-hidden className="h-0.5 w-5 shrink-0 rounded-full" style={{ backgroundColor: color }} />,
+        leading: <span aria-hidden className="h-0.5 w-5 shrink-0 rounded-full" style={{ backgroundColor: personColor }} />,
         label: personName ?? 'Someone',
         sub: person.perDay !== null ? 'Average per trip day' : 'Share of expenses',
         value: person.perDay !== null ? <Amount minor={person.perDay} currency={s.currency} /> : <Amount minor={person.spent} currency={s.currency} />,
@@ -523,7 +674,7 @@ function OverTimeChart({
     ]
     const table = (
       <ValueRows
-        rows={[...data].reverse().filter((p) => p.total !== 0).map((p) => ({
+        rows={[...personData].reverse().filter((p) => p.total !== 0).map((p) => ({
           key: p.key,
           leading: null,
           label: p.label,
@@ -539,55 +690,53 @@ function OverTimeChart({
         chart={
           <>
             <div className="h-52 w-full px-2 pt-4" aria-hidden>
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
-                  <defs>
-                    <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor={color} stopOpacity={0.14} />
-                      <stop offset="100%" stopColor={color} stopOpacity={0.14} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid vertical={false} stroke="var(--border)" />
-                  <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: 'var(--text-muted)', fontSize: 12, fontWeight: 500 }} minTickGap={16} />
-                  <YAxis width={48} axisLine={false} tickLine={false} allowDecimals={false} tick={{ fill: 'var(--text-muted)', fontSize: 12, fontWeight: 500 }} tickFormatter={(v: number) => axisAmount(v, s.currency)} />
-                  <Tooltip
-                    cursor={{ stroke: 'var(--border)' }}
-                    content={({ active, payload }) => {
-                      const p = active ? (payload?.[0]?.payload as (typeof data)[number] | undefined) : undefined
-                      if (!p) return null
-                      return (
-                        <TooltipBox>
-                          <span className="text-muted">{p.label}</span>
-                          <span>
-                            {personName} <Amount minor={p.total} currency={s.currency} />
-                          </span>
-                          {p.groupTotal !== p.total && (
-                            <span className="text-muted">
-                              Group <Amount minor={p.groupTotal} currency={s.currency} />
-                            </span>
-                          )}
-                        </TooltipBox>
-                      )
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="total"
-                    stroke={color}
-                    strokeWidth={2}
-                    fill={`url(#${gradId})`}
-                    isAnimationActive={anim}
-                    dot={(d: { cx?: number; cy?: number; index?: number }) =>
-                      d.index === data.length - 1 && d.cx !== undefined && d.cy !== undefined ? (
-                        <circle key="end" cx={d.cx} cy={d.cy} r={5} fill={color} stroke="var(--surface)" strokeWidth={2} />
-                      ) : (
-                        <g key={`d${d.index}`} />
-                      )
-                    }
-                    activeDot={{ r: 4, fill: color, stroke: 'var(--surface)', strokeWidth: 2 }}
-                  />
-                </ComposedChart>
-              </ResponsiveContainer>
+              {plotsReady && (
+                <div className="size-full motion-safe:animate-fade-in">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <ComposedChart data={personData} margin={LINE_CHART_MARGIN}>
+                      <defs>
+                        <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor={personColor} stopOpacity={0.14} />
+                          <stop offset="100%" stopColor={personColor} stopOpacity={0.14} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid vertical={false} stroke="var(--border)" />
+                      <XAxis dataKey="label" axisLine={false} tickLine={false} tick={AXIS_TICK} minTickGap={16} />
+                      <YAxis width={48} axisLine={false} tickLine={false} allowDecimals={false} tick={AXIS_TICK} tickFormatter={formatAxis} />
+                      <Tooltip
+                        cursor={TOOLTIP_CURSOR}
+                        content={({ active, payload }) => {
+                          const p = active ? (payload?.[0]?.payload as (typeof personData)[number] | undefined) : undefined
+                          if (!p) return null
+                          return (
+                            <TooltipBox>
+                              <span className="text-muted">{p.label}</span>
+                              <span>
+                                {personName} <Amount minor={p.total} currency={s.currency} />
+                              </span>
+                              {p.groupTotal !== p.total && (
+                                <span className="text-muted">
+                                  Group <Amount minor={p.groupTotal} currency={s.currency} />
+                                </span>
+                              )}
+                            </TooltipBox>
+                          )
+                        }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="total"
+                        stroke={personColor}
+                        strokeWidth={2}
+                        fill={`url(#${gradId})`}
+                        isAnimationActive={false}
+                        dot={renderPersonDot}
+                        activeDot={{ r: 4, fill: personColor, stroke: 'var(--surface)', strokeWidth: 2 }}
+                      />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
             </div>
             <ValueRows rows={legend} />
             {peak.total > 0 && (
@@ -601,7 +750,7 @@ function OverTimeChart({
     )
   }
 
-  if (points.length === 0 || s.total === 0) {
+  if (points.length === 0 || s.total === 0 || groupData === null) {
     return (
       <ChartCard
         title={title}
@@ -614,7 +763,6 @@ function OverTimeChart({
     )
   }
 
-  const data = points.map((p) => ({ ...p, label: shortDate(p.key, bucket) }))
   const myTotal = points.reduce((a, p) => a + p.mine, 0)
   const peak = points.reduce((a, p) => (p.total > a.total ? p : a), points[0] ?? { key: '', total: 0, mine: 0 })
   const showMineOverlay = me !== null && !solo
@@ -642,49 +790,54 @@ function OverTimeChart({
       chart={
         <>
           <div className="h-52 w-full px-2 pt-4" aria-hidden>
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
-                <defs>
-                  <linearGradient id="burnFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.12} />
-                    <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.12} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid vertical={false} stroke="var(--border)" />
-                <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: 'var(--text-muted)', fontSize: 12, fontWeight: 500 }} minTickGap={16} />
-                <YAxis width={48} axisLine={false} tickLine={false} allowDecimals={false} tick={{ fill: 'var(--text-muted)', fontSize: 12, fontWeight: 500 }} tickFormatter={(v: number) => axisAmount(v, s.currency)} />
-                <Tooltip
-                  cursor={{ stroke: 'var(--border)' }}
-                  content={({ active, payload }) => {
-                    const p = active ? (payload?.[0]?.payload as (typeof data)[number] | undefined) : undefined
-                    if (!p) return null
-                    return (
-                      <TooltipBox>
-                        <span className="text-muted">{p.label}</span>
-                        <span>
-                          {solo ? 'Spent' : 'Group'} <Amount minor={p.total} currency={s.currency} />
-                        </span>
-                        {showMineOverlay && (
-                          <span>
-                            You <Amount minor={p.mine} currency={s.currency} />
-                          </span>
-                        )}
-                      </TooltipBox>
-                    )
-                  }}
-                />
-                <Area type="monotone" dataKey="total" stroke="var(--accent)" strokeWidth={2} fill="url(#burnFill)" isAnimationActive={anim}
-                  dot={(d: { cx?: number; cy?: number; index?: number }) =>
-                    d.index === data.length - 1 && d.cx !== undefined && d.cy !== undefined ? (
-                      <circle key="end" cx={d.cx} cy={d.cy} r={5} fill="var(--accent)" stroke="var(--surface)" strokeWidth={2} />
-                    ) : (
-                      <g key={`d${d.index}`} />
-                    )
-                  }
-                  activeDot={{ r: 4, fill: 'var(--accent)', stroke: 'var(--surface)', strokeWidth: 2 }} />
-                {showMineOverlay && <Line type="monotone" dataKey="mine" stroke="var(--text-muted)" strokeWidth={2} strokeDasharray="4 4" dot={false} isAnimationActive={anim} />}
-              </ComposedChart>
-            </ResponsiveContainer>
+            {plotsReady && (
+              <div className="size-full motion-safe:animate-fade-in">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart data={groupData} margin={LINE_CHART_MARGIN}>
+                    <defs>
+                      <linearGradient id="burnFill" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stopColor="var(--accent)" stopOpacity={0.12} />
+                        <stop offset="100%" stopColor="var(--accent)" stopOpacity={0.12} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid vertical={false} stroke="var(--border)" />
+                    <XAxis dataKey="label" axisLine={false} tickLine={false} tick={AXIS_TICK} minTickGap={16} />
+                    <YAxis width={48} axisLine={false} tickLine={false} allowDecimals={false} tick={AXIS_TICK} tickFormatter={formatAxis} />
+                    <Tooltip
+                      cursor={TOOLTIP_CURSOR}
+                      content={({ active, payload }) => {
+                        const p = active ? (payload?.[0]?.payload as (typeof groupData)[number] | undefined) : undefined
+                        if (!p) return null
+                        return (
+                          <TooltipBox>
+                            <span className="text-muted">{p.label}</span>
+                            <span>
+                              {solo ? 'Spent' : 'Group'} <Amount minor={p.total} currency={s.currency} />
+                            </span>
+                            {showMineOverlay && (
+                              <span>
+                                You <Amount minor={p.mine} currency={s.currency} />
+                              </span>
+                            )}
+                          </TooltipBox>
+                        )
+                      }}
+                    />
+                    <Area
+                      type="monotone"
+                      dataKey="total"
+                      stroke="var(--accent)"
+                      strokeWidth={2}
+                      fill="url(#burnFill)"
+                      isAnimationActive={false}
+                      dot={renderGroupDot}
+                      activeDot={{ r: 4, fill: 'var(--accent)', stroke: 'var(--surface)', strokeWidth: 2 }}
+                    />
+                    {showMineOverlay && <Line type="monotone" dataKey="mine" stroke="var(--text-muted)" strokeWidth={2} strokeDasharray="4 4" dot={false} isAnimationActive={false} />}
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </div>
           <ValueRows rows={legend} />
           {peak.total > 0 && (
@@ -696,15 +849,16 @@ function OverTimeChart({
       }
     />
   )
-}
+})
 
-function MemberChart({
+const MemberChart = memo(function MemberChart({
   s,
   name,
   people,
   selectedId,
   onSelect,
   canFilter,
+  plotsReady,
 }: {
   s: CurrencySummary
   name: (id: string) => string
@@ -712,9 +866,12 @@ function MemberChart({
   selectedId: string | null
   onSelect: (id: string | null) => void
   canFilter: boolean
+  plotsReady: boolean
 }) {
-  const data = s.byMember.filter((m) => m.spent !== 0).map((m) => ({ ...m, label: name(m.member_id), color: `var(--avatar-${avatarColorIndex(m.member_id)})` }))
-  const anim = !reducedMotion()
+  const data = useMemo(
+    () => s.byMember.filter((m) => m.spent !== 0).map((m) => ({ ...m, label: name(m.member_id), color: `var(--avatar-${avatarColorIndex(m.member_id)})` })),
+    [s.byMember, name],
+  )
   const locale = userLocale()
   const rows: ValueRow[] = s.byMember.map((m) => {
     const active = selectedId === m.member_id
@@ -735,37 +892,41 @@ function MemberChart({
       chart={
         <>
           <div className="w-full px-2 pt-3" style={{ height: Math.max(80, data.length * 40 + 16) }} aria-hidden>
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={data} layout="vertical" margin={{ top: 0, right: 16, bottom: 0, left: 0 }} barCategoryGap="40%">
-                <CartesianGrid horizontal={false} vertical={false} />
-                <XAxis type="number" hide />
-                <YAxis type="category" dataKey="label" width={84} axisLine={false} tickLine={false} tick={{ fill: 'var(--text-muted)', fontSize: 12, fontWeight: 500 }} />
-                <Bar
-                  dataKey="spent"
-                  radius={[0, 4, 4, 0]}
-                  isAnimationActive={anim}
-                  className={canFilter ? 'cursor-pointer' : undefined}
-                  onClick={(entry) => {
-                    if (!canFilter) return
-                    const item = entry as { member_id?: string; payload?: { member_id?: string } } | undefined
-                    const id = item?.member_id ?? item?.payload?.member_id
-                    if (id) onSelect(id === selectedId ? null : id)
-                  }}
-                >
-                  {data.map((d) => {
-                    const dimmed = selectedId !== null && d.member_id !== selectedId
-                    return (
-                      <Cell
-                        key={d.member_id}
-                        fill={d.color}
-                        fillOpacity={dimmed ? 0.32 : 1}
-                        style={{ fill: d.color, fillOpacity: dimmed ? 0.32 : 1 }}
-                      />
-                    )
-                  })}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+            {plotsReady && (
+              <div className="size-full motion-safe:animate-fade-in">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={data} layout="vertical" margin={BAR_CHART_MARGIN} barCategoryGap="40%">
+                    <CartesianGrid horizontal={false} vertical={false} />
+                    <XAxis type="number" hide />
+                    <YAxis type="category" dataKey="label" width={84} axisLine={false} tickLine={false} tick={AXIS_TICK} />
+                    <Bar
+                      dataKey="spent"
+                      radius={[0, 4, 4, 0]}
+                      isAnimationActive={false}
+                      className={canFilter ? 'cursor-pointer' : undefined}
+                      onClick={(entry) => {
+                        if (!canFilter) return
+                        const item = entry as { member_id?: string; payload?: { member_id?: string } } | undefined
+                        const id = item?.member_id ?? item?.payload?.member_id
+                        if (id) onSelect(id === selectedId ? null : id)
+                      }}
+                    >
+                      {data.map((d) => {
+                        const dimmed = selectedId !== null && d.member_id !== selectedId
+                        return (
+                          <Cell
+                            key={d.member_id}
+                            fill={d.color}
+                            fillOpacity={dimmed ? 0.32 : 1}
+                            style={{ fill: d.color, fillOpacity: dimmed ? 0.32 : 1 }}
+                          />
+                        )
+                      })}
+                    </Bar>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </div>
           <p className="px-4 pt-1 pb-2 text-caption text-muted">
             {canFilter
@@ -779,4 +940,4 @@ function MemberChart({
       }
     />
   )
-}
+})

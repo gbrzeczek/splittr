@@ -232,4 +232,52 @@ describe('ChartsTab per-person breakdown', () => {
     fireEvent.click(within(currencyGroup).getByRole('radio', { name: 'USD' }))
     expect(screen.getByRole('region', { name: 'By category' })).toBeTruthy()
   })
+
+  it('switches rapidly across people without scheduling blocking chart rAF animations', () => {
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame')
+    try {
+      const summaries = buildSummaries('a')
+      render(<ChartsTab summaries={summaries} categories={categories} people={people} me="a" />)
+
+      const filter = screen.getByRole('radiogroup', { name: 'Filter charts by person' })
+      fireEvent.click(within(filter).getByRole('radio', { name: 'You' }))
+      fireEvent.click(within(filter).getByRole('radio', { name: 'Ola' }))
+      fireEvent.click(within(filter).getByRole('radio', { name: 'Marek' }))
+      fireEvent.click(within(filter).getByRole('radio', { name: 'Ola' }))
+
+      expect(within(filter).getByRole('radio', { name: 'Ola' }).getAttribute('aria-checked')).toBe('true')
+      expect(screen.getByText('Spent by Ola')).toBeTruthy()
+      expect(screen.getByRole('region', { name: 'By category · Ola' })).toBeTruthy()
+      expect(screen.getByRole('region', { name: 'Spend per day · Ola' })).toBeTruthy()
+      // Recharts JS animations stay disabled so iOS taps are never starved by rAF loops.
+      expect(rafSpy).not.toHaveBeenCalled()
+    } finally {
+      rafSpy.mockRestore()
+    }
+  })
+
+  it('scrolls the person filter strip horizontally only when the selected pill is clipped', () => {
+    const summaries = buildSummaries('a')
+    render(<ChartsTab summaries={summaries} categories={categories} people={people} me="a" />)
+
+    const filter = screen.getByRole('radiogroup', { name: 'Filter charts by person' })
+    const scrollTo = vi.fn()
+    filter.scrollTo = scrollTo
+    filter.getBoundingClientRect = () => ({ left: 0, right: 300, top: 0, bottom: 48, width: 300, height: 48, x: 0, y: 0, toJSON: () => ({}) })
+
+    const you = within(filter).getByRole('radio', { name: 'You' })
+    you.getBoundingClientRect = () => ({ left: 80, right: 160, top: 6, bottom: 42, width: 80, height: 36, x: 80, y: 6, toJSON: () => ({}) })
+
+    const marek = within(filter).getByRole('radio', { name: 'Marek' })
+    marek.getBoundingClientRect = () => ({ left: 260, right: 360, top: 6, bottom: 42, width: 100, height: 36, x: 260, y: 6, toJSON: () => ({}) })
+
+    // Selecting an already-visible pill does not start any scroll animation.
+    fireEvent.click(you)
+    expect(scrollTo).not.toHaveBeenCalled()
+
+    // Selecting a clipped pill scrolls only the horizontal filter strip.
+    fireEvent.click(marek)
+    expect(scrollTo).toHaveBeenCalledTimes(1)
+    expect(scrollTo).toHaveBeenCalledWith({ left: 76, behavior: 'smooth' })
+  })
 })

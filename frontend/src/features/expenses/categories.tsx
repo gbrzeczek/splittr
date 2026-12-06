@@ -1,4 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { useMemo } from 'react'
 import {
   Baby,
   Beer,
@@ -88,7 +89,7 @@ export function categoryViews(custom: readonly Category[]): CategoryView[] {
 export function useCategories(groupId: string): CategoryView[] {
   const { db } = useData()
   const custom = useLiveQuery(() => db.categories.where('group_id').equals(groupId).toArray(), [db, groupId], [])
-  return categoryViews(custom)
+  return useMemo(() => categoryViews(custom), [custom])
 }
 
 export function findCategory(list: readonly CategoryView[], id: string | null): CategoryView {

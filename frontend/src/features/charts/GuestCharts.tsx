@@ -19,10 +19,11 @@ export default function GuestCharts({ group, members, expenses, settlements, cat
     [expenses, settlements, members, group],
   )
   const people = useMemo(() => new Map<string, Person>(members.map((m) => [m.id, { id: m.id, name: m.display_name, ghost: m.placeholder }])), [members])
+  const categoryList = useMemo(() => categoryViews(categories), [categories])
   return (
     <ChartsTab
       summaries={summaries}
-      categories={categoryViews(categories)}
+      categories={categoryList}
       people={people}
       me={null}
       tripNote={group.kind === 'trip' ? tripDay(group.trip_start_date, group.trip_end_date) : null}
