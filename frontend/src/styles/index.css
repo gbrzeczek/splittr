@@ -147,6 +147,9 @@
 @utility pt-navbar-offset {
   padding-top: calc(var(--navbar-top) + var(--navbar-h) + 4px);
 }
+@utility scroll-mt-navbar {
+  scroll-margin-top: calc(var(--navbar-top) + var(--navbar-h) + 12px);
+}
 @utility pt-navbar-title {
   padding-top: calc(var(--navbar-top) + 12px);
 }

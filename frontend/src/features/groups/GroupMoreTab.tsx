@@ -87,6 +87,14 @@ export function GroupMoreTab({ detail, openActivity = false }: { detail: GroupDe
   useEffect(() => {
     if (openActivity) setOpen({ kind: 'activity', entity: linkedEntity })
   }, [openActivity, linkedEntity])
+  // The group's member avatars (top-right) link here with ?section=members.
+  const section = params.get('section')
+  useEffect(() => {
+    if (section !== 'members') return
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+    document.getElementById('members')?.scrollIntoView?.({ block: 'start', behavior: reduce ? 'auto' : 'smooth' })
+    setParams({}, { replace: true })
+  }, [section, setParams])
   const close = () => {
     setOpen(null)
     if (openActivity) navigate(`/groups/${group.id}/more`, { replace: true })
@@ -272,7 +280,7 @@ export function GroupMoreTab({ detail, openActivity = false }: { detail: GroupDe
         />
       </ListGroup>
 
-      <ListGroup header="Members" footer="Placeholders stand in for friends without an account. When they join with an invite link, they take over their placeholder.">
+      <ListGroup id="members" className="scroll-mt-navbar" header="Members" footer="Placeholders stand in for friends without an account. When they join with an invite link, they take over their placeholder.">
         {active.map((m) => (
           <ListRow
             key={m.id}

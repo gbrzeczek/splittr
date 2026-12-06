@@ -224,7 +224,7 @@ The tab bar is a floating capsule with five slots: **Expenses · Balances · [ +
 
 ### 6.3 Top navigation
 
-- **Large title** (`title-large`) under a fixed compact bar holding the back link ("‹ Groups", `--accent`) and trailing actions (member avatar stack, sync indicator). Inside a group (and in Guest View), the group's miniature — either its custom photo or its deterministic geometric quilt — sits as a 48px rounded-square (`--r-md`) beside the large title and a 24px (`--r-sm`) beside the collapsed inline title. On root screens without a back link (Groups, Guest View), trailing actions sit inline with the large title and move into the collapsed glass bar on scroll.
+- **Large title** (`title-large`) under a fixed compact bar holding the back link ("‹ Groups", `--accent`) and trailing actions (member avatar stack, sync indicator). Tapping the member avatar stack opens the More tab scrolled to Members. Inside a group (and in Guest View), the group's miniature — either its custom photo or its deterministic geometric quilt — sits as a 48px rounded-square (`--r-md`) beside the large title and a 24px (`--r-sm`) beside the collapsed inline title. On root screens without a back link (Groups, Guest View), trailing actions sit inline with the large title and move into the collapsed glass bar on scroll.
 - **Collapsing:** on scroll, the large title collapses into a centred inline `headline` title in the fixed compact bar, which switches to the glass recipe, square-edged and full width with a bottom hairline.
 - **Trip subtitle** under the large title, in `subhead` muted: "Trip · Jun 12–18 · Day 3 of 7".
 

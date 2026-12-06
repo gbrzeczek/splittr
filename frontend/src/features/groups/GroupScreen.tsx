@@ -111,7 +111,15 @@ function GroupView({ detail }: { detail: GroupDetail }) {
         trailing={
           <>
             <SyncIndicator />
-            <AvatarStack people={active.map((m) => ({ id: m.id, name: m.display_name, ghost: m.user_id === null }))} />
+            <Link
+              to={`${base}/more?section=members`}
+              aria-label={`Members (${active.length})`}
+              onPointerDown={() => void loadGroupMoreTab()}
+              onFocus={() => void loadGroupMoreTab()}
+              className="-mr-1.5 flex min-h-11 items-center rounded-full px-1.5"
+            >
+              <AvatarStack people={active.map((m) => ({ id: m.id, name: m.display_name, ghost: m.user_id === null }))} />
+            </Link>
           </>
         }
       />

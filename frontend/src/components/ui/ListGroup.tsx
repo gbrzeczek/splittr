@@ -4,7 +4,8 @@ import { Link } from '../../lib/router'
 import { cx } from './cx'
 
 /** Inset grouped list with an optional section header (DESIGN.md §7.5). */
-export function ListGroup({ header, trailing, footer, children, className }: {
+export function ListGroup({ id, header, trailing, footer, children, className }: {
+  id?: string
   header?: ReactNode
   trailing?: ReactNode
   footer?: ReactNode
@@ -12,7 +13,7 @@ export function ListGroup({ header, trailing, footer, children, className }: {
   className?: string
 }) {
   return (
-    <section className={cx('mx-gutter', className)}>
+    <section id={id} className={cx('mx-gutter', className)}>
       {header && (
         <div className="mb-2 flex items-baseline justify-between px-4">
           <h2 className="text-label text-muted">{header}</h2>
