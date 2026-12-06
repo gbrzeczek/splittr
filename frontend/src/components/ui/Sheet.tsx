@@ -28,6 +28,52 @@ function hasScrolledVerticalAncestor(target: EventTarget | null, boundary: HTMLE
   return boundary.scrollTop > 0
 }
 
+function hasNestedVerticalScroller(target: EventTarget | null, boundary: HTMLElement): boolean {
+  let el = target instanceof HTMLElement ? target : target instanceof Node ? target.parentElement : null
+  while (el && el !== boundary) {
+    if (el.scrollHeight > el.clientHeight + 1) {
+      const oy = getComputedStyle(el).overflowY
+      if (oy === 'auto' || oy === 'scroll') return true
+    }
+    el = el.parentElement
+  }
+  return false
+}
+
+/**
+ * While the iOS software keyboard is up, the layout viewport keeps its full
+ * height and the visible area (visual viewport) can be panned down behind the
+ * keyboard. Track the visual viewport so the sheet stays pinned above the
+ * keyboard instead of being scrollable past its own bottom edge.
+ */
+function useKeyboardViewport(active: boolean): { top: number; height: number } | null {
+  const [box, setBox] = useState<{ top: number; height: number } | null>(null)
+  useEffect(() => {
+    if (!active) return
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null
+    if (!vv) return
+    const update = () => {
+      const layoutH = document.documentElement.clientHeight
+      // Ignore pinch-zoom and small toolbar changes; only react to a keyboard.
+      const keyboard = vv.scale < 1.01 && layoutH - vv.height > 120
+      setBox((prev) => {
+        if (!keyboard) return prev ? null : prev
+        const next = { top: Math.round(vv.offsetTop), height: Math.round(vv.height) }
+        return prev && prev.top === next.top && prev.height === next.height ? prev : next
+      })
+    }
+    update()
+    vv.addEventListener('resize', update)
+    vv.addEventListener('scroll', update)
+    return () => {
+      vv.removeEventListener('resize', update)
+      vv.removeEventListener('scroll', update)
+      setBox(null)
+    }
+  }, [active])
+  return active ? box : null
+}
+
 function hasHorizontalScrollAncestor(target: EventTarget | null, boundary: HTMLElement): boolean {
   let el = target instanceof HTMLElement ? target : target instanceof Node ? target.parentElement : null
   while (el && el !== boundary) {
@@ -63,6 +109,7 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
   const [asking, setAsking] = useState(false)
   const dragRef = useRef(0)
   const headerDrag = useRef<{ id: number; startY: number; lastY: number; lastT: number; velocity: number } | null>(null)
+  const keyboardBox = useKeyboardViewport(open)
 
   const requestClose = () => {
     if (confirmDiscard) setAsking(true)
@@ -117,6 +164,7 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
     let velocity = 0
     let canPull = false
     let inHorizontal = false
+    let inNestedScroller = false
 
     const onStart = (e: TouchEvent) => {
       if (e.touches.length !== 1 || isRangeInput(e.target)) {
@@ -132,6 +180,7 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
       velocity = 0
       canPull = !hasScrolledVerticalAncestor(e.target, el)
       inHorizontal = hasHorizontalScrollAncestor(e.target, el)
+      inNestedScroller = hasNestedVerticalScroller(e.target, el)
       mode = 'pending'
     }
 
@@ -157,6 +206,12 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
         // When the sheet body cannot scroll vertically, prevent vertical swipes
         // from chaining to the background document on iOS Safari.
         if (Math.abs(dy) > Math.abs(dx) && canPull && el.scrollTop === 0 && el.scrollHeight <= el.clientHeight && !inHorizontal) {
+          e.preventDefault()
+          return
+        }
+        // Swiping up with the body already at its bottom would otherwise pan
+        // the iOS visual viewport (keyboard open) and reveal the page behind.
+        if (-dy > Math.abs(dx) && !inHorizontal && !inNestedScroller && el.scrollTop + el.clientHeight >= el.scrollHeight - 1) {
           e.preventDefault()
           return
         }
@@ -225,7 +280,11 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
   }
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center overscroll-contain" onKeyDown={onKeyDown}>
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center overscroll-contain"
+      style={keyboardBox ? { top: keyboardBox.top, height: keyboardBox.height, bottom: 'auto' } : undefined}
+      onKeyDown={onKeyDown}
+    >
       <div ref={scrimRef} className="absolute inset-0 bg-scrim touch-none animate-fade-in" onClick={requestClose} aria-hidden />
       <div
         ref={panel}
@@ -235,7 +294,13 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
         tabIndex={-1}
         className={cx(
           'relative flex w-full max-w-lg flex-col rounded-t-xl bg-surface shadow-sheet outline-none animate-sheet-in',
-          detent === 'large' ? 'h-[calc(100dvh-12px)]' : 'max-h-[min(85dvh,calc(100dvh-12px))]',
+          keyboardBox
+            ? detent === 'large'
+              ? 'h-[calc(100%-12px)]'
+              : 'max-h-[calc(100%-12px)]'
+            : detent === 'large'
+              ? 'h-[calc(100dvh-12px)]'
+              : 'max-h-[min(85dvh,calc(100dvh-12px))]',
         )}
         style={{ transform: drag ? `translateY(${drag}px)` : undefined, transition: dragging ? 'none' : 'transform 360ms var(--ease-sheet)' }}
       >
@@ -301,7 +366,7 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
             </button>
           </div>
         ) : (
-          <div ref={bodyRef} className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 pb-safe-sheet">
+          <div ref={bodyRef} className="-mt-1 flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 pt-1 pb-safe-sheet">
             {children}
           </div>
         )}
