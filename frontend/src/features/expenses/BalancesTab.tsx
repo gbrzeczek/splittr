@@ -48,6 +48,8 @@ export function BalancesTab({ detail }: { detail: GroupDetail }) {
     toast({ message: (await copyText(h.value)) ? `Copied ${h.label}` : `${h.label}: ${h.value}` })
   }
 
+  if (!ledger) return null
+
   if (solo) {
     return (
       <EmptyState
@@ -118,7 +120,7 @@ export function BalancesTab({ detail }: { detail: GroupDetail }) {
         {listed.length >= 2 && <ListRow title={<span className="text-accent">Record a payment</span>} onClick={() => setSheet({ prefill: null })} />}
       </ListGroup>
 
-      <SettlementSheet open={sheet !== null} onClose={() => setSheet(null)} detail={detail} prefill={sheet?.prefill ?? null} />
+      {sheet !== null && <SettlementSheet open onClose={() => setSheet(null)} detail={detail} prefill={sheet.prefill} />}
       {active.length < 2 && <p className="mx-gutter text-center text-caption text-muted">Add people in More whenever you want to split new expenses.</p>}
     </div>
   )

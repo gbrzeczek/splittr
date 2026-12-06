@@ -34,13 +34,15 @@ interface ListRowProps {
   trailing?: ReactNode
   chevron?: boolean
   to?: string
+  /** Optional warmup callback fired on pointer-down, hover or focus for links. */
+  onPrefetch?: () => void
   onClick?: () => void
   className?: string
   destructive?: boolean
 }
 
 /** One row in a ListGroup (DESIGN.md §4.1, §7.6). */
-export function ListRow({ leading, leadingWidth = 0, title, subtitle, trailing, chevron, to, onClick, className, destructive }: ListRowProps) {
+export function ListRow({ leading, leadingWidth = 0, title, subtitle, trailing, chevron, to, onPrefetch, onClick, className, destructive }: ListRowProps) {
   const inset = leading ? 16 + leadingWidth + 12 : 16
   const body = (
     <>
@@ -64,7 +66,14 @@ export function ListRow({ leading, leadingWidth = 0, title, subtitle, trailing, 
   const style = { '--divider-inset': `${inset}px` } as React.CSSProperties
   if (to) {
     return (
-      <Link to={to} className={cls} style={style}>
+      <Link
+        to={to}
+        className={cls}
+        style={style}
+        onPointerDown={onPrefetch}
+        onMouseEnter={onPrefetch}
+        onFocus={onPrefetch}
+      >
         {body}
       </Link>
     )

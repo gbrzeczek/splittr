@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router'
 import { useToast } from '../components/ui'
 import { useAuth } from '../features/auth/AuthProvider'
 import { startPush } from '../lib/push'
+import { clearDbCache, dbCache } from './cache'
 import { SplittrDB, dbName } from './database'
 import { SyncEngine, type SyncStatus } from './sync'
 
@@ -46,6 +47,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     value.engine.start()
     return () => {
       value.engine.stop()
+      clearDbCache(value.db)
       value.db.close()
     }
   }, [value])
@@ -72,6 +74,15 @@ export function useOptionalData(): DataValue | null {
 export function useSyncStatus(): SyncStatus & { queued: number } {
   const { db, engine } = useData()
   const status = useSyncExternalStore(engine.subscribe, engine.getStatus, engine.getStatus)
-  const queued = useLiveQuery(() => db.outbox.count(), [db], 0)
+  const cache = dbCache(db)
+  const queued = useLiveQuery(
+    async () => {
+      const count = await db.outbox.count()
+      cache.outboxCount = count
+      return count
+    },
+    [db],
+    cache.outboxCount ?? 0,
+  )
   return { ...status, queued }
 }

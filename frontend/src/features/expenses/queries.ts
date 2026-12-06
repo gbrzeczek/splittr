@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState } from 'react'
+import { dbCache } from '../../db/cache'
 import { useData } from '../../db/DataProvider'
 import { fxTable } from '../../db/sync'
 import type { Attachment, Expense, FxTable, RecurringRule, Settlement } from '../../db/types'
@@ -14,21 +15,40 @@ export interface GroupLedger {
 /** A group's expenses, settlements, attachments and recurring rules, live. */
 export function useGroupLedger(groupId: string): GroupLedger | undefined {
   const { db } = useData()
-  return useLiveQuery(async () => {
-    const [expenses, settlements, attachments, recurring] = await Promise.all([
-      db.expenses.where('group_id').equals(groupId).toArray(),
-      db.settlements.where('group_id').equals(groupId).toArray(),
-      db.attachments.where('group_id').equals(groupId).toArray(),
-      db.recurring.where('group_id').equals(groupId).toArray(),
-    ])
-    return { expenses, settlements, attachments, recurring }
-  }, [db, groupId])
+  const cache = dbCache(db)
+  const cached = cache.groupLedger.get(groupId)
+  const res = useLiveQuery(
+    async () => {
+      const [expenses, settlements, attachments, recurring] = await Promise.all([
+        db.expenses.where('group_id').equals(groupId).toArray(),
+        db.settlements.where('group_id').equals(groupId).toArray(),
+        db.attachments.where('group_id').equals(groupId).toArray(),
+        db.recurring.where('group_id').equals(groupId).toArray(),
+      ])
+      const ledger: GroupLedger = { expenses, settlements, attachments, recurring }
+      cache.groupLedger.set(groupId, ledger)
+      return { groupId, ledger }
+    },
+    [db, groupId],
+    cached ? { groupId, ledger: cached } : undefined,
+  )
+  if (!res || res.groupId !== groupId) return cached
+  return res.ledger
 }
 
 /** The cached exchange-rate table (undefined until the first pull with rates). */
 export function useFx(): FxTable | undefined {
   const { db } = useData()
-  return useLiveQuery(() => fxTable(db), [db])
+  const cache = dbCache(db)
+  return useLiveQuery(
+    async () => {
+      const table = await fxTable(db)
+      cache.fx = table
+      return table
+    },
+    [db],
+    cache.fx,
+  )
 }
 
 /** Object URL of an attachment's image (cached on the device), or null. */

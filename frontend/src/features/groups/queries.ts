@@ -1,10 +1,12 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { dbCache } from '../../db/cache'
 import { useData } from '../../db/DataProvider'
 import type { SplittrDB } from '../../db/database'
 import { defaultPrefs } from '../../db/mutations'
 import type { Expense, Group, Member, MemberPrefs, Settlement } from '../../db/types'
 import { todayISO } from '../../lib/dates'
 import { useAuth } from '../auth/AuthProvider'
+import { computeLedgers, netsOf, type Net } from './balance'
 
 export const isActiveMember = (m: Member) => m.left_at === null && m.deleted_at === null
 
@@ -12,6 +14,8 @@ export interface GroupSummary {
   group: Group
   members: Member[]
   me: Member
+  /** Signed-in member's net balances per currency (precomputed in useMyGroups). */
+  net?: Net[] | null
 }
 
 type ActivityStamp = { date: string; ts: number }
@@ -61,28 +65,114 @@ export function sortGroups(
   return keyed.map((k) => k.s)
 }
 
+const sortMembers = (members: Member[]): Member[] =>
+  members.sort((a, b) => a.joined_at - b.joined_at || (a.id < b.id ? -1 : 1))
+
 /** Live groups the signed-in account belongs to, newest first. */
 export function useMyGroups(): GroupSummary[] | undefined {
   const { db } = useData()
   const { me } = useAuth()
-  return useLiveQuery(async () => {
-    const [groups, members, expenses, settlements] = await Promise.all([
-      db.groups.toArray(),
-      db.members.toArray(),
-      db.expenses.toArray(),
-      db.settlements.toArray(),
-    ])
-    const byGroup = new Map<string, Member[]>()
-    for (const m of members) byGroup.set(m.group_id, [...(byGroup.get(m.group_id) ?? []), m])
-    const out: GroupSummary[] = []
-    for (const g of groups) {
-      if (g.deleted_at !== null) continue
-      const ms = byGroup.get(g.id) ?? []
-      const mine = ms.find((m) => m.user_id === me?.id && isActiveMember(m))
-      if (mine) out.push({ group: g, members: ms, me: mine })
-    }
-    return sortGroups(out, expenses, settlements)
-  }, [db, me?.id])
+  const meId = me?.id ?? ''
+  const cache = dbCache(db)
+  return useLiveQuery(
+    async () => {
+      const [groups, members, expenses, settlements, outbox, prefs] = await Promise.all([
+        db.groups.toArray(),
+        db.members.toArray(),
+        db.expenses.toArray(),
+        db.settlements.toArray(),
+        db.outbox.toArray(),
+        db.prefs.toArray(),
+      ])
+      const membersByGroup = new Map<string, Member[]>()
+      for (const m of members) {
+        let list = membersByGroup.get(m.group_id)
+        if (!list) {
+          list = []
+          membersByGroup.set(m.group_id, list)
+        }
+        list.push(m)
+      }
+      const expensesByGroup = new Map<string, Expense[]>()
+      for (const x of expenses) {
+        let list = expensesByGroup.get(x.group_id)
+        if (!list) {
+          list = []
+          expensesByGroup.set(x.group_id, list)
+        }
+        list.push(x)
+      }
+      const settlementsByGroup = new Map<string, Settlement[]>()
+      for (const s of settlements) {
+        let list = settlementsByGroup.get(s.group_id)
+        if (!list) {
+          list = []
+          settlementsByGroup.set(s.group_id, list)
+        }
+        list.push(s)
+      }
+      const pendingByGroup = new Map<string, Set<string>>()
+      for (const e of outbox) {
+        if (!e.group_id) continue
+        let set = pendingByGroup.get(e.group_id)
+        if (!set) {
+          set = new Set()
+          pendingByGroup.set(e.group_id, set)
+        }
+        set.add(e.entity_id)
+      }
+      const prefsByGroup = new Map<string, MemberPrefs>()
+      for (const p of prefs) prefsByGroup.set(p.group_id, p)
+
+      const out: GroupSummary[] = []
+      const liveKeys = new Set<string>()
+      for (const g of groups) {
+        if (g.deleted_at !== null) continue
+        const ms = sortMembers(membersByGroup.get(g.id) ?? [])
+        const mine = ms.find((m) => m.user_id === me?.id && isActiveMember(m))
+        if (!mine) continue
+        const gExpenses = expensesByGroup.get(g.id) ?? []
+        const gSettlements = settlementsByGroup.get(g.id) ?? []
+        const ledgers = computeLedgers(
+          ms.filter((m) => m.deleted_at === null).map((m) => m.id),
+          gExpenses,
+          gSettlements,
+        )
+        const net = ledgers ? netsOf(ledgers, mine.id) : null
+        out.push({ group: g, members: ms, me: mine, net })
+
+        // Warm GroupScreen and ExpensesTab caches so tapping a group renders on Frame 1.
+        const detailKey = `${meId}:${g.id}`
+        liveKeys.add(detailKey)
+        cache.groupDetail.set(detailKey, {
+          group: g,
+          members: ms,
+          me: mine,
+          active: ms.filter(isActiveMember),
+          pending: pendingByGroup.get(g.id) ?? new Set(),
+          prefs: prefsByGroup.get(g.id) ?? defaultPrefs(g.id),
+        })
+        const prevLedger = cache.groupLedger.get(g.id)
+        cache.groupLedger.set(g.id, {
+          expenses: gExpenses,
+          settlements: gSettlements,
+          attachments: prevLedger?.attachments ?? [],
+          recurring: prevLedger?.recurring ?? [],
+        })
+      }
+
+      const prefix = `${meId}:`
+      for (const k of cache.groupDetail.keys()) {
+        if (k.startsWith(prefix) && !liveKeys.has(k)) cache.groupDetail.delete(k)
+      }
+
+      const sorted = sortGroups(out, expenses, settlements)
+      if (meId) cache.myGroups.set(meId, sorted)
+      return sorted
+    },
+    [db, meId],
+    meId ? cache.myGroups.get(meId) : undefined,
+  )
 }
 
 export interface GroupDetail extends GroupSummary {
@@ -101,24 +191,54 @@ export interface GroupDetail extends GroupSummary {
 export function useGroup(groupId: string): GroupDetail | null | undefined {
   const { db } = useData()
   const { me } = useAuth()
-  return useLiveQuery(async () => {
-    const group = await db.groups.get(groupId)
-    if (!group || group.deleted_at !== null) return null
-    const members = (await db.members.where('group_id').equals(groupId).toArray()).sort(
-      (a, b) => a.joined_at - b.joined_at || (a.id < b.id ? -1 : 1),
-    )
-    const mine = members.find((m) => m.user_id === me?.id && isActiveMember(m))
-    if (!mine) return null
-    const pending = new Set((await db.outbox.where('group_id').equals(groupId).toArray()).map((e) => e.entity_id))
-    const prefs = (await db.prefs.get(groupId)) ?? defaultPrefs(groupId)
-    return { group, members, me: mine, active: members.filter(isActiveMember), pending, prefs }
-  }, [db, groupId, me?.id])
+  const meId = me?.id ?? ''
+  const cache = dbCache(db)
+  const key = `${meId}:${groupId}`
+  const cached = meId ? cache.groupDetail.get(key) : undefined
+  const res = useLiveQuery(
+    async () => {
+      const [group, rawMembers, outbox, rawPrefs] = await Promise.all([
+        db.groups.get(groupId),
+        db.members.where('group_id').equals(groupId).toArray(),
+        db.outbox.where('group_id').equals(groupId).toArray(),
+        db.prefs.get(groupId),
+      ])
+      if (!group || group.deleted_at !== null) {
+        cache.groupDetail.delete(key)
+        return { key, value: null as GroupDetail | null }
+      }
+      const members = sortMembers(rawMembers)
+      const mine = members.find((m) => m.user_id === me?.id && isActiveMember(m))
+      if (!mine) {
+        cache.groupDetail.delete(key)
+        return { key, value: null as GroupDetail | null }
+      }
+      const pending = new Set(outbox.map((e) => e.entity_id))
+      const prefs = rawPrefs ?? defaultPrefs(groupId)
+      const detail: GroupDetail = { group, members, me: mine, active: members.filter(isActiveMember), pending, prefs }
+      if (meId) cache.groupDetail.set(key, detail)
+      return { key, value: detail }
+    },
+    [db, groupId, meId],
+    cached ? { key, value: cached } : undefined,
+  )
+  if (!res || res.key !== key) return cached
+  return res.value
 }
 
 /** Whether this device has never finished a pull (first launch). */
 export function useFirstSyncPending(): boolean {
   const { db } = useData()
-  return useLiveQuery(async () => (await db.meta.get('seq')) === undefined, [db], false)
+  const cache = dbCache(db)
+  return useLiveQuery(
+    async () => {
+      const pending = (await db.meta.get('seq')) === undefined
+      cache.firstSyncPending = pending
+      return pending
+    },
+    [db],
+    cache.firstSyncPending ?? false,
+  )
 }
 
 export async function groupMembers(db: SplittrDB, groupId: string): Promise<Member[]> {

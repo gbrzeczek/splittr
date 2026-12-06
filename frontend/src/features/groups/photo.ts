@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
+import { getCachedPhotoUrl, syncPhotoUrl } from '../../db/cache'
 import { useData } from '../../db/DataProvider'
 import type { SplittrDB } from '../../db/database'
 import { reconcile } from '../../db/sync'
@@ -33,26 +34,27 @@ async function fetchPhoto(db: SplittrDB, groupId: string, photo: string) {
 /** Object URL of the group's photo, or null (none, or not cached offline). */
 export function useGroupPhoto(group: Pick<Group, 'id' | 'photo'>): string | null {
   const { db } = useData()
-  const cached = useLiveQuery(() => db.photos.get(group.id), [db, group.id])
-  const blob = cached && cached.photo === group.photo ? cached.blob : null
-  const [url, setUrl] = useState<string | null>(null)
+  const key = `${group.id}:${group.photo ?? ''}`
+  const cachedUrl = getCachedPhotoUrl(db, group.id, group.photo)
+  const state = useLiveQuery(
+    async () => {
+      const row = await db.photos.get(group.id)
+      const url = syncPhotoUrl(db, group.id, group.photo, row)
+      return { key, loaded: true, hasRow: !!row, matched: !!row && row.photo === group.photo, url }
+    },
+    [db, group.id, group.photo],
+    { key, loaded: cachedUrl !== null, hasRow: cachedUrl !== null, matched: cachedUrl !== null, url: cachedUrl },
+  )
+  const fresh = state.key === key
   useEffect(() => {
+    if (!fresh || !state.loaded) return
     if (!group.photo) {
-      if (cached) void db.photos.delete(group.id)
+      if (state.hasRow) void db.photos.delete(group.id)
       return
     }
-    if (!blob && navigator.onLine) void fetchPhoto(db, group.id, group.photo)
-  }, [db, group.id, group.photo, blob, cached])
-  useEffect(() => {
-    if (!blob) {
-      setUrl(null)
-      return
-    }
-    const u = URL.createObjectURL(blob)
-    setUrl(u)
-    return () => URL.revokeObjectURL(u)
-  }, [blob])
-  return group.photo ? url : null
+    if (!state.matched && navigator.onLine) void fetchPhoto(db, group.id, group.photo)
+  }, [db, group.id, group.photo, fresh, state.loaded, state.hasRow, state.matched])
+  return group.photo ? (fresh ? state.url : cachedUrl) : null
 }
 
 const PHOTO_SIZE = 512

@@ -1,0 +1,174 @@
+import 'fake-indexeddb/auto'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ToastProvider } from '../../components/ui'
+import { clearDbCache, dbCache, getCachedPhotoUrl } from '../../db/cache'
+import { SplittrDB } from '../../db/database'
+import { addGhost, createExpense, createGroup, setGroupDeleted } from '../../db/mutations'
+import { uuidv7 } from '../../db/uuid'
+import { GroupScreen } from './GroupScreen'
+import { GroupsScreen } from './GroupsScreen'
+
+let testDb: SplittrDB
+
+vi.mock('../../db/DataProvider', () => ({
+  useData: () => ({ db: testDb, engine: {} }),
+  useSyncStatus: () => ({ online: true, syncing: false, queued: 0 }),
+}))
+
+vi.mock('../auth/AuthProvider', () => ({
+  useAuth: () => ({
+    me: { id: 'u-ana', username: 'ana', name: 'Ana', email: null, default_currency: 'EUR', has_password: true, created_at: 0 },
+  }),
+}))
+
+vi.mock('../../components/InstallHelper', () => ({
+  InstallHelper: () => null,
+}))
+
+vi.mock('../../components/NotificationOffer', () => ({
+  NotificationOffer: () => null,
+}))
+
+const createObjectURL = vi.fn(() => `blob:photo-${createObjectURL.mock.calls.length}`)
+const revokeObjectURL = vi.fn()
+const origCreateObjectURL = URL.createObjectURL
+const origRevokeObjectURL = URL.revokeObjectURL
+
+beforeEach(async () => {
+  testDb = new SplittrDB(`nav-test-${uuidv7()}`)
+  await testDb.open()
+  createObjectURL.mockClear()
+  revokeObjectURL.mockClear()
+  URL.createObjectURL = createObjectURL
+  URL.revokeObjectURL = revokeObjectURL
+})
+
+afterEach(async () => {
+  cleanup()
+  clearDbCache(testDb)
+  URL.createObjectURL = origCreateObjectURL
+  URL.revokeObjectURL = origRevokeObjectURL
+  await testDb.delete()
+})
+
+async function seedTrip() {
+  const me = { id: 'u-ana', name: 'Ana' }
+  await testDb.meta.put({ key: 'seq', value: 1 })
+  const groupId = await createGroup(testDb, me, {
+    name: 'Lisbon',
+    kind: 'trip',
+    default_currency: 'EUR',
+    trip_start_date: '2026-06-12',
+    trip_end_date: '2026-06-18',
+  })
+  const members = await testDb.members.where('group_id').equals(groupId).toArray()
+  const ana = members[0]
+  const olaId = await addGhost(testDb, groupId, 'Ola')
+  await createExpense(
+    testDb,
+    groupId,
+    'EUR',
+    {
+      title: 'Pastel de nata',
+      notes: '',
+      category_id: 'food',
+      expense_date: '2026-06-13',
+      original_amount_minor: 2000,
+      original_currency: 'EUR',
+      fx_rate_micros: 1_000_000,
+      payer_split_mode: 'even',
+      expense_split_mode: 'even',
+      payers: [{ member_id: ana.id, input: 1 }],
+      shares: [
+        { member_id: ana.id, input: 1 },
+        { member_id: olaId, input: 1 },
+      ],
+      items: [],
+    },
+    me.id,
+  )
+  await testDb.groups.update(groupId, { photo: 'hash-1' })
+  await testDb.photos.put({ group_id: groupId, photo: 'hash-1', blob: new Blob(['img'], { type: 'image/jpeg' }) })
+  // Clear creation cache so GroupsScreen exercises cold-start -> warm-navigation end to end.
+  clearDbCache(testDb)
+  return { groupId }
+}
+
+function renderApp(initial = '/') {
+  return render(
+    <MemoryRouter initialEntries={[initial]}>
+      <ToastProvider>
+        <Routes>
+          <Route path="/" element={<GroupsScreen />} />
+          <Route path="/groups/:groupId/*" element={<GroupScreen />} />
+        </Routes>
+      </ToastProvider>
+    </MemoryRouter>,
+  )
+}
+
+describe('Groups <-> Group navigation smoothness', () => {
+  it('renders GroupScreen, photo, HeroCard, feed, Balances, and back to Groups synchronously on frame 1', async () => {
+    const { groupId } = await seedTrip()
+    const { container } = renderApp('/')
+
+    // Wait for GroupsScreen cold load from IndexedDB.
+    const groupLink = await screen.findByRole('link', { name: /Lisbon/ })
+    await waitFor(() => {
+      expect(groupLink.textContent).toContain('owed to you')
+      expect(container.querySelector('img[src^="blob:photo-"]')).not.toBeNull()
+    })
+    const cachedSrc = container.querySelector('img[src^="blob:photo-"]')!.getAttribute('src')
+    expect(cachedSrc).toBeTruthy()
+    expect(getCachedPhotoUrl(testDb, groupId, 'hash-1')).toBe(cachedSrc)
+
+    // Navigate Groups -> Group. Everything must appear synchronously without a blank frame.
+    fireEvent.click(groupLink)
+
+    expect(screen.getByRole('heading', { level: 1, name: 'Lisbon' })).toBeTruthy()
+    expect(screen.getByLabelText('Spent by me')).toBeTruthy()
+    expect(screen.getByText('Pastel de nata')).toBeTruthy()
+    // Reuses the cached photo URL without flashing the quilt SVG or recreating blob URLs.
+    expect(container.querySelectorAll(`img[src="${cachedSrc}"]`).length).toBe(2)
+    expect(container.querySelectorAll('svg[data-group-quilt]').length).toBe(0)
+    expect(createObjectURL).toHaveBeenCalledTimes(1)
+    expect(revokeObjectURL).not.toHaveBeenCalled()
+
+    // Switch tab Expenses -> Balances synchronously without flashing "Settled up".
+    fireEvent.click(screen.getByRole('link', { name: 'Balances' }))
+    expect(screen.getAllByText(/owed to you/i).length).toBeGreaterThanOrEqual(2)
+    expect(screen.queryByText('Everyone is settled up')).toBeNull()
+
+    // Switch tab Balances -> Expenses synchronously.
+    fireEvent.click(screen.getByRole('link', { name: 'Expenses' }))
+    expect(screen.getByText('Pastel de nata')).toBeTruthy()
+
+    // Navigate back Group -> Groups synchronously with balances and photo already painted.
+    fireEvent.click(screen.getByRole('link', { name: 'Groups' }))
+    const backRow = screen.getByRole('link', { name: /Lisbon/ })
+    expect(backRow.textContent).toContain('owed to you')
+    expect(container.querySelector(`img[src="${cachedSrc}"]`)).not.toBeNull()
+
+    // Signing out / closing DB revokes cached blob URLs cleanly.
+    clearDbCache(testDb)
+    expect(revokeObjectURL).toHaveBeenCalledWith(cachedSrc)
+    expect(dbCache(testDb).photos.size).toBe(0)
+  })
+
+  it('evicts cached group detail when the group is deleted', async () => {
+    const { groupId } = await seedTrip()
+    renderApp('/')
+
+    const groupLink = await screen.findByRole('link', { name: /Lisbon/ })
+    fireEvent.click(groupLink)
+    expect(screen.getByRole('heading', { level: 1, name: 'Lisbon' })).toBeTruthy()
+
+    await setGroupDeleted(testDb, groupId, true)
+    await waitFor(() => {
+      expect(screen.getByText('Group not available')).toBeTruthy()
+    })
+    expect(dbCache(testDb).groupDetail.has(`u-ana:${groupId}`)).toBe(false)
+  })
+})

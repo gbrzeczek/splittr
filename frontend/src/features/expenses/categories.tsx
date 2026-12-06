@@ -23,6 +23,7 @@ import {
   Wifi,
   type LucideIcon,
 } from 'lucide-react'
+import { dbCache } from '../../db/cache'
 import { useData } from '../../db/DataProvider'
 import type { Category } from '../../db/types'
 
@@ -88,7 +89,18 @@ export function categoryViews(custom: readonly Category[]): CategoryView[] {
 /** Built-in and custom categories of a group (deleted ones included, flagged). */
 export function useCategories(groupId: string): CategoryView[] {
   const { db } = useData()
-  const custom = useLiveQuery(() => db.categories.where('group_id').equals(groupId).toArray(), [db, groupId], [])
+  const cache = dbCache(db)
+  const cached = cache.categories.get(groupId)
+  const res = useLiveQuery(
+    async () => {
+      const list = await db.categories.where('group_id').equals(groupId).toArray()
+      cache.categories.set(groupId, list)
+      return { groupId, list }
+    },
+    [db, groupId],
+    cached ? { groupId, list: cached } : { groupId, list: [] },
+  )
+  const custom = res.groupId === groupId ? res.list : (cached ?? [])
   return useMemo(() => categoryViews(custom), [custom])
 }
 

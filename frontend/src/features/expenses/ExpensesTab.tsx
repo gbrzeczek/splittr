@@ -101,14 +101,25 @@ export function ExpensesTab({
     }
   }
 
+  const days = useMemo(
+    () => (ledger ? feedByDay(ledger.expenses, ledger.settlements) : []),
+    [ledger],
+  )
+  const withPhotos = useMemo(
+    () => new Set((ledger?.attachments ?? []).filter((a) => a.deleted_at === null).map((a) => a.expense_id)),
+    [ledger],
+  )
+  const soloGroup = useMemo(
+    () =>
+      !!ledger &&
+      detail.active.length <= 1 &&
+      ledger.expenses.every((x) => x.deleted_at !== null || isSoloExpense(x, me.id)) &&
+      ledger.settlements.every((s) => s.deleted_at !== null),
+    [ledger, detail.active.length, me.id],
+  )
+
   if (!ledger || !summaries) return null
-  const days = feedByDay(ledger.expenses, ledger.settlements)
-  const withPhotos = new Set(ledger.attachments.filter((a) => a.deleted_at === null).map((a) => a.expense_id))
   const trip = group.kind === 'trip' ? { start: group.trip_start_date, end: group.trip_end_date } : undefined
-  const soloGroup =
-    detail.active.length <= 1 &&
-    ledger.expenses.every((x) => x.deleted_at !== null || isSoloExpense(x, me.id)) &&
-    ledger.settlements.every((s) => s.deleted_at !== null)
   const open = ledger.expenses.find((x) => x.id === openId && x.deleted_at === null) ?? null
 
   const remove = async (x: Expense) => {
@@ -168,7 +179,7 @@ export function ExpensesTab({
         onEdit={(x, scan) => onEdit(x, scan, closeExpense)}
         onDelete={remove}
       />
-      <SettlementSheet open={settlement !== null} onClose={() => setSettlement(null)} detail={detail} editing={settlement} />
+      {settlement !== null && <SettlementSheet open onClose={() => setSettlement(null)} detail={detail} editing={settlement} />}
     </div>
   )
 }

@@ -91,10 +91,16 @@ export function GroupMoreTab({ detail, openActivity = false }: { detail: GroupDe
   }
   const synced = group.version > 0
   const counts = useLiveQuery(
-    async () => ({
-      categories: (await db.categories.where('group_id').equals(group.id).toArray()).filter((c) => c.deleted_at === null).length,
-      recurring: (await db.recurring.where('group_id').equals(group.id).toArray()).filter((r) => r.deleted_at === null && r.active).length,
-    }),
+    async () => {
+      const [categories, recurring] = await Promise.all([
+        db.categories.where('group_id').equals(group.id).toArray(),
+        db.recurring.where('group_id').equals(group.id).toArray(),
+      ])
+      return {
+        categories: categories.filter((c) => c.deleted_at === null).length,
+        recurring: recurring.filter((r) => r.deleted_at === null && r.active).length,
+      }
+    },
     [db, group.id],
     { categories: 0, recurring: 0 },
   )
@@ -354,66 +360,76 @@ export function GroupMoreTab({ detail, openActivity = false }: { detail: GroupDe
         )}
       </div>
 
-      <CategoriesSheet open={open?.kind === 'categories'} onClose={close} groupId={group.id} />
-      <RecurringSheet open={open?.kind === 'recurring'} onClose={close} detail={detail} />
-      <ActivitySheet
-        open={open?.kind === 'activity'}
-        onClose={close}
-        detail={detail}
-        entity={open?.kind === 'activity' ? open.entity : null}
-        onShowAll={() => {
-          setOpen({ kind: 'activity', entity: null })
-          if (params.has('entity')) setParams({}, { replace: true })
-        }}
-      />
-      <SummaryCardSheet open={open?.kind === 'card'} onClose={close} detail={detail} />
-      <SplitwiseImportSheet open={open?.kind === 'import'} onClose={close} detail={detail} />
-      <SettingsSheet open={open?.kind === 'settings'} onClose={close} detail={detail} onError={fail} />
-      <SplitSheet open={open?.kind === 'split'} onClose={close} detail={detail} />
-      <AddGhostSheet open={open?.kind === 'add-ghost'} onClose={close} groupId={group.id} />
-      <MemberSheet
-        member={open?.kind === 'member' ? open.member : null}
-        isMe={open?.kind === 'member' && open.member.id === me.id}
-        existingUserIds={detail.members.map((m) => m.user_id).filter((id): id is string => id !== null)}
-        onClose={close}
-        onInvite={(m) => createInvite({ claim_member_id: m.id })}
-        busy={busy}
-      />
-      <EmailInviteSheet open={open?.kind === 'email'} onClose={close} busy={busy === 'email'} onSend={(email) => createInvite({ email })} />
-      <LinkSheet
-        open={open?.kind === 'link'}
-        onClose={close}
-        title={open?.kind === 'link' ? open.title : ''}
-        label={open?.kind === 'link' ? open.label : ''}
-        url={open?.kind === 'link' ? open.url : ''}
-        note={open?.kind === 'link' ? open.note : ''}
-        shareTitle={group.name}
-      />
-      <Sheet open={open?.kind === 'rotate-guest'} onClose={close} title="Make a new guest link?">
-        <div className="flex flex-col gap-4">
-          <p className="text-body">The current guest link stops working. Anyone who should keep access needs the new one.</p>
-          <Button size="lg" loading={busy === 'guest'} onClick={createGuestLink}>
-            Make new link
-          </Button>
-        </div>
-      </Sheet>
-      <LeaveSheet open={open?.kind === 'leave'} onClose={close} detail={detail} onLeft={() => navigate('/', { replace: true })} />
-      <Sheet open={open?.kind === 'delete'} onClose={close} title={`Delete ${group.name}?`}>
-        <div className="flex flex-col gap-4">
-          <p className="text-body">The group disappears for everyone in it, including guest and invite links.</p>
-          <Button
-            variant="destructive"
-            size="lg"
-            onClick={async () => {
-              await setGroupDeleted(db, group.id, true)
-              navigate('/', { replace: true })
-              toast({ message: `${group.name} deleted` })
-            }}
-          >
-            Delete group
-          </Button>
-        </div>
-      </Sheet>
+      {open?.kind === 'categories' && <CategoriesSheet open onClose={close} groupId={group.id} />}
+      {open?.kind === 'recurring' && <RecurringSheet open onClose={close} detail={detail} />}
+      {open?.kind === 'activity' && (
+        <ActivitySheet
+          open
+          onClose={close}
+          detail={detail}
+          entity={open.entity}
+          onShowAll={() => {
+            setOpen({ kind: 'activity', entity: null })
+            if (params.has('entity')) setParams({}, { replace: true })
+          }}
+        />
+      )}
+      {open?.kind === 'card' && <SummaryCardSheet open onClose={close} detail={detail} />}
+      {open?.kind === 'import' && <SplitwiseImportSheet open onClose={close} detail={detail} />}
+      {open?.kind === 'settings' && <SettingsSheet open onClose={close} detail={detail} onError={fail} />}
+      {open?.kind === 'split' && <SplitSheet open onClose={close} detail={detail} />}
+      {open?.kind === 'add-ghost' && <AddGhostSheet open onClose={close} groupId={group.id} />}
+      {open?.kind === 'member' && (
+        <MemberSheet
+          member={open.member}
+          isMe={open.member.id === me.id}
+          existingUserIds={detail.members.map((m) => m.user_id).filter((id): id is string => id !== null)}
+          onClose={close}
+          onInvite={(m) => createInvite({ claim_member_id: m.id })}
+          busy={busy}
+        />
+      )}
+      {open?.kind === 'email' && <EmailInviteSheet open onClose={close} busy={busy === 'email'} onSend={(email) => createInvite({ email })} />}
+      {open?.kind === 'link' && (
+        <LinkSheet
+          open
+          onClose={close}
+          title={open.title}
+          label={open.label}
+          url={open.url}
+          note={open.note}
+          shareTitle={group.name}
+        />
+      )}
+      {open?.kind === 'rotate-guest' && (
+        <Sheet open onClose={close} title="Make a new guest link?">
+          <div className="flex flex-col gap-4">
+            <p className="text-body">The current guest link stops working. Anyone who should keep access needs the new one.</p>
+            <Button size="lg" loading={busy === 'guest'} onClick={createGuestLink}>
+              Make new link
+            </Button>
+          </div>
+        </Sheet>
+      )}
+      {open?.kind === 'leave' && <LeaveSheet open onClose={close} detail={detail} onLeft={() => navigate('/', { replace: true })} />}
+      {open?.kind === 'delete' && (
+        <Sheet open onClose={close} title={`Delete ${group.name}?`}>
+          <div className="flex flex-col gap-4">
+            <p className="text-body">The group disappears for everyone in it, including guest and invite links.</p>
+            <Button
+              variant="destructive"
+              size="lg"
+              onClick={async () => {
+                await setGroupDeleted(db, group.id, true)
+                navigate('/', { replace: true })
+                toast({ message: `${group.name} deleted` })
+              }}
+            >
+              Delete group
+            </Button>
+          </div>
+        </Sheet>
+      )}
     </div>
   )
 }

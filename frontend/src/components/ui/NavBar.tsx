@@ -9,7 +9,7 @@ import { cx } from './cx'
  * trailing actions sit inline with the large title and move into the collapsed
  * glass bar on scroll.
  */
-export function NavBar({ title, leading, compactLeading, back, trailing, subtitle }: {
+export function NavBar({ title, leading, compactLeading, back, trailing, subtitle, titleClassName }: {
   title: string
   /** Optional leading visual beside the large title (e.g. group miniature). */
   leading?: ReactNode
@@ -18,6 +18,8 @@ export function NavBar({ title, leading, compactLeading, back, trailing, subtitl
   back?: { to: string; label: string }
   trailing?: ReactNode
   subtitle?: ReactNode
+  /** Optional animation/layout class for the non-fixed large title block. */
+  titleClassName?: string
 }) {
   const header = useRef<HTMLElement>(null)
   const sentinel = useRef<HTMLHeadingElement>(null)
@@ -80,7 +82,7 @@ export function NavBar({ title, leading, compactLeading, back, trailing, subtitl
           <div className="flex items-center gap-2 justify-self-end">{!inlineTrailing || collapsed ? trailing : null}</div>
         </div>
       </header>
-      <div className={cx('px-gutter pb-4', back ? 'pt-navbar-offset' : 'pt-navbar-title')}>
+      <div className={cx('px-gutter pb-4', back ? 'pt-navbar-offset' : 'pt-navbar-title', titleClassName)}>
         {inlineTrailing ? (
           hasLeading ? (
             <div className="flex items-center justify-between gap-3">

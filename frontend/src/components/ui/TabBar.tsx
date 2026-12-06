@@ -8,6 +8,8 @@ export interface Tab {
   to: string
   label: string
   icon: LucideIcon
+  /** Optional warmup callback fired on pointer-down, hover or focus. */
+  onPrefetch?: () => void
 }
 
 /** Default group tabs (DESIGN.md §5, §6.1). */
@@ -56,6 +58,9 @@ function TabLink({ tab }: { tab: Tab }) {
   return (
     <NavLink
       to={tab.to}
+      onPointerDown={tab.onPrefetch}
+      onMouseEnter={tab.onPrefetch}
+      onFocus={tab.onPrefetch}
       className={({ isActive }) =>
         cx(
           'relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-full text-tab transition-colors duration-200',

@@ -1,3 +1,4 @@
+import { dbCache } from './cache'
 import type { SplittrDB } from './database'
 import { recomputeExpense, recomputeSettlement } from './expense'
 import type {
@@ -222,7 +223,7 @@ export function createGroup(
   const ownerMemberId = uuidv7()
   return write(db, async () => {
     const now = Date.now()
-    await db.members.put({
+    const ownerMember: Member = {
       id: ownerMemberId,
       group_id: id,
       user_id: me.id,
@@ -233,7 +234,8 @@ export function createGroup(
       version: 0,
       updated_at: now,
       deleted_at: null,
-    })
+    }
+    await db.members.put(ownerMember)
     await queue(db, {
       entity_type: 'group',
       entity_id: id,
@@ -244,16 +246,36 @@ export function createGroup(
     // Remember the creator locally until the server copy arrives.
     await db.groups.update(id, { created_by: me.id })
     const seen = new Set<string>([me.id])
+    const pending = new Set<string>([id])
     for (const u of initialMembers) {
       if (!u.user_id || seen.has(u.user_id)) continue
       seen.add(u.user_id)
+      const memberId = uuidv7()
+      pending.add(memberId)
       await queue(db, {
         entity_type: 'group_member',
-        entity_id: uuidv7(),
+        entity_id: memberId,
         group_id: id,
         op: 'create',
         payload: { group_id: id, user_id: u.user_id, display_name: u.display_name },
       })
+    }
+    const createdGroup = await db.groups.get(id)
+    const createdMembers = (await db.members.where('group_id').equals(id).toArray()).sort(
+      (a, b) => a.joined_at - b.joined_at || (a.id < b.id ? -1 : 1),
+    )
+    if (createdGroup) {
+      const cache = dbCache(db)
+      cache.groupDetail.set(`${me.id}:${id}`, {
+        group: createdGroup,
+        members: createdMembers,
+        me: ownerMember,
+        active: createdMembers,
+        pending,
+        prefs: defaultPrefs(id),
+      })
+      cache.groupLedger.set(id, { expenses: [], settlements: [], attachments: [], recurring: [] })
+      cache.categories.set(id, [])
     }
     return id
   })

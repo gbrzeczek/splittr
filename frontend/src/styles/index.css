@@ -113,6 +113,7 @@
     @apply bg-bg text-fg font-sans text-body antialiased;
     font-variant-numeric: tabular-nums;
     min-height: 100dvh;
+    overflow-x: clip;
     overscroll-behavior-y: none;
   }
   :focus-visible {
@@ -279,6 +280,56 @@
   animation: pulse-dot 1.4s ease-in-out infinite;
   @media (prefers-reduced-motion: reduce) {
     animation: none;
+  }
+}
+
+/* Route & tab transitions (DESIGN.md §10): transform + opacity only. */
+@keyframes screen-in {
+  from {
+    opacity: 0;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes screen-pop {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+@keyframes tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@utility animate-screen-in {
+  animation: screen-in 180ms var(--ease-thumb);
+  @media (prefers-reduced-motion: reduce) {
+    animation: fade-in 120ms ease-out;
+  }
+}
+@utility animate-screen-pop {
+  animation: screen-pop 180ms var(--ease-thumb);
+  @media (prefers-reduced-motion: reduce) {
+    animation: fade-in 120ms ease-out;
+  }
+}
+@utility animate-tab-in {
+  animation: tab-in 150ms ease-out;
+  @media (prefers-reduced-motion: reduce) {
+    animation: fade-in 120ms ease-out;
   }
 }
 

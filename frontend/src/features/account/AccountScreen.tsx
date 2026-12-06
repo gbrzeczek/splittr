@@ -100,9 +100,9 @@ export function AccountScreen() {
 
   return (
     <main className="mx-auto min-h-dvh w-full max-w-2xl pb-safe">
-      <NavBar title="Account" back={{ to: '/', label: 'Groups' }} />
+      <NavBar title="Account" titleClassName="animate-screen-in" back={{ to: '/', label: 'Groups' }} />
 
-      <div className="flex flex-col gap-6">
+      <div className="flex flex-col gap-6 animate-screen-in">
         <ListGroup>
           <ListRow
             leading={<Avatar id={me.id} name={me.name} size={40} />}
