@@ -1,5 +1,5 @@
 import { ChartColumn, Check, Users } from 'lucide-react'
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useDeferredValue, useEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react'
 import {
   Area,
   Bar,
@@ -34,6 +34,23 @@ export interface ChartsProps {
 }
 
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+
+/**
+ * Brief draw-in (DESIGN.md §10). Recharts animates by re-rendering the whole
+ * chart through React on every frame, so long or delayed animations keep the
+ * main thread busy and make taps feel stuck until they finish.
+ */
+const chartMotion = () => ({ isAnimationActive: !reducedMotion(), animationBegin: 0, animationDuration: 400, animationEasing: 'ease-out' as const })
+
+/**
+ * ResponsiveContainer that builds its SVG in a deferred pass after the first
+ * paint, so opening the tab shows the cards, legends and numbers at once
+ * instead of freezing until every chart is drawn.
+ */
+function Plot({ children }: { children: ReactElement }) {
+  const ready = useDeferredValue(true, false)
+  return ready ? <ResponsiveContainer width="100%" height="100%">{children}</ResponsiveContainer> : null
+}
 
 /** Compact axis label from minor units ("€1.2K"), built from an exact decimal string. */
 function axisAmount(minor: number, currency: string): string {
@@ -439,7 +456,7 @@ function CategoryChart({
     sub: `${percentOf(d.total, activeTotal)}%`,
     value: <Amount minor={d.total} currency={s.currency} />,
   }))
-  const anim = !reducedMotion()
+  const motion = chartMotion()
   const totalLen = formatAmount(activeTotal, s.currency, { locale: userLocale() }).text.length
   const totalClass = totalLen > 11 ? 'text-headline font-extrabold' : totalLen > 8 ? 'text-title font-extrabold' : 'text-amount-chart'
   return (
@@ -449,15 +466,15 @@ function CategoryChart({
       chart={
         <>
           <div className="relative h-64 w-full py-2" aria-hidden>
-            <ResponsiveContainer width="100%" height="100%">
+            <Plot>
               <PieChart>
-                <Pie data={data} dataKey="total" nameKey="cat.name" innerRadius="74%" outerRadius="92%" stroke="var(--surface)" strokeWidth={2} isAnimationActive={anim} startAngle={90} endAngle={-270}>
+                <Pie data={data} dataKey="total" nameKey="cat.name" innerRadius="74%" outerRadius="92%" stroke="var(--surface)" strokeWidth={2} {...motion} startAngle={90} endAngle={-270}>
                   {data.map((d) => (
                     <Cell key={String(d.id)} fill={`var(--cat-${d.cat.color})`} style={{ fill: `var(--cat-${d.cat.color})` }} />
                   ))}
                 </Pie>
               </PieChart>
-            </ResponsiveContainer>
+            </Plot>
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5 px-8 text-center">
               <span className="max-w-full truncate text-label text-muted">{person ? personName : 'Total'}</span>
               <Amount minor={activeTotal} currency={s.currency} className={totalClass} />
@@ -487,7 +504,7 @@ function OverTimeChart({
   const baseTitle = bucket === 'day' ? 'Spend per day' : 'Spend per month'
   const title = person ? `${baseTitle} · ${personName}` : baseTitle
   const locale = userLocale()
-  const anim = !reducedMotion()
+  const motion = chartMotion()
 
   if (person !== null) {
     if (person.spent === 0) {
@@ -539,7 +556,7 @@ function OverTimeChart({
         chart={
           <>
             <div className="h-52 w-full px-2 pt-4" aria-hidden>
-              <ResponsiveContainer width="100%" height="100%">
+              <Plot>
                 <ComposedChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
                   <defs>
                     <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
@@ -576,7 +593,7 @@ function OverTimeChart({
                     stroke={color}
                     strokeWidth={2}
                     fill={`url(#${gradId})`}
-                    isAnimationActive={anim}
+                    {...motion}
                     dot={(d: { cx?: number; cy?: number; index?: number }) =>
                       d.index === data.length - 1 && d.cx !== undefined && d.cy !== undefined ? (
                         <circle key="end" cx={d.cx} cy={d.cy} r={5} fill={color} stroke="var(--surface)" strokeWidth={2} />
@@ -587,7 +604,7 @@ function OverTimeChart({
                     activeDot={{ r: 4, fill: color, stroke: 'var(--surface)', strokeWidth: 2 }}
                   />
                 </ComposedChart>
-              </ResponsiveContainer>
+              </Plot>
             </div>
             <ValueRows rows={legend} />
             {peak.total > 0 && (
@@ -642,7 +659,7 @@ function OverTimeChart({
       chart={
         <>
           <div className="h-52 w-full px-2 pt-4" aria-hidden>
-            <ResponsiveContainer width="100%" height="100%">
+            <Plot>
               <ComposedChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
                 <defs>
                   <linearGradient id="burnFill" x1="0" y1="0" x2="0" y2="1">
@@ -673,7 +690,7 @@ function OverTimeChart({
                     )
                   }}
                 />
-                <Area type="monotone" dataKey="total" stroke="var(--accent)" strokeWidth={2} fill="url(#burnFill)" isAnimationActive={anim}
+                <Area type="monotone" dataKey="total" stroke="var(--accent)" strokeWidth={2} fill="url(#burnFill)" {...motion}
                   dot={(d: { cx?: number; cy?: number; index?: number }) =>
                     d.index === data.length - 1 && d.cx !== undefined && d.cy !== undefined ? (
                       <circle key="end" cx={d.cx} cy={d.cy} r={5} fill="var(--accent)" stroke="var(--surface)" strokeWidth={2} />
@@ -682,9 +699,9 @@ function OverTimeChart({
                     )
                   }
                   activeDot={{ r: 4, fill: 'var(--accent)', stroke: 'var(--surface)', strokeWidth: 2 }} />
-                {showMineOverlay && <Line type="monotone" dataKey="mine" stroke="var(--text-muted)" strokeWidth={2} strokeDasharray="4 4" dot={false} isAnimationActive={anim} />}
+                {showMineOverlay && <Line type="monotone" dataKey="mine" stroke="var(--text-muted)" strokeWidth={2} strokeDasharray="4 4" dot={false} {...motion} />}
               </ComposedChart>
-            </ResponsiveContainer>
+            </Plot>
           </div>
           <ValueRows rows={legend} />
           {peak.total > 0 && (
@@ -714,7 +731,7 @@ function MemberChart({
   canFilter: boolean
 }) {
   const data = s.byMember.filter((m) => m.spent !== 0).map((m) => ({ ...m, label: name(m.member_id), color: `var(--avatar-${avatarColorIndex(m.member_id)})` }))
-  const anim = !reducedMotion()
+  const motion = chartMotion()
   const locale = userLocale()
   const rows: ValueRow[] = s.byMember.map((m) => {
     const active = selectedId === m.member_id
@@ -735,7 +752,7 @@ function MemberChart({
       chart={
         <>
           <div className="w-full px-2 pt-3" style={{ height: Math.max(80, data.length * 40 + 16) }} aria-hidden>
-            <ResponsiveContainer width="100%" height="100%">
+            <Plot>
               <BarChart data={data} layout="vertical" margin={{ top: 0, right: 16, bottom: 0, left: 0 }} barCategoryGap="40%">
                 <CartesianGrid horizontal={false} vertical={false} />
                 <XAxis type="number" hide />
@@ -743,7 +760,7 @@ function MemberChart({
                 <Bar
                   dataKey="spent"
                   radius={[0, 4, 4, 0]}
-                  isAnimationActive={anim}
+                  {...motion}
                   className={canFilter ? 'cursor-pointer' : undefined}
                   onClick={(entry) => {
                     if (!canFilter) return
@@ -765,7 +782,7 @@ function MemberChart({
                   })}
                 </Bar>
               </BarChart>
-            </ResponsiveContainer>
+            </Plot>
           </div>
           <p className="px-4 pt-1 pb-2 text-caption text-muted">
             {canFilter

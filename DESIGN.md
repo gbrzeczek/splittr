@@ -467,7 +467,7 @@ The Charts tab, top to bottom: a currency SegmentedControl when the group has se
 - **Bars:** By person is a horizontal bar per person in their avatar color, end corners 4px radius, 60% band width; names on the left in `caption` muted.
 - **Donut:** 2px `--surface` stroke between slices, starting at 12 o'clock, with a thin ring (`74%`–`92%`) so the centred "Total" (or selected person's name) `label` and total in `amount-chart` (stepping down to `title`/`headline` for long totals) have generous breathing room inside the ring.
 - **Daily burn line:** 2px `--accent` monotone line, a 12%-opacity area fill, and an emphasized 5px endpoint dot (with a 2px `--surface` ring) on the last point. In the group view, the personal *spent by me* series is a dashed `--text-muted` line; when filtered to one person, the chart rescales to that person's daily/monthly share in their avatar color (with group totals shown in tooltips and table subtext). Y-axis ticks are compact currency ("$1.2K"); days without spend are plotted as zero. A caption names the biggest day.
-- **Motion:** charts animate in briefly; under `prefers-reduced-motion` they don't animate.
+- **Motion:** charts draw in once over 400ms with no delay (§10), after the cards, legends and numbers have painted, so the tab never waits on the charts and taps stay responsive; under `prefers-reduced-motion` they don't animate.
 - **Tooltips:** `--surface`, `--r-md`, popover shadow, tabular figures.
 - **Accessibility:** every chart has a visible legend with names and values. A "Show as table" toggle switches to a plain list, so color is never the only key.
 - **Settlements** are never plotted as spend (SPEC §1.3).
@@ -499,6 +499,7 @@ The Charts tab, top to bottom: a currency SegmentedControl when the group has se
 | Sheet present/dismiss | 360ms | `cubic-bezier(.32,.72,0,1)` (iOS sheet curve) |
 | Segmented thumb, tab pill | 200ms | `cubic-bezier(.2,.8,.2,1)` |
 | New row inserted | 240ms | height expand + fade from accent-soft highlight |
+| Chart draw-in / data change | 400ms, no delay | `ease-out` |
 
 - Animate `transform` and `opacity` only.
 - Under `prefers-reduced-motion: reduce`, sheets and toasts fade only (150ms), there is no scaling on press, and pulses are static.
