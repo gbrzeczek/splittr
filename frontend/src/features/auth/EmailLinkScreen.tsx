@@ -1,6 +1,6 @@
 import { MailCheck } from 'lucide-react'
 import { useState, type FormEvent } from 'react'
-import { Link } from 'react-router'
+import { Link } from '../../lib/router'
 import { Button, TextField } from '../../components/ui'
 import { api } from '../../lib/api'
 import { AuthLayout } from './AuthLayout'

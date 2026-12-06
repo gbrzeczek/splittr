@@ -1,6 +1,6 @@
 import { ChevronLeft, History, ImagePlus, Pencil, ReceiptText, ScanLine, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router'
+import { useSearchParams } from '../../lib/router'
 import { Amount, Button, EmptyState, Sheet, useToast } from '../../components/ui'
 import { useData } from '../../db/DataProvider'
 import { addAttachment, deleteAttachment, restoreAttachment, setExpenseDeleted } from '../../db/mutations'

@@ -1,25 +1,29 @@
 import { Users } from 'lucide-react'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Navigate, Route, Routes, useParams } from 'react-router'
+import { Link, Navigate, Route, Routes, useParams } from '../../lib/router'
+import { LaunchShell } from '../../components/LaunchShell'
 import { AvatarStack, EmptyState, NavBar, TabBar, groupTabs } from '../../components/ui'
 import { prefetchGroup } from '../../db/cache'
 import { useData } from '../../db/DataProvider'
 import type { Expense } from '../../db/types'
 import { groupSubtitle } from '../../lib/dates'
 import { userLocale } from '../../lib/locale'
+import { scheduleIdle } from '../../lib/preload'
 import { BalancesTab } from '../expenses/BalancesTab'
-import { ExpenseSheet } from '../expenses/ExpenseSheet'
 import { ExpensesTab } from '../expenses/ExpensesTab'
 import type { ScannedReceipt } from '../receipts/scan'
 import { GroupImage, SyncIndicator } from './GroupBits'
-import { GroupMoreTab } from './GroupMoreTab'
 import { useGroupPhoto } from './photo'
 import { useFirstSyncPending, useGroup, type GroupDetail } from './queries'
 
-// Recharts is sizeable: load the Charts tab on demand (precached by the
-// service worker offline, and preloaded once the group view is idle or on tab focus).
+// Load heavy tabs and the expense editor on demand (all precached offline by
+// the service worker, and preloaded once the group view is idle or on tab focus).
 const loadGroupCharts = () => import('../charts/GroupCharts')
+const loadGroupMoreTab = () => import('./GroupMoreTab').then((m) => ({ default: m.GroupMoreTab }))
+const loadExpenseSheet = () => import('../expenses/ExpenseSheet').then((m) => ({ default: m.ExpenseSheet }))
 const GroupCharts = lazy(loadGroupCharts)
+const GroupMoreTab = lazy(loadGroupMoreTab)
+const ExpenseSheet = lazy(loadExpenseSheet)
 
 /** A group: large title, four tabs and the add button (DESIGN.md §6). */
 export function GroupScreen() {
@@ -32,7 +36,7 @@ export function GroupScreen() {
     prefetchGroup(db, groupId)
   }, [db, groupId])
 
-  if (detail === undefined || (detail === null && firstSync)) return null
+  if (detail === undefined || (detail === null && firstSync)) return <LaunchShell />
   if (detail === null) {
     return (
       <main className="mx-auto min-h-dvh w-full max-w-2xl pb-safe">
@@ -67,26 +71,32 @@ function GroupView({ detail }: { detail: GroupDetail }) {
     if (tabAnim !== 'tab') setTabAnim('tab')
   }
 
-  // Warm the Charts chunk once the main feed has settled so tapping Charts feels instant.
-  useEffect(() => {
-    const win = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
-      cancelIdleCallback?: (id: number) => void
-    }
-    if (typeof win.requestIdleCallback === 'function') {
-      const id = win.requestIdleCallback(() => void loadGroupCharts(), { timeout: 1500 })
-      return () => win.cancelIdleCallback?.(id)
-    }
-    const id = window.setTimeout(() => void loadGroupCharts(), 800)
-    return () => window.clearTimeout(id)
-  }, [])
+  // Warm the editor, More and Charts chunks once the main feed has settled.
+  useEffect(
+    () =>
+      scheduleIdle(
+        () => {
+          void loadExpenseSheet()
+          void loadGroupMoreTab()
+          void loadGroupCharts()
+        },
+        { idleTimeout: 1500, fallbackDelay: 800 },
+      ),
+    [],
+  )
 
   // The expense sheet: closed, adding (null) or editing an expense (with optional OCR result).
   const [sheet, setSheet] = useState<{ editing: Expense | null; scan?: ScannedReceipt | null; onSaved?: () => void } | null>(null)
   const base = `/groups/${group.id}`
   const tabs = useMemo(
     () =>
-      groupTabs(base).map((t) => (t.to.endsWith('/charts') ? { ...t, onPrefetch: () => void loadGroupCharts() } : t)),
+      groupTabs(base).map((t) =>
+        t.to.endsWith('/charts')
+          ? { ...t, onPrefetch: () => void loadGroupCharts() }
+          : t.to.endsWith('/more')
+            ? { ...t, onPrefetch: () => void loadGroupMoreTab() }
+            : t,
+      ),
     [base],
   )
   return (
@@ -120,21 +130,23 @@ function GroupView({ detail }: { detail: GroupDetail }) {
           />
           <Route path="balances" element={<BalancesTab detail={detail} />} />
           <Route path="charts" element={<Suspense><GroupCharts detail={detail} /></Suspense>} />
-          <Route path="more" element={<GroupMoreTab detail={detail} />} />
-          <Route path="activity" element={<GroupMoreTab detail={detail} openActivity />} />
+          <Route path="more" element={<Suspense><GroupMoreTab detail={detail} /></Suspense>} />
+          <Route path="activity" element={<Suspense><GroupMoreTab detail={detail} openActivity /></Suspense>} />
           <Route path="*" element={<Navigate to="expenses" replace />} />
         </Routes>
       </div>
-      <TabBar tabs={tabs} onAdd={() => setSheet({ editing: null })} />
+      <TabBar tabs={tabs} onAdd={() => setSheet({ editing: null })} onAddPrefetch={() => void loadExpenseSheet()} />
       {sheet !== null && (
-        <ExpenseSheet
-          open
-          onClose={() => setSheet(null)}
-          onSaved={sheet.onSaved}
-          detail={detail}
-          editing={sheet.editing}
-          initialScan={sheet.scan ?? null}
-        />
+        <Suspense fallback={null}>
+          <ExpenseSheet
+            open
+            onClose={() => setSheet(null)}
+            onSaved={sheet.onSaved}
+            detail={detail}
+            editing={sheet.editing}
+            initialScan={sheet.scan ?? null}
+          />
+        </Suspense>
       )}
     </main>
   )

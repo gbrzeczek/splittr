@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes } from '../../lib/router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Amount, ToastProvider } from '../../components/ui'
 import type { Expense, Group, Member, Settlement } from '../../db/types'

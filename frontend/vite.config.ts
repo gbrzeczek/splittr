@@ -1,10 +1,43 @@
+import { readFileSync } from 'node:fs'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
+import type { Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
 import { VitePWA } from 'vite-plugin-pwa'
 
+// The launch mark painted before any JS runs (index.html) and by <LaunchShell />
+// comes from one source — the app icon — and the launch background from the
+// --bg design token, so the static and React shells can't drift apart.
+function launchShell(): Plugin {
+  const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8')
+  const mark = () => read('./public/icons/icon.svg').replace(/>\s+</g, '><').trim()
+  const bg = () => {
+    const css = read('./src/styles/tokens.css')
+    const values = [...css.matchAll(/--bg:\s*([^;]+);/g)].map((m) => m[1].trim())
+    if (values.length < 2) throw new Error('launchShell: expected light and dark --bg tokens in tokens.css')
+    return { light: values[0], dark: values[1] }
+  }
+  const id = 'virtual:launch-mark'
+  return {
+    name: 'splittr-launch-shell',
+    resolveId: (source) => (source === id ? `\0${id}` : undefined),
+    load: (resolved) => (resolved === `\0${id}` ? `export default ${JSON.stringify(mark())}` : undefined),
+    transformIndexHtml: {
+      order: 'pre',
+      handler: (html) => {
+        const { light, dark } = bg()
+        return html
+          .replace('<!--launch-mark-->', mark().replace('<svg ', '<svg class="launch-mark" '))
+          .replaceAll('__LAUNCH_BG_LIGHT__', light)
+          .replaceAll('__LAUNCH_BG_DARK__', dark)
+      },
+    },
+  }
+}
+
 export default defineConfig({
   plugins: [
+    launchShell(),
     react(),
     tailwindcss(),
     VitePWA({
@@ -32,8 +65,10 @@ export default defineConfig({
       },
       injectManifest: {
         // App shell, styles, self-hosted Inter and icons are precached so the
-        // app opens and renders offline (DESIGN.md §3).
+        // app opens and renders offline (DESIGN.md §3). Native iOS splash PNGs
+        // are cached by iOS at Add-to-Home-Screen time and excluded from SW.
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        globIgnores: ['icons/splash-*.png'],
       },
       devOptions: { enabled: false },
     }),

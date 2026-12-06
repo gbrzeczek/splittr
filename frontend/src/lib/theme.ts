@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 
 // Appearance override (DESIGN.md §2.5): stored per device, applied as
-// data-theme on <html>. public/theme-init.js applies it before first paint.
+// data-theme on <html>. An inline script in index.html applies it before first paint.
 
 export type ThemeChoice = 'system' | 'light' | 'dark'
 const KEY = 'splittr.theme'

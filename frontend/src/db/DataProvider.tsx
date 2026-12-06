@@ -1,88 +1,72 @@
-import { useLiveQuery } from 'dexie-react-hooks'
-import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react'
-import { useNavigate } from 'react-router'
-import { useToast } from '../components/ui'
+import { useEffect, useState, type ComponentType, type ReactNode } from 'react'
+import { useToast } from '../components/ui/Toast'
 import { useAuth } from '../features/auth/AuthProvider'
-import { startPush } from '../lib/push'
-import { clearDbCache, dbCache } from './cache'
-import { SplittrDB, dbName } from './database'
-import { SyncEngine, type SyncStatus } from './sync'
+import { loadOnce, loadWithRetry } from '../lib/preload'
+import { useNavigate } from '../lib/router'
+import { DataContext, SyncStatusContext, type DataValue, type FullSyncStatus } from './DataContext'
+import type { DataRuntimeProps } from './DataRuntime'
 
-interface DataValue {
-  db: SplittrDB
-  engine: SyncEngine
+export { useData, useOptionalData, useSyncStatus } from './DataContext'
+
+type RuntimeComponent = ComponentType<DataRuntimeProps>
+
+const runtime = loadOnce<RuntimeComponent>(() => import('./DataRuntime').then((m) => m.DataRuntime))
+
+export function loadDataRuntime(): Promise<RuntimeComponent> {
+  return runtime.get()
 }
 
-const DataContext = createContext<DataValue | null>(null)
+const initialSyncStatus = (): FullSyncStatus => ({
+  online: typeof navigator === 'undefined' ? true : navigator.onLine,
+  syncing: false,
+  queued: 0,
+})
 
 /**
- * Opens the signed-in account's local database and runs its sync engine.
- * Renders children either way; screens that need data use useData().
+ * Lazily loads the IndexedDB + SyncEngine runtime after Frame 1 so Dexie,
+ * sync, mutations, and ledger stay out of the cold-start entry bundle.
+ * Never remounts children when the runtime becomes ready.
  */
 export function DataProvider({ children }: { children: ReactNode }) {
   const { me, setMe } = useAuth()
   const toast = useToast()
-  const userId = me?.id
-  // The engine outlives renders; keep the latest navigate in a ref.
   const navigate = useNavigate()
-  const nav = useRef(navigate)
-  nav.current = navigate
-  const value = useMemo<DataValue | null>(() => {
-    if (!userId) return null
-    const db = new SplittrDB(dbName(userId))
-    const engine = new SyncEngine(db, {
-      onConflict: (c) =>
-        toast({
-          message: `${c.by} edited this while you were offline. Their version is kept in the history.`,
-          action: c.groupId ? { label: 'View', onClick: () => nav.current(`/groups/${c.groupId}/activity?entity=${c.entityId}`) } : undefined,
-        }),
-      onRejected: (message) => toast({ message: `A change wasn't saved: ${message}` }),
-      onSignedOut: () => setMe(null),
-    })
-    return { db, engine }
-  }, [userId, toast, setMe]) // toast and setMe are stable
+  const userId = me?.id
+  const [Runtime, setRuntime] = useState<RuntimeComponent | null>(() => runtime.cached())
+  const [value, setValue] = useState<DataValue | null>(null)
+  const [syncStatus, setSyncStatus] = useState<FullSyncStatus>(initialSyncStatus)
+  // The status belongs to the account's engine: don't show the previous
+  // account's queue while the next one's runtime starts.
+  const [statusUser, setStatusUser] = useState(userId)
+  if (statusUser !== userId) {
+    setStatusUser(userId)
+    setSyncStatus(initialSyncStatus())
+  }
 
   useEffect(() => {
-    if (!value) return
-    value.engine.start()
-    return () => {
-      value.engine.stop()
-      clearDbCache(value.db)
-      value.db.close()
+    if (!userId) {
+      setValue(null)
+      return
     }
-  }, [value])
+    if (Runtime) return
+    return loadWithRetry(loadDataRuntime, (C) => setRuntime(() => C))
+  }, [userId, Runtime])
 
-  // Web Push: re-register this device when notifications are allowed.
-  useEffect(() => {
-    if (value) startPush()
-  }, [value])
-
-  return <DataContext.Provider value={value}>{children}</DataContext.Provider>
-}
-
-/** The local database and sync engine; only inside signed-in screens. */
-export function useData(): DataValue {
-  const v = useContext(DataContext)
-  if (!v) throw new Error('useData without a signed-in account')
-  return v
-}
-
-export function useOptionalData(): DataValue | null {
-  return useContext(DataContext)
-}
-
-export function useSyncStatus(): SyncStatus & { queued: number } {
-  const { db, engine } = useData()
-  const status = useSyncExternalStore(engine.subscribe, engine.getStatus, engine.getStatus)
-  const cache = dbCache(db)
-  const queued = useLiveQuery(
-    async () => {
-      const count = await db.outbox.count()
-      cache.outboxCount = count
-      return count
-    },
-    [db],
-    cache.outboxCount ?? 0,
+  return (
+    <DataContext.Provider value={value}>
+      <SyncStatusContext.Provider value={syncStatus}>
+        {userId && Runtime && (
+          <Runtime
+            userId={userId}
+            toast={toast}
+            navigate={navigate}
+            setMe={setMe}
+            onReady={setValue}
+            onSyncStatus={setSyncStatus}
+          />
+        )}
+        {children}
+      </SyncStatusContext.Provider>
+    </DataContext.Provider>
   )
-  return { ...status, queued }
 }

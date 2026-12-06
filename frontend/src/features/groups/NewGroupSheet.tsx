@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router'
+import { useNavigate } from '../../lib/router'
 import { Button, Sheet } from '../../components/ui'
 import { useData } from '../../db/DataProvider'
 import { createGroup } from '../../db/mutations'

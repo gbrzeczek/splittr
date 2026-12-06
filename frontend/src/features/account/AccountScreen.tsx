@@ -1,6 +1,6 @@
 import { FileInput, Fingerprint, KeyRound, LogOut, MonitorSmartphone, Plus, Trash2, Wallet, X } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router'
+import { useNavigate } from '../../lib/router'
 import {
   Avatar,
   Button,

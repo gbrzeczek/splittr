@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Link } from '../../lib/router'
 
 /** Shared frame for signed-out screens: brand header, then the form card. */
 export function AuthLayout({ title, subtitle, children, footer }: {

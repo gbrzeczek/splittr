@@ -1,9 +1,10 @@
 import 'fake-indexeddb/auto'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes } from '../../lib/router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '../../components/ui'
-import { clearDbCache, dbCache, getCachedPhotoUrl } from '../../db/cache'
+import { clearDbCache, clearPersistedGroups, dbCache, getCachedPhotoUrl } from '../../db/cache'
+import { flushPersistedSnapshots, readPersistedGroup, writePersistedGroup } from '../../db/snapshots'
 import { SplittrDB } from '../../db/database'
 import { addGhost, createExpense, createGroup, setGroupDeleted } from '../../db/mutations'
 import { uuidv7 } from '../../db/uuid'
@@ -14,6 +15,7 @@ let testDb: SplittrDB
 
 vi.mock('../../db/DataProvider', () => ({
   useData: () => ({ db: testDb, engine: {} }),
+  useOptionalData: () => ({ db: testDb, engine: {} }),
   useSyncStatus: () => ({ online: true, syncing: false, queued: 0 }),
 }))
 
@@ -37,6 +39,7 @@ const origCreateObjectURL = URL.createObjectURL
 const origRevokeObjectURL = URL.revokeObjectURL
 
 beforeEach(async () => {
+  clearPersistedGroups()
   testDb = new SplittrDB(`nav-test-${uuidv7()}`)
   await testDb.open()
   createObjectURL.mockClear()
@@ -48,6 +51,7 @@ beforeEach(async () => {
 afterEach(async () => {
   cleanup()
   clearDbCache(testDb)
+  clearPersistedGroups()
   URL.createObjectURL = origCreateObjectURL
   URL.revokeObjectURL = origRevokeObjectURL
   await testDb.delete()
@@ -155,6 +159,46 @@ describe('Groups <-> Group navigation smoothness', () => {
     clearDbCache(testDb)
     expect(revokeObjectURL).toHaveBeenCalledWith(cachedSrc)
     expect(dbCache(testDb).photos.size).toBe(0)
+  })
+
+  it('renders GroupsScreen synchronously on frame 1 of a cold relaunch using the persisted snapshot', async () => {
+    await seedTrip()
+    const first = renderApp('/')
+    await screen.findByRole('link', { name: /Lisbon/ })
+    // Backgrounding the app flushes coalesced snapshot writes.
+    flushPersistedSnapshots()
+    first.unmount()
+
+    // Simulate a cold PWA relaunch: clear all in-memory caches, keeping only localStorage + IndexedDB.
+    clearDbCache(testDb)
+    renderApp('/')
+
+    // The group row and its balance are painted immediately on Frame 1 before IndexedDB resolves.
+    const row = screen.getByRole('link', { name: /Lisbon/ })
+    expect(row.textContent).toContain('owed to you')
+  })
+
+  it('renders GroupScreen and recent expenses synchronously on Frame 1 of a cold notification deep-link', async () => {
+    const { groupId } = await seedTrip()
+    const first = renderApp(`/groups/${groupId}/expenses`)
+    await screen.findByText('Pastel de nata')
+    flushPersistedSnapshots()
+    first.unmount()
+
+    // Simulate a cold deep-link launch: clear in-memory caches while keeping localStorage + IndexedDB.
+    clearDbCache(testDb)
+    renderApp(`/groups/${groupId}/expenses`)
+
+    // Header, HeroCard, and expense feed paint immediately on Frame 1 before IndexedDB resolves.
+    expect(screen.getByRole('heading', { level: 1, name: 'Lisbon' })).toBeTruthy()
+    expect(screen.getByLabelText('Spent by me')).toBeTruthy()
+    expect(screen.getByText('Pastel de nata')).toBeTruthy()
+
+    // A partial write (e.g. useGroup resolving before useGroupLedger) preserves the persisted ledger.
+    const snap = readPersistedGroup('u-ana', groupId)!
+    expect(snap.ledger?.expenses).toHaveLength(1)
+    writePersistedGroup('u-ana', { ...snap.detail, pending: new Set() }, undefined, undefined)
+    expect(readPersistedGroup('u-ana', groupId)?.ledger?.expenses).toHaveLength(1)
   })
 
   it('evicts cached group detail when the group is deleted', async () => {

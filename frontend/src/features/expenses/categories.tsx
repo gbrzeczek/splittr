@@ -23,9 +23,10 @@ import {
   Wifi,
   type LucideIcon,
 } from 'lucide-react'
-import { dbCache } from '../../db/cache'
+import { dbCache, readPersistedGroup, writePersistedGroup } from '../../db/cache'
 import { useData } from '../../db/DataProvider'
 import type { Category } from '../../db/types'
+import { useAuth } from '../auth/AuthProvider'
 
 // Categories (DESIGN.md §2.4): 8 built-ins with fixed ids (seeded on the
 // server too) plus custom group categories, which pick an icon from the
@@ -89,15 +90,19 @@ export function categoryViews(custom: readonly Category[]): CategoryView[] {
 /** Built-in and custom categories of a group (deleted ones included, flagged). */
 export function useCategories(groupId: string): CategoryView[] {
   const { db } = useData()
+  const { me } = useAuth()
+  const meId = me?.id ?? ''
   const cache = dbCache(db)
-  const cached = cache.categories.get(groupId)
+  const cached = cache.categories.get(groupId) ?? (meId ? readPersistedGroup(meId, groupId)?.categories : undefined)
   const res = useLiveQuery(
     async () => {
       const list = await db.categories.where('group_id').equals(groupId).toArray()
       cache.categories.set(groupId, list)
+      const detail = meId ? cache.groupDetail.get(`${meId}:${groupId}`) : undefined
+      if (meId && detail) writePersistedGroup(meId, detail, cache.groupLedger.get(groupId), list)
       return { groupId, list }
     },
-    [db, groupId],
+    [db, groupId, meId],
     cached ? { groupId, list: cached } : { groupId, list: [] },
   )
   const custom = res.groupId === groupId ? res.list : (cached ?? [])

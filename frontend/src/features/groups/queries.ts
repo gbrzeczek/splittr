@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { dbCache } from '../../db/cache'
+import { dbCache, readPersistedGroup, readPersistedGroups, writePersistedGroup, writePersistedGroups } from '../../db/cache'
 import { useData } from '../../db/DataProvider'
 import type { SplittrDB } from '../../db/database'
 import { defaultPrefs } from '../../db/mutations'
@@ -167,11 +167,14 @@ export function useMyGroups(): GroupSummary[] | undefined {
       }
 
       const sorted = sortGroups(out, expenses, settlements)
-      if (meId) cache.myGroups.set(meId, sorted)
+      if (meId) {
+        cache.myGroups.set(meId, sorted)
+        writePersistedGroups(meId, sorted)
+      }
       return sorted
     },
     [db, meId],
-    meId ? cache.myGroups.get(meId) : undefined,
+    meId ? (cache.myGroups.get(meId) ?? readPersistedGroups(meId)) : undefined,
   )
 }
 
@@ -194,7 +197,10 @@ export function useGroup(groupId: string): GroupDetail | null | undefined {
   const meId = me?.id ?? ''
   const cache = dbCache(db)
   const key = `${meId}:${groupId}`
-  const cached = meId ? cache.groupDetail.get(key) : undefined
+  const persisted = meId && !cache.groupDetail.has(key) ? readPersistedGroup(meId, groupId) : undefined
+  const cached = meId
+    ? (cache.groupDetail.get(key) ?? (persisted ? { ...persisted.detail, pending: new Set<string>() } : undefined))
+    : undefined
   const res = useLiveQuery(
     async () => {
       const [group, rawMembers, outbox, rawPrefs] = await Promise.all([
@@ -216,7 +222,10 @@ export function useGroup(groupId: string): GroupDetail | null | undefined {
       const pending = new Set(outbox.map((e) => e.entity_id))
       const prefs = rawPrefs ?? defaultPrefs(groupId)
       const detail: GroupDetail = { group, members, me: mine, active: members.filter(isActiveMember), pending, prefs }
-      if (meId) cache.groupDetail.set(key, detail)
+      if (meId) {
+        cache.groupDetail.set(key, detail)
+        writePersistedGroup(meId, detail, cache.groupLedger.get(groupId), cache.categories.get(groupId))
+      }
       return { key, value: detail }
     },
     [db, groupId, meId],

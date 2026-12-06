@@ -1,6 +1,6 @@
 import { Copy, Eye, Link2Off, ReceiptText } from 'lucide-react'
 import { lazy, Suspense, useEffect, useState } from 'react'
-import { Navigate, Route, Routes, useParams } from 'react-router'
+import { Navigate, Route, Routes, useParams } from '../../lib/router'
 import { Amount, Avatar, EmptyState, ListGroup, ListRow, NavBar, SegmentedControl, SyncPill, TabBar, groupTabs, useToast } from '../../components/ui'
 import type { Category, Expense, PaymentHandle, Settlement } from '../../db/types'
 import type { CurrencyLedger } from '../../ledger'

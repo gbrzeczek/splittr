@@ -3,6 +3,7 @@
 // on the server, and renders the same in iOS Safari. Always the light
 // theme: colors are read from the design tokens under `.theme-light`.
 
+import '@fontsource-variable/inter'
 import { formatAmount } from '../../lib/money'
 import { avatarColorIndex } from '../../lib/hash'
 import { drawQuilt } from '../../lib/quilt'

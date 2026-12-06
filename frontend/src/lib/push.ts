@@ -40,19 +40,28 @@ export function pushSupported(): boolean {
 
 const deviceOff = () => read(PREF) === 'off'
 
+let inflightConfig: Promise<PushConfig> | null = null
+
 /** The server's push config; cached so the settings screen works offline. */
-async function config(): Promise<PushConfig> {
-  try {
-    const c = await api<PushConfig>('GET', '/api/push/config')
-    store(CONFIG, JSON.stringify(c))
-    return c
-  } catch {
-    try {
-      return JSON.parse(read(CONFIG) ?? '') as PushConfig
-    } catch {
-      return { enabled: false }
-    }
+function config(): Promise<PushConfig> {
+  if (!inflightConfig) {
+    inflightConfig = (async () => {
+      try {
+        const c = await api<PushConfig>('GET', '/api/push/config')
+        store(CONFIG, JSON.stringify(c))
+        return c
+      } catch {
+        try {
+          return JSON.parse(read(CONFIG) ?? '') as PushConfig
+        } catch {
+          return { enabled: false }
+        }
+      }
+    })().finally(() => {
+      inflightConfig = null
+    })
   }
+  return inflightConfig
 }
 
 function keyBytes(b64url: string): Uint8Array<ArrayBuffer> {

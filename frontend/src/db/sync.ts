@@ -1,7 +1,7 @@
 import { ApiError, api } from '../lib/api'
 import type { SplittrDB } from './database'
-import { applyMutation, outboxEvents, type Entity } from './mutations'
-import type { Attachment, Category, EntityType, Expense, FxTable, Group, Member, MemberPrefs, OutboxEntry, RecurringRule, Settlement } from './types'
+import { PENDING_BLOBS_META_KEY, applyMutation, outboxEvents, untrackPendingBlobs, type Entity } from './mutations'
+import type { Attachment, AttachmentBlob, Category, EntityType, Expense, FxTable, Group, Member, MemberPrefs, OutboxEntry, RecurringRule, Settlement } from './types'
 
 // Sync engine (SPEC §5.1): pushes the outbox, then pulls deltas by seq.
 // Server copies are rebased under still-queued local edits, so the screen
@@ -67,12 +67,14 @@ function isOffline(e: unknown) {
 
 /** Removes a group and everything local that belongs to it. */
 export async function purgeGroup(db: SplittrDB, groupId: string) {
+  const blobIds = (await db.blobs.where('group_id').equals(groupId).primaryKeys()) as string[]
   await db.groups.delete(groupId)
   await db.photos.delete(groupId)
   await db.prefs.delete(groupId)
   for (const t of [db.members, db.outbox, db.expenses, db.settlements, db.categories, db.recurring, db.attachments, db.blobs]) {
     await (t as typeof db.members).where('group_id').equals(groupId).delete()
   }
+  await untrackPendingBlobs(db, blobIds)
 }
 
 /**
@@ -87,7 +89,10 @@ export async function reconcile(db: SplittrDB, type: EntityType, id: string, ser
     if (type === 'group') await purgeGroup(db, id)
     else {
       await table.delete(id)
-      if (type === 'attachment') await db.blobs.delete(id)
+      if (type === 'attachment') {
+        await db.blobs.delete(id)
+        await untrackPendingBlobs(db, [id])
+      }
     }
     return
   }
@@ -176,12 +181,27 @@ export class SyncEngine {
       this.closeEvents()
     })
     on(document, 'visibilitychange', () => {
-      if (document.visibilityState === 'visible') this.syncSoon(0)
+      if (document.visibilityState !== 'visible') return
+      // Also (re)opens the stream if it was never started (launched hidden:
+      // rAF doesn't fire in background documents) or was dropped meanwhile.
+      this.connectEvents()
+      this.syncSoon(0)
     })
     const fallback = setInterval(() => document.visibilityState === 'visible' && this.syncSoon(0), FALLBACK_PULL)
     this.cleanups.push(() => clearInterval(fallback))
-    this.connectEvents()
-    this.syncSoon(0)
+    // Defer the initial SSE connection and sync round until after first paint
+    // so cold opens don't contend with the initial render and IndexedDB read.
+    const kickoff = () => {
+      if (this.stopped) return
+      this.connectEvents()
+      this.syncSoon(50)
+    }
+    if (typeof requestAnimationFrame === 'function') {
+      const raf = requestAnimationFrame(kickoff)
+      this.cleanups.push(() => cancelAnimationFrame(raf))
+    } else {
+      kickoff()
+    }
   }
 
   stop() {
@@ -295,7 +315,30 @@ export class SyncEngine {
    */
   private async upload() {
     const db = this.db
-    const queued = await db.blobs.filter((b) => b.pending).toArray()
+    // Fast path: avoid acquiring an exclusive rw lock on db.blobs when nothing is pending.
+    const fastMeta = await db.meta.get(PENDING_BLOBS_META_KEY)
+    if (Array.isArray(fastMeta?.value) && fastMeta.value.length === 0) return
+
+    // Read and repair the index atomically so an id tracked concurrently by
+    // addAttachment can't be overwritten by a stale write-back.
+    const queued = await db.transaction('rw', db.meta, db.blobs, async (): Promise<AttachmentBlob[]> => {
+      const meta = await db.meta.get(PENDING_BLOBS_META_KEY)
+      if (Array.isArray(meta?.value)) {
+        const ids = meta.value as string[]
+        if (ids.length === 0) return []
+        const rows = await db.blobs.bulkGet(ids)
+        const live = rows.filter((b): b is AttachmentBlob => !!b && b.pending)
+        if (live.length !== ids.length) {
+          const liveIds = new Set(live.map((b) => b.id))
+          await untrackPendingBlobs(db, ids.filter((id) => !liveIds.has(id)))
+        }
+        return live
+      }
+      // One-time backfill for databases created before pending_blobs tracking.
+      const all = await db.blobs.filter((b) => b.pending).toArray()
+      await db.meta.put({ key: PENDING_BLOBS_META_KEY, value: all.map((b) => b.id) })
+      return all
+    })
     for (const b of queued) {
       // The expense itself hasn't been pushed (e.g. rejected batch): wait.
       if (await db.outbox.where('entity_id').equals(b.expense_id).count()) continue
@@ -322,6 +365,7 @@ export class SyncEngine {
           await db.attachments.delete(b.id)
           await db.blobs.delete(b.id)
         }
+        await untrackPendingBlobs(db, [b.id])
       })
       if (!res.ok) {
         const msg = data && 'error' in data ? data.error?.message : undefined

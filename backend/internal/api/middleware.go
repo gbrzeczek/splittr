@@ -124,7 +124,12 @@ func recoverer(log *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
-const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+// Inline script hash authorizes the theme-init snippet in frontend/index.html
+// so theme and theme-color apply before first paint without an external
+// parser-blocking request or 'unsafe-inline'.
+const themeInitScriptHash = "'sha256-T/w8sxTpKpCaYTqv2AoR/X6G0a3ZodLC9iyFzvaXTiM='"
+
+const contentSecurityPolicy = "default-src 'self'; script-src 'self' " + themeInitScriptHash + "; style-src 'self' 'unsafe-inline'; " +
 	"img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; " +
 	"object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 

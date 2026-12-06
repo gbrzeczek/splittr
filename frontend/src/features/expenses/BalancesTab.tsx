@@ -1,6 +1,6 @@
 import { ArrowRight, Copy, HandCoins, Users } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { Link } from '../../lib/router'
 import { Amount, Avatar, Button, EmptyState, ListGroup, ListRow, useToast } from '../../components/ui'
 import type { Member, PaymentHandle } from '../../db/types'
 import type { Transfer } from '../../ledger'
