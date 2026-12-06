@@ -1,6 +1,6 @@
 import { Link2Off } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useNavigate, useParams } from '../../lib/router'
 import { Avatar, Button, EmptyState } from '../../components/ui'
 import { useOptionalData } from '../../db/DataProvider'
 import { ApiError, api } from '../../lib/api'

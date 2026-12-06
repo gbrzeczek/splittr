@@ -1,6 +1,6 @@
 import { ArrowLeftRight, ChartColumn, Ellipsis, Plus, ReceiptText, type LucideIcon } from 'lucide-react'
 import { useEffect } from 'react'
-import { NavLink } from 'react-router'
+import { NavLink } from '../../lib/router'
 import { chrome, useAnySheetOpen } from '../../lib/chrome'
 import { cx } from './cx'
 
@@ -24,7 +24,7 @@ export const groupTabs = (base: string): Tab[] => [
  * Floating glass tab bar: Expenses · Balances · [+] · Charts · More. Without
  * `onAdd` (Guest View) the centre slot is omitted.
  */
-export function TabBar({ tabs, onAdd }: { tabs: Tab[]; onAdd?: () => void }) {
+export function TabBar({ tabs, onAdd, onAddPrefetch }: { tabs: Tab[]; onAdd?: () => void; onAddPrefetch?: () => void }) {
   useEffect(() => {
     chrome.tabBarMounted()
     return () => chrome.tabBarUnmounted()
@@ -45,7 +45,7 @@ export function TabBar({ tabs, onAdd }: { tabs: Tab[]; onAdd?: () => void }) {
       {left.map((t) => (
         <TabLink key={t.to} tab={t} />
       ))}
-      {onAdd && <AddButton onClick={onAdd} />}
+      {onAdd && <AddButton onClick={onAdd} onPrefetch={onAddPrefetch} />}
       {right.map((t) => (
         <TabLink key={t.to} tab={t} />
       ))}
@@ -75,7 +75,7 @@ function TabLink({ tab }: { tab: Tab }) {
 }
 
 /** 44px accent circle in the tab bar's centre slot (DESIGN.md §6.2). */
-export function AddButton({ onClick }: { onClick: () => void }) {
+export function AddButton({ onClick, onPrefetch }: { onClick: () => void; onPrefetch?: () => void }) {
   const hidden = useAnySheetOpen()
   if (hidden) return <span aria-hidden />
   return (
@@ -83,6 +83,9 @@ export function AddButton({ onClick }: { onClick: () => void }) {
       <button
         type="button"
         onClick={onClick}
+        onPointerDown={onPrefetch}
+        onMouseEnter={onPrefetch}
+        onFocus={onPrefetch}
         aria-label="Add expense"
         className={cx(
           'flex size-11 items-center justify-center rounded-full bg-accent text-on-accent',

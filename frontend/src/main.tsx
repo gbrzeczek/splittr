@@ -1,8 +1,6 @@
-import '@fontsource-variable/inter'
 import './styles/index.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { registerSW } from 'virtual:pwa-register'
 import { App } from './App'
 import { installChunkErrorRecovery } from './lib/recovery'
 import { initTheme } from './lib/theme'
@@ -17,8 +15,15 @@ createRoot(document.getElementById('root')!).render(
 )
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  // New versions install in the background and wait until the PWA is closed
-  // and reopened (no unconditional skipWaiting in sw.ts), so an open session
-  // keeps its matching precached chunks and never loses form input.
-  registerSW({ immediate: true })
+  // Defer workbox-window loading and SW registration/update checks until after
+  // initial page load so cold opens aren't delayed. New versions install in the
+  // background and wait until relaunch (no unconditional skipWaiting in sw.ts).
+  const register = () => {
+    void import('virtual:pwa-register').then(({ registerSW }) => registerSW({ immediate: true }))
+  }
+  if (document.readyState === 'complete') {
+    window.setTimeout(register, 0)
+  } else {
+    window.addEventListener('load', register, { once: true })
+  }
 }

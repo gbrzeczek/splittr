@@ -42,9 +42,11 @@ it('keeps the cached account when offline', async () => {
 
 it('signs out when the server says the session is gone', async () => {
   localStorage.setItem('splittr.me', JSON.stringify(ana))
+  localStorage.setItem('splittr.groups.v1', JSON.stringify({ userId: ana.id, groups: [] }))
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 401 }))
   render(<AuthProvider><Probe /></AuthProvider>)
   await act(async () => {})
   expect(screen.getByTestId('me').textContent).toBe('signed-out')
   expect(localStorage.getItem('splittr.me')).toBeNull()
+  expect(localStorage.getItem('splittr.groups.v1')).toBeNull()
 })

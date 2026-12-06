@@ -1,7 +1,8 @@
 import { RefreshCw, TriangleAlert } from 'lucide-react'
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { isChunkLoadError, reloadApp, tryAutoReloadForChunkError } from '../lib/recovery'
-import { Button, EmptyState } from './ui'
+import { Button } from './ui/Button'
+import { EmptyState } from './ui/EmptyState'
 
 interface Props {
   children: ReactNode

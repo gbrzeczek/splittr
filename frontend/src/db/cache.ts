@@ -3,6 +3,15 @@ import type { GroupDetail, GroupSummary } from '../features/groups/queries'
 import type { SplittrDB } from './database'
 import type { Category, FxTable, PhotoBlob } from './types'
 
+export {
+  clearPersistedGroups,
+  readPersistedGroup,
+  readPersistedGroups,
+  writePersistedGroup,
+  writePersistedGroups,
+  type PersistedGroupSnapshot,
+} from './snapshots'
+
 export interface CachedPhoto {
   photo: string
   url: string

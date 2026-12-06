@@ -444,6 +444,28 @@ export function setRecurringDeleted(db: SplittrDB, r: RecurringRule, deleted: bo
 
 // --- Attachments --------------------------------------------------------------
 
+export const PENDING_BLOBS_META_KEY = 'pending_blobs'
+
+/** Adds a blob id to the pending-upload meta index (if initialized). */
+export async function trackPendingBlob(db: SplittrDB, id: string): Promise<void> {
+  const row = await db.meta.get(PENDING_BLOBS_META_KEY)
+  if (!Array.isArray(row?.value)) return
+  const list = row.value as string[]
+  if (!list.includes(id)) await db.meta.put({ key: PENDING_BLOBS_META_KEY, value: [...list, id] })
+}
+
+/** Removes one or more blob ids from the pending-upload meta index (if initialized). */
+export async function untrackPendingBlobs(db: SplittrDB, ids: ReadonlyArray<string>): Promise<void> {
+  if (ids.length === 0) return
+  const row = await db.meta.get(PENDING_BLOBS_META_KEY)
+  if (!Array.isArray(row?.value)) return
+  const drop = new Set(ids)
+  const next = (row.value as string[]).filter((id) => !drop.has(id))
+  if (next.length !== (row.value as string[]).length) {
+    await db.meta.put({ key: PENDING_BLOBS_META_KEY, value: next })
+  }
+}
+
 /**
  * Attaches a (compressed) photo to an expense. It's stored on the device at
  * once and uploaded by the sync engine when online (after the expense
@@ -465,6 +487,7 @@ export async function addAttachment(db: SplittrDB, x: Pick<Expense, 'id' | 'grou
       deleted_at: null,
     })
     await db.blobs.put({ id, group_id: x.group_id, expense_id: x.id, blob, pending: true })
+    await trackPendingBlob(db, id)
   })
   outboxEvents.dispatchEvent(new Event('queued'))
   return id
@@ -476,6 +499,7 @@ export async function deleteAttachment(db: SplittrDB, a: Attachment): Promise<vo
     await db.transaction('rw', db.syncTables, async () => {
       await db.attachments.delete(a.id)
       await db.blobs.delete(a.id)
+      await untrackPendingBlobs(db, [a.id])
     })
     return
   }

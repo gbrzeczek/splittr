@@ -1,4 +1,4 @@
-import { minorUnits } from '../ledger'
+import { minorUnits } from '../ledger/currency'
 
 // Money display built from integer minor units with string operations only
 // (DESIGN.md §11.5, AGENTS.md rule 3): the integer is turned into an exact

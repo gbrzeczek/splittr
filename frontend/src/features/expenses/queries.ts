@@ -1,9 +1,10 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState } from 'react'
-import { dbCache } from '../../db/cache'
+import { dbCache, readPersistedGroup, writePersistedGroup } from '../../db/cache'
 import { useData } from '../../db/DataProvider'
 import { fxTable } from '../../db/sync'
 import type { Attachment, Expense, FxTable, RecurringRule, Settlement } from '../../db/types'
+import { useAuth } from '../auth/AuthProvider'
 
 export interface GroupLedger {
   expenses: Expense[]
@@ -15,8 +16,10 @@ export interface GroupLedger {
 /** A group's expenses, settlements, attachments and recurring rules, live. */
 export function useGroupLedger(groupId: string): GroupLedger | undefined {
   const { db } = useData()
+  const { me } = useAuth()
+  const meId = me?.id ?? ''
   const cache = dbCache(db)
-  const cached = cache.groupLedger.get(groupId)
+  const cached = cache.groupLedger.get(groupId) ?? (meId ? readPersistedGroup(meId, groupId)?.ledger : undefined)
   const res = useLiveQuery(
     async () => {
       const [expenses, settlements, attachments, recurring] = await Promise.all([
@@ -27,9 +30,11 @@ export function useGroupLedger(groupId: string): GroupLedger | undefined {
       ])
       const ledger: GroupLedger = { expenses, settlements, attachments, recurring }
       cache.groupLedger.set(groupId, ledger)
+      const detail = meId ? cache.groupDetail.get(`${meId}:${groupId}`) : undefined
+      if (meId && detail) writePersistedGroup(meId, detail, ledger, cache.categories.get(groupId))
       return { groupId, ledger }
     },
-    [db, groupId],
+    [db, groupId, meId],
     cached ? { groupId, ledger: cached } : undefined,
   )
   if (!res || res.groupId !== groupId) return cached

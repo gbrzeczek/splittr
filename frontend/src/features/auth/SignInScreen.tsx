@@ -1,6 +1,6 @@
 import { Fingerprint } from 'lucide-react'
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { Link, useNavigate } from '../../lib/router'
 import { Button, TextField } from '../../components/ui'
 import { api, type Me } from '../../lib/api'
 import { inviteTokenFromReturnPath, returnPath } from '../../lib/returnPath'

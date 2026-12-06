@@ -1,11 +1,13 @@
 import { Bell, Eye, FileInput, FileSpreadsheet, History, Image, ImagePlus, Link2, LogOut, Mail, Repeat, Tags, Trash2, UserCheck, UserPlus, Users } from 'lucide-react'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useNavigate, useSearchParams } from '../../lib/router'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ActivitySheet } from '../expenses/ActivityTab'
-import { CategoriesSheet, RecurringSheet } from '../expenses/ManageSheets'
-import { SummaryCardSheet, exportCsv } from '../exports/ExportSheets'
-import { SplitwiseImportSheet } from '../imports/ImportSheet'
+
+const ActivitySheet = lazy(() => import('../expenses/ActivityTab').then((m) => ({ default: m.ActivitySheet })))
+const CategoriesSheet = lazy(() => import('../expenses/ManageSheets').then((m) => ({ default: m.CategoriesSheet })))
+const RecurringSheet = lazy(() => import('../expenses/ManageSheets').then((m) => ({ default: m.RecurringSheet })))
+const SummaryCardSheet = lazy(() => import('../exports/ExportSheets').then((m) => ({ default: m.SummaryCardSheet })))
+const SplitwiseImportSheet = lazy(() => import('../imports/ImportSheet').then((m) => ({ default: m.SplitwiseImportSheet })))
 import {
   Amount,
   Avatar,
@@ -243,6 +245,7 @@ export function GroupMoreTab({ detail, openActivity = false }: { detail: GroupDe
           subtitle="Every expense with its split, and payments"
           onClick={async () => {
             try {
+              const { exportCsv } = await import('../exports/ExportSheets')
               const msg = await exportCsv(db, detail)
               if (msg) toast({ message: msg })
             } catch (e) {
@@ -360,22 +363,24 @@ export function GroupMoreTab({ detail, openActivity = false }: { detail: GroupDe
         )}
       </div>
 
-      {open?.kind === 'categories' && <CategoriesSheet open onClose={close} groupId={group.id} />}
-      {open?.kind === 'recurring' && <RecurringSheet open onClose={close} detail={detail} />}
-      {open?.kind === 'activity' && (
-        <ActivitySheet
-          open
-          onClose={close}
-          detail={detail}
-          entity={open.entity}
-          onShowAll={() => {
-            setOpen({ kind: 'activity', entity: null })
-            if (params.has('entity')) setParams({}, { replace: true })
-          }}
-        />
-      )}
-      {open?.kind === 'card' && <SummaryCardSheet open onClose={close} detail={detail} />}
-      {open?.kind === 'import' && <SplitwiseImportSheet open onClose={close} detail={detail} />}
+      <Suspense fallback={null}>
+        {open?.kind === 'categories' && <CategoriesSheet open onClose={close} groupId={group.id} />}
+        {open?.kind === 'recurring' && <RecurringSheet open onClose={close} detail={detail} />}
+        {open?.kind === 'activity' && (
+          <ActivitySheet
+            open
+            onClose={close}
+            detail={detail}
+            entity={open.entity}
+            onShowAll={() => {
+              setOpen({ kind: 'activity', entity: null })
+              if (params.has('entity')) setParams({}, { replace: true })
+            }}
+          />
+        )}
+        {open?.kind === 'card' && <SummaryCardSheet open onClose={close} detail={detail} />}
+        {open?.kind === 'import' && <SplitwiseImportSheet open onClose={close} detail={detail} />}
+      </Suspense>
       {open?.kind === 'settings' && <SettingsSheet open onClose={close} detail={detail} onError={fail} />}
       {open?.kind === 'split' && <SplitSheet open onClose={close} detail={detail} />}
       {open?.kind === 'add-ghost' && <AddGhostSheet open onClose={close} groupId={group.id} />}

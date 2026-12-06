@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Dexie } from 'dexie'
-import { dbName } from '../../db/database'
+import { clearPersistedGroups } from '../../db/snapshots'
 import { ApiError, api, type Me } from '../../lib/api'
 
 // The signed-in account is cached on the device so the app opens signed in
@@ -50,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const setMe = useCallback((next: Me | null) => {
     generation.current++
     writeCache(next)
+    if (!next) clearPersistedGroups()
     setMeState(next)
   }, [])
 
@@ -80,7 +80,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (opts?.all) throw e
       }
       setMe(null)
-      if (id) await Dexie.delete(dbName(id)).catch(() => {})
+      if (id && typeof indexedDB !== 'undefined') {
+        await new Promise<void>((resolve) => {
+          const req = indexedDB.deleteDatabase(`splittr-${id}`)
+          req.onsuccess = () => resolve()
+          req.onerror = () => resolve()
+          req.onblocked = () => resolve()
+        }).catch(() => {})
+      }
     },
     [me?.id, setMe],
   )

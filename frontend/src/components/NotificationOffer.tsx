@@ -1,7 +1,9 @@
 import { Bell } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { dismissPushOffer, enableOnDevice, shouldOfferPush } from '../lib/push'
-import { Button, cx, useToast } from './ui'
+import { scheduleIdle } from '../lib/preload'
+import { Button } from './ui/Button'
+import { cx } from './ui/cx'
+import { useToast } from './ui/Toast'
 
 /**
  * Offers notifications on Groups (DESIGN.md §7.16a). The browser's prompt
@@ -15,15 +17,24 @@ export function NotificationOffer({ className, force }: { className?: string; fo
   useEffect(() => {
     if (force) return
     let cancelled = false
-    void shouldOfferPush().then((v) => !cancelled && setVisible(v))
+    const cancelIdle = scheduleIdle(
+      () => {
+        void import('../lib/push')
+          .then(({ shouldOfferPush }) => shouldOfferPush())
+          .then((v) => !cancelled && setVisible(v))
+      },
+      { idleTimeout: 2000, fallbackDelay: 900 },
+    )
     return () => {
       cancelled = true
+      cancelIdle()
     }
   }, [force])
   if (!visible) return null
   const turnOn = async () => {
     setBusy(true)
     try {
+      const { enableOnDevice } = await import('../lib/push')
       const perm = await enableOnDevice()
       setVisible(false)
       if (perm === 'granted') toast({ message: 'Notifications are on' })
@@ -50,7 +61,7 @@ export function NotificationOffer({ className, force }: { className?: string; fo
           variant="ghost"
           size="sm"
           onClick={() => {
-            dismissPushOffer()
+            void import('../lib/push').then(({ dismissPushOffer }) => dismissPushOffer())
             setVisible(false)
           }}
         >

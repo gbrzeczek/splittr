@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router'
+import { useNavigate } from '../../lib/router'
 import { Button, Sheet, TextField } from '../../components/ui'
 
 /** Extracts an invite token from a pasted link (or a bare token). */

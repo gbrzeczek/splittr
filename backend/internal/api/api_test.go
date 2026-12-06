@@ -3,7 +3,9 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -903,6 +905,42 @@ func TestRecurringDateBoundsAndNoStarvation(t *testing.T) {
 	nextRun := ent["next_run_date"].(string)
 	if nextRun < "2026-06-15" {
 		t.Fatalf("next_run_date = %q, want >= 2026-06-15", nextRun)
+	}
+}
+
+func TestThemeInitCSPHashMatchesIndexHTML(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "frontend", "index.html"))
+	if err != nil {
+		if os.IsNotExist(err) {
+			t.Skip("frontend/index.html not present in this test environment")
+		}
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`<script>([\s\S]*?)</script>`).FindSubmatch(raw)
+	if m == nil {
+		t.Fatal("expected inline theme-init <script> in frontend/index.html")
+	}
+	sum := sha256.Sum256(m[1])
+	want := "'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+	if !strings.Contains(contentSecurityPolicy, want) {
+		t.Fatalf("CSP missing hash for frontend/index.html inline script:\nwant %s\ngot  %s", want, contentSecurityPolicy)
+	}
+}
+
+func TestGzipCompressionMiddleware(t *testing.T) {
+	e := newEnv(t, opts{})
+	req, _ := http.NewRequest("GET", e.srv.URL+"/api/health", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	resp, err := (&http.Client{Transport: &http.Transport{DisableCompression: true}}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if got := resp.Header.Get("Content-Encoding"); got != "gzip" {
+		t.Fatalf("Content-Encoding = %q, want gzip", got)
+	}
+	if !strings.Contains(resp.Header.Get("Vary"), "Accept-Encoding") {
+		t.Fatalf("Vary = %q, want Accept-Encoding", resp.Header.Get("Vary"))
 	}
 }
 

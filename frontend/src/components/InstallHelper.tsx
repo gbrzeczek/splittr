@@ -1,6 +1,7 @@
 import { Share } from 'lucide-react'
 import { useState } from 'react'
-import { Button, cx } from './ui'
+import { Button } from './ui/Button'
+import { cx } from './ui/cx'
 import { isIOSSafari, isStandalone } from '../lib/platform'
 
 const KEY = 'splittr.installHelperDismissed'

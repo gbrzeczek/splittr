@@ -292,6 +292,11 @@ describe('attachments', () => {
     expect(order).toEqual(['POST /api/sync/push', `PUT /api/groups/${gid}/expenses/${id}/attachments/${att}`, 'GET /api/sync/pull'])
     expect((await db.blobs.get(att))?.pending).toBe(false)
     expect((await db.attachments.get(att))?.version).toBe(1)
+
+    // Subsequent sync rounds skip scanning db.blobs when nothing is pending.
+    const filterSpy = vi.spyOn(db.blobs, 'filter')
+    await new SyncEngine(db).syncNow()
+    expect(filterSpy).not.toHaveBeenCalled()
   })
 })
 

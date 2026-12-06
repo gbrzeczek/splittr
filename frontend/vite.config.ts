@@ -32,8 +32,10 @@ export default defineConfig({
       },
       injectManifest: {
         // App shell, styles, self-hosted Inter and icons are precached so the
-        // app opens and renders offline (DESIGN.md §3).
+        // app opens and renders offline (DESIGN.md §3). Native iOS splash PNGs
+        // are cached by iOS at Add-to-Home-Screen time and excluded from SW.
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        globIgnores: ['icons/splash-*.png'],
       },
       devOptions: { enabled: false },
     }),

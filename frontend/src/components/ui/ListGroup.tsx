@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { ChevronRight } from 'lucide-react'
-import { Link } from 'react-router'
+import { Link } from '../../lib/router'
 import { cx } from './cx'
 
 /** Inset grouped list with an optional section header (DESIGN.md §7.5). */
