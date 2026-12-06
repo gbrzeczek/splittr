@@ -48,7 +48,10 @@ func (g *gzipResponseWriter) decide(status int, peek []byte) {
 	g.decided = true
 	h := g.ResponseWriter.Header()
 	h.Add("Vary", "Accept-Encoding")
-	if status == http.StatusNoContent || status == http.StatusNotModified || status < 200 || h.Get("Content-Encoding") != "" {
+	// Partial content must stay byte-for-byte identical to the ranges in
+	// Content-Range, so it is never re-encoded.
+	if status == http.StatusNoContent || status == http.StatusNotModified || status == http.StatusPartialContent ||
+		status < 200 || h.Get("Content-Encoding") != "" || h.Get("Content-Range") != "" {
 		return
 	}
 	ct := h.Get("Content-Type")
@@ -104,11 +107,13 @@ func (g *gzipResponseWriter) Close() {
 }
 
 // compressResponse gzips compressible HTTP responses (JS, CSS, HTML, SVG, JSON)
-// while skipping SSE streams and already-compressed binaries (PNG, JPEG, WebP, WOFF2).
+// while skipping SSE streams, Range requests / partial responses, and
+// already-compressed binaries (PNG, JPEG, WebP, WOFF2).
 func compressResponse(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodHead ||
 			!strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") ||
+			r.Header.Get("Range") != "" ||
 			r.URL.Path == "/api/events" {
 			next.ServeHTTP(w, r)
 			return

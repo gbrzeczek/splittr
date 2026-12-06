@@ -181,7 +181,11 @@ export class SyncEngine {
       this.closeEvents()
     })
     on(document, 'visibilitychange', () => {
-      if (document.visibilityState === 'visible') this.syncSoon(0)
+      if (document.visibilityState !== 'visible') return
+      // Also (re)opens the stream if it was never started (launched hidden:
+      // rAF doesn't fire in background documents) or was dropped meanwhile.
+      this.connectEvents()
+      this.syncSoon(0)
     })
     const fallback = setInterval(() => document.visibilityState === 'visible' && this.syncSoon(0), FALLBACK_PULL)
     this.cleanups.push(() => clearInterval(fallback))
@@ -311,21 +315,30 @@ export class SyncEngine {
    */
   private async upload() {
     const db = this.db
-    const meta = await db.meta.get(PENDING_BLOBS_META_KEY)
-    let queued: AttachmentBlob[]
-    if (Array.isArray(meta?.value)) {
-      const ids = meta.value as string[]
-      if (ids.length === 0) return
-      const rows = await db.blobs.bulkGet(ids)
-      queued = rows.filter((b): b is AttachmentBlob => !!b && b.pending)
-      if (queued.length !== ids.length) {
-        await db.meta.put({ key: PENDING_BLOBS_META_KEY, value: queued.map((b) => b.id) })
+    // Fast path: avoid acquiring an exclusive rw lock on db.blobs when nothing is pending.
+    const fastMeta = await db.meta.get(PENDING_BLOBS_META_KEY)
+    if (Array.isArray(fastMeta?.value) && fastMeta.value.length === 0) return
+
+    // Read and repair the index atomically so an id tracked concurrently by
+    // addAttachment can't be overwritten by a stale write-back.
+    const queued = await db.transaction('rw', db.meta, db.blobs, async (): Promise<AttachmentBlob[]> => {
+      const meta = await db.meta.get(PENDING_BLOBS_META_KEY)
+      if (Array.isArray(meta?.value)) {
+        const ids = meta.value as string[]
+        if (ids.length === 0) return []
+        const rows = await db.blobs.bulkGet(ids)
+        const live = rows.filter((b): b is AttachmentBlob => !!b && b.pending)
+        if (live.length !== ids.length) {
+          const liveIds = new Set(live.map((b) => b.id))
+          await untrackPendingBlobs(db, ids.filter((id) => !liveIds.has(id)))
+        }
+        return live
       }
-    } else {
       // One-time backfill for databases created before pending_blobs tracking.
-      queued = await db.blobs.filter((b) => b.pending).toArray()
-      await db.meta.put({ key: PENDING_BLOBS_META_KEY, value: queued.map((b) => b.id) })
-    }
+      const all = await db.blobs.filter((b) => b.pending).toArray()
+      await db.meta.put({ key: PENDING_BLOBS_META_KEY, value: all.map((b) => b.id) })
+      return all
+    })
     for (const b of queued) {
       // The expense itself hasn't been pushed (e.g. rejected batch): wait.
       if (await db.outbox.where('entity_id').equals(b.expense_id).count()) continue

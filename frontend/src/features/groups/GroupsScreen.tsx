@@ -13,7 +13,7 @@ import type { SplittrDB } from '../../db/database'
 import { readPersistedGroups } from '../../db/snapshots'
 import { groupSubtitle } from '../../lib/dates'
 import { userLocale } from '../../lib/locale'
-import { preloadAccountScreen, preloadGroupScreen, scheduleIdle } from '../../lib/preload'
+import { loadOnce, loadWithRetry, preloadAccountScreen, preloadGroupScreen, scheduleIdle } from '../../lib/preload'
 import { Link } from '../../lib/router'
 import { useAuth } from '../auth/AuthProvider'
 import { GroupImage, NetBalancePill, SyncIndicator } from './GroupVisuals'
@@ -29,19 +29,7 @@ interface GroupsLiveModule {
   hasWarmGroupsCache: (db: SplittrDB, userId: string) => boolean
 }
 
-let cachedLiveModule: GroupsLiveModule | null = null
-let liveModulePromise: Promise<GroupsLiveModule> | null = null
-
-function loadGroupsLive(): Promise<GroupsLiveModule> {
-  if (cachedLiveModule) return Promise.resolve(cachedLiveModule)
-  if (!liveModulePromise) {
-    liveModulePromise = import('./GroupsLive').then((m) => {
-      cachedLiveModule = m
-      return m
-    })
-  }
-  return liveModulePromise
-}
+const liveModule = loadOnce<GroupsLiveModule>(() => import('./GroupsLive'))
 
 function SnapshotGroupRow({ s }: { s: GroupSummary }) {
   const net = s.net
@@ -63,21 +51,15 @@ function SnapshotGroupRow({ s }: { s: GroupSummary }) {
 export function GroupsScreen() {
   const data = useOptionalData()
   const { me } = useAuth()
-  const [liveMod, setLiveMod] = useState<GroupsLiveModule | null>(() => cachedLiveModule)
-  const [returning] = useState(() => Boolean(data && me?.id && cachedLiveModule?.hasWarmGroupsCache(data.db, me.id)))
+  const [liveMod, setLiveMod] = useState<GroupsLiveModule | null>(() => liveModule.cached())
+  const [returning] = useState(() => Boolean(data && me?.id && liveModule.cached()?.hasWarmGroupsCache(data.db, me.id)))
   const [snapshot] = useState<GroupSummary[] | undefined>(() => (me?.id ? readPersistedGroups(me.id) : undefined))
   const [creating, setCreating] = useState(false)
   const [joining, setJoining] = useState(false)
 
   useEffect(() => {
     if (!data || liveMod) return
-    let cancelled = false
-    void loadGroupsLive().then((m) => {
-      if (!cancelled) setLiveMod(m)
-    })
-    return () => {
-      cancelled = true
-    }
+    return loadWithRetry(liveModule.get, setLiveMod)
   }, [data, liveMod])
 
   // Warm the GroupScreen chunk once Groups has painted so tapping a group stays instant.

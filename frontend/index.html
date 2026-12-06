@@ -35,9 +35,9 @@
     <link rel="apple-touch-startup-image" href="/icons/splash-750x1334-dark.png" media="(device-width: 375px) and (device-height: 667px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait) and (prefers-color-scheme: dark)" />
     <script>try{var t=localStorage.getItem('splittr.theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);var m=document.querySelectorAll('meta[name="theme-color"]');for(var i=0;i<m.length;i++)m[i].content=t==='dark'?'#000000':'#F2F2F7'}}catch(e){}</script>
     <style>
-      :root{--bg:#f2f2f7}
-      @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#000}}
-      :root[data-theme=dark]{--bg:#000}
+      :root{--bg:__LAUNCH_BG_LIGHT__}
+      @media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:__LAUNCH_BG_DARK__}}
+      :root[data-theme=dark]{--bg:__LAUNCH_BG_DARK__}
       html,body{margin:0;background:var(--bg);min-height:100dvh}
       .launch-shell{min-height:100dvh;display:flex;align-items:center;justify-content:center;background:var(--bg)}
       .launch-mark{width:64px;height:64px;border-radius:14px}
@@ -45,7 +45,7 @@
     <title>Splittr</title>
   </head>
   <body>
-    <div id="root"><div class="launch-shell" aria-hidden="true"><svg class="launch-mark" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg"><rect width="512" height="512" rx="112" fill="#007AFF"/><g transform="rotate(-35 256 256)"><path d="M106 244a150 150 0 0 1 300 0z" fill="#FFFFFF"/><path d="M406 268a150 150 0 0 1-300 0z" fill="#FFFFFF" fill-opacity="0.62"/></g></svg></div></div>
+    <div id="root"><div class="launch-shell" aria-hidden="true"><!--launch-mark--></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

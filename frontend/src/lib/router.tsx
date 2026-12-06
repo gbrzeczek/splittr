@@ -2,6 +2,7 @@ import {
   Children,
   createContext,
   isValidElement,
+  startTransition,
   useCallback,
   useContext,
   useEffect,
@@ -87,7 +88,7 @@ export function BrowserRouter({ children }: { children: ReactNode }) {
   const [location, setLocation] = useState<RouterLocation>(currentWindowLocation)
 
   useEffect(() => {
-    const onPop = () => setLocation(currentWindowLocation())
+    const onPop = () => startTransition(() => setLocation(currentWindowLocation()))
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
@@ -101,7 +102,9 @@ export function BrowserRouter({ children }: { children: ReactNode }) {
     const url = formatURL(next)
     if (options?.replace) window.history.replaceState(null, '', url)
     else window.history.pushState(null, '', url)
-    setLocation(next)
+    // A transition keeps the current screen on display while a lazy route's
+    // chunk loads, instead of falling back to the full-screen <Suspense>.
+    startTransition(() => setLocation(next))
   }, [])
 
   const value = useMemo(() => ({ location, navigate }), [location, navigate])
@@ -115,7 +118,7 @@ export function MemoryRouter({ initialEntries = ['/'], children }: { initialEntr
   })
 
   const navigate = useCallback((to: string | number, options?: NavigateOptions) => {
-    setState((cur) => {
+    startTransition(() => setState((cur) => {
       if (typeof to === 'number') {
         const nextIndex = Math.max(0, Math.min(cur.entries.length - 1, cur.index + to))
         return { ...cur, index: nextIndex }
@@ -129,7 +132,7 @@ export function MemoryRouter({ initialEntries = ['/'], children }: { initialEntr
       const entries = cur.entries.slice(0, cur.index + 1)
       entries.push(next)
       return { entries, index: entries.length - 1 }
-    })
+    }))
   }, [])
 
   const location = state.entries[state.index]

@@ -35,3 +35,65 @@ export function scheduleIdle(fn: () => void, { idleTimeout = 1500, fallbackDelay
   const id = window.setTimeout(fn, fallbackDelay)
   return () => window.clearTimeout(id)
 }
+
+/**
+ * Memoizes a dynamic import. A rejected load (flaky network, a chunk removed
+ * by a deploy) is forgotten so the next call retries instead of failing forever.
+ */
+export function loadOnce<T>(load: () => Promise<T>): { get: () => Promise<T>; cached: () => T | null } {
+  let value: T | null = null
+  let pending: Promise<T> | null = null
+  return {
+    cached: () => value,
+    get: () => {
+      if (value) return Promise.resolve(value)
+      if (!pending) {
+        pending = load().then(
+          (v) => {
+            value = v
+            return v
+          },
+          (e: unknown) => {
+            pending = null
+            throw e
+          },
+        )
+      }
+      return pending
+    },
+  }
+}
+
+/**
+ * Runs `load` until it succeeds, backing off between attempts (and retrying
+ * at once when the browser comes back online). Returns a cancel function.
+ */
+export function loadWithRetry<T>(load: () => Promise<T>, onLoaded: (v: T) => void): () => void {
+  let cancelled = false
+  let delay = 1000
+  let timer: number | undefined
+  const attempt = () => {
+    window.clearTimeout(timer)
+    timer = undefined
+    load().then(
+      (v) => {
+        if (!cancelled) onLoaded(v)
+      },
+      () => {
+        if (cancelled) return
+        timer = window.setTimeout(attempt, delay)
+        delay = Math.min(delay * 2, 30_000)
+      },
+    )
+  }
+  const onOnline = () => {
+    if (timer !== undefined) attempt()
+  }
+  window.addEventListener('online', onOnline)
+  attempt()
+  return () => {
+    cancelled = true
+    window.clearTimeout(timer)
+    window.removeEventListener('online', onOnline)
+  }
+}

@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from '../../lib/router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '../../components/ui'
 import { clearDbCache, clearPersistedGroups, dbCache, getCachedPhotoUrl } from '../../db/cache'
+import { flushPersistedSnapshots, readPersistedGroup, writePersistedGroup } from '../../db/snapshots'
 import { SplittrDB } from '../../db/database'
 import { addGhost, createExpense, createGroup, setGroupDeleted } from '../../db/mutations'
 import { uuidv7 } from '../../db/uuid'
@@ -164,6 +165,8 @@ describe('Groups <-> Group navigation smoothness', () => {
     await seedTrip()
     const first = renderApp('/')
     await screen.findByRole('link', { name: /Lisbon/ })
+    // Backgrounding the app flushes coalesced snapshot writes.
+    flushPersistedSnapshots()
     first.unmount()
 
     // Simulate a cold PWA relaunch: clear all in-memory caches, keeping only localStorage + IndexedDB.
@@ -179,6 +182,7 @@ describe('Groups <-> Group navigation smoothness', () => {
     const { groupId } = await seedTrip()
     const first = renderApp(`/groups/${groupId}/expenses`)
     await screen.findByText('Pastel de nata')
+    flushPersistedSnapshots()
     first.unmount()
 
     // Simulate a cold deep-link launch: clear in-memory caches while keeping localStorage + IndexedDB.
@@ -189,6 +193,12 @@ describe('Groups <-> Group navigation smoothness', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Lisbon' })).toBeTruthy()
     expect(screen.getByLabelText('Spent by me')).toBeTruthy()
     expect(screen.getByText('Pastel de nata')).toBeTruthy()
+
+    // A partial write (e.g. useGroup resolving before useGroupLedger) preserves the persisted ledger.
+    const snap = readPersistedGroup('u-ana', groupId)!
+    expect(snap.ledger?.expenses).toHaveLength(1)
+    writePersistedGroup('u-ana', { ...snap.detail, pending: new Set() }, undefined, undefined)
+    expect(readPersistedGroup('u-ana', groupId)?.ledger?.expenses).toHaveLength(1)
   })
 
   it('evicts cached group detail when the group is deleted', async () => {
