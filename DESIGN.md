@@ -162,7 +162,7 @@ Flat by default. Only floating layers get shadows:
 
 - `viewport-fit=cover` is required in the viewport meta.
 - The top navigation pads with `env(safe-area-inset-top)`.
-- The tab bar and sheets pad or offset with `env(safe-area-inset-bottom)`.
+- Everything pinned to the bottom edge shares one gap, `--bottom-edge: max(12px, calc(env(safe-area-inset-bottom) - 12px))`: 22px on iPhones with a home indicator (34px inset), just clear of the indicator the way system-style floating bars sit, and 12px without an inset. The tab bar offsets by it, toasts outside a group sit on it, and sheets pad their last element with `--sheet-bottom: max(16px, var(--bottom-edge))`.
 - Scrollable content gets bottom padding = tab bar height + its bottom offset + 16px, so the last row scrolls clear of the floating bar.
 
 ---
@@ -182,7 +182,7 @@ Flat by default. Only floating layers get shadows:
 
 The tab bar is a floating capsule with five slots: **Expenses · Balances · [ + ] · Charts · More**.
 
-- **Position:** `left/right: max(12px, safe-area + 12px)`, `bottom: max(12px, calc(env(safe-area-inset-bottom) - 12px))`. On iPhones with a home indicator (34px inset) the capsule sits 22px from the screen edge, just clear of the indicator, the way system-style floating tab bars do; without an inset it keeps a 12px gap.
+- **Position:** `left/right: max(12px, safe-area + 12px)`, `bottom: var(--bottom-edge)` (§4.4).
 - **Size:** height 62px, inner padding 5px.
 - **Grid:** `1fr 1fr 56px 1fr 1fr`. Tabs are icon (20px) over label (`tab` style).
 - **Active tab:** a capsule pill behind the tab, filled with `--accent` at 14% opacity. The icon and label turn `--accent`, weight 600.
@@ -368,7 +368,7 @@ A **Payment details** group on Account lists my handles (`wallet` icon, label, v
 
 - **Shape:** `--surface` with `--r-xl` top corners, a 36×5 grabber in `--border`, and `--scrim` behind.
 - **Detents:** medium (≈ 60%) and large (full height minus 12px). Drag down from the grabber/header or pull down from the top of the sheet body, or tap the scrim to dismiss; page scrolling is locked behind open sheets. If the form has unsaved input, dismissing asks inside the sheet ("Discard expense?").
-- **Bottom padding:** `env(safe-area-inset-bottom) + 16px`. The commit button is always the last element. In long, scrolling forms (the full split editor) it is pinned: it sticks flush to the sheet's bottom edge on a `--surface` band that keeps the safe-area padding, with a 16px fade above it over the content scrolling underneath, so it stays in thumb reach.
+- **Bottom padding:** `--sheet-bottom` (§4.4). The commit button is always the last element. In long, scrolling forms (the full split editor) it is pinned: it sticks flush to the sheet's bottom edge on a `--surface` band that keeps the safe-area padding, with a 16px fade above it over the content scrolling underneath, so it stays in thumb reach.
 - **Add button:** hidden while any sheet is open.
 
 ### 7.13 Quick Add sheet

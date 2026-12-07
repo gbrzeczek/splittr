@@ -35,7 +35,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         style={{
           bottom: aboveTabBar
             ? 'calc(var(--tabbar-bottom) + var(--tabbar-h) + 12px)'
-            : 'calc(env(safe-area-inset-bottom) + 12px)',
+            : 'var(--bottom-edge)',
         }}
       >
         {toast && (
