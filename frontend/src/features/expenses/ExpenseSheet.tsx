@@ -30,6 +30,7 @@ type Panel = 'main' | 'payer' | 'people' | 'currency' | 'date' | 'category'
 const SPLIT_KEYS = ['original_amount_minor', 'original_currency', 'fx_rate_micros', 'payer_split_mode', 'payers', 'expense_split_mode', 'shares', 'items'] as const
 
 const dateFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })
+const dateYearFmt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 function dateChip(d: string): string {
   const today = todayISO()
   if (d === today) return 'Today'
@@ -37,7 +38,7 @@ function dateChip(d: string): string {
   y.setDate(y.getDate() - 1)
   if (d === todayISO(y)) return 'Yesterday'
   const [yy, mm, dd] = d.split('-').map(Number)
-  return dateFmt.format(Date.UTC(yy, mm - 1, dd))
+  return (d.slice(0, 4) === today.slice(0, 4) ? dateFmt : dateYearFmt).format(Date.UTC(yy, mm - 1, dd))
 }
 
 /**

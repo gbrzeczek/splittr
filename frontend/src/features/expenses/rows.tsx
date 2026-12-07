@@ -2,6 +2,7 @@ import { ArrowLeftRight, Clock, Paperclip, Repeat } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
 import { Amount, cx } from '../../components/ui'
 import type { Expense, Settlement } from '../../db/types'
+import { todayISO } from '../../lib/dates'
 import { formatAmount } from '../../lib/money'
 import { userLocale } from '../../lib/locale'
 import { CategoryTile, findCategory, type CategoryView } from './categories'
@@ -15,11 +16,12 @@ export interface Person {
 }
 
 const short = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
+const shortYear = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 
-/** "SAT, JUN 14" section header for a YYYY-MM-DD date. */
-export function dayLabel(date: string): string {
+/** "SAT, JUN 14" section header for a YYYY-MM-DD date; adds the year outside the current one. */
+export function dayLabel(date: string, today = todayISO()): string {
   const [y, m, d] = date.split('-').map(Number)
-  return short.format(Date.UTC(y, m - 1, d))
+  return (date.slice(0, 4) === today.slice(0, 4) ? short : shortYear).format(Date.UTC(y, m - 1, d))
 }
 
 function names(ids: string[], people: Map<string, Person>, me: string | null): string {

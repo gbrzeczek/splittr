@@ -2,10 +2,10 @@ import { Users } from 'lucide-react'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, Route, Routes, useParams } from '../../lib/router'
 import { LaunchShell } from '../../components/LaunchShell'
-import { AvatarStack, EmptyState, NavBar, TabBar, groupTabs } from '../../components/ui'
+import { AvatarStack, EmptyState, NavBar, TabBar, cx, groupTabs, useToast } from '../../components/ui'
 import { prefetchGroup } from '../../db/cache'
 import { useData } from '../../db/DataProvider'
-import type { Expense } from '../../db/types'
+import type { Expense, Group } from '../../db/types'
 import { groupSubtitle } from '../../lib/dates'
 import { userLocale } from '../../lib/locale'
 import { scheduleIdle } from '../../lib/preload'
@@ -13,7 +13,8 @@ import { BalancesTab } from '../expenses/BalancesTab'
 import { ExpensesTab } from '../expenses/ExpensesTab'
 import type { ScannedReceipt } from '../receipts/scan'
 import { GroupImage, SyncIndicator } from './GroupBits'
-import { useGroupPhoto } from './photo'
+import { uploadGroupPhoto, useGroupPhoto } from './photo'
+import { ApiError } from '../../lib/api'
 import { useFirstSyncPending, useGroup, type GroupDetail } from './queries'
 import { avatarSeed } from '../../lib/avatar'
 
@@ -105,7 +106,7 @@ function GroupView({ detail }: { detail: GroupDetail }) {
       <NavBar
         title={group.name}
         titleClassName="animate-screen-in"
-        leading={<GroupImage id={group.id} url={photoUrl} size={48} />}
+        leading={<GroupPhotoButton group={group} url={photoUrl} />}
         compactLeading={<GroupImage id={group.id} url={photoUrl} size={24} />}
         back={{ to: '/', label: 'Groups' }}
         subtitle={groupSubtitle(group, userLocale())}
@@ -159,5 +160,49 @@ function GroupView({ detail }: { detail: GroupDetail }) {
         </Suspense>
       )}
     </main>
+  )
+}
+
+/** The large header photo: tapping it picks a new group photo (online only). */
+function GroupPhotoButton({ group, url }: { group: Group; url: string | null }) {
+  const { db } = useData()
+  const toast = useToast()
+  const input = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
+
+  const onPick = async (f: File | undefined) => {
+    if (input.current) input.current.value = ''
+    if (!f) return
+    setBusy(true)
+    try {
+      await uploadGroupPhoto(db, group.id, f)
+      toast({ message: 'Photo updated' })
+    } catch (e) {
+      toast({ message: e instanceof ApiError && e.code === 'offline' ? "You're offline. Try again when you're connected." : e instanceof Error ? e.message : 'Something went wrong.' })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <input ref={input} type="file" accept="image/*" className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => void onPick(e.target.files?.[0])} />
+      <button
+        type="button"
+        aria-label={group.photo ? 'Change group photo' : 'Add group photo'}
+        aria-busy={busy}
+        disabled={busy}
+        onClick={() => {
+          if (group.version === 0) {
+            toast({ message: 'This group is still syncing. Try again when you are online.' })
+            return
+          }
+          input.current?.click()
+        }}
+        className={cx('shrink-0 rounded-md transition-opacity', busy && 'opacity-50')}
+      >
+        <GroupImage id={group.id} url={url} size={48} />
+      </button>
+    </>
   )
 }
