@@ -182,7 +182,7 @@ Flat by default. Only floating layers get shadows:
 
 The tab bar is a floating capsule with five slots: **Expenses · Balances · [ + ] · Charts · More**.
 
-- **Position:** `left/right: max(12px, safe-area + 12px)`, `bottom: max(12px, calc(env(safe-area-inset-bottom) + 4px))`.
+- **Position:** `left/right: max(12px, safe-area + 12px)`, `bottom: max(12px, calc(env(safe-area-inset-bottom) - 12px))`. On iPhones with a home indicator (34px inset) the capsule sits 22px from the screen edge, just clear of the indicator, the way system-style floating tab bars do; without an inset it keeps a 12px gap.
 - **Size:** height 62px, inner padding 5px.
 - **Grid:** `1fr 1fr 56px 1fr 1fr`. Tabs are icon (20px) over label (`tab` style).
 - **Active tab:** a capsule pill behind the tab, filled with `--accent` at 14% opacity. The icon and label turn `--accent`, weight 600.

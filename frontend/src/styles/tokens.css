@@ -49,7 +49,7 @@
   --navbar-top: max(8px, calc(env(safe-area-inset-top) + 4px));
   --navbar-h: 44px;
   --tabbar-h: 62px;
-  --tabbar-bottom: max(12px, calc(env(safe-area-inset-bottom) + 4px));
+  --tabbar-bottom: max(12px, calc(env(safe-area-inset-bottom) - 12px));
 
   color-scheme: light;
 }
