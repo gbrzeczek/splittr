@@ -6,7 +6,8 @@ import { ToastProvider } from '../../components/ui'
 import { clearDbCache, clearPersistedGroups, dbCache, getCachedPhotoUrl } from '../../db/cache'
 import { flushPersistedSnapshots, readPersistedGroup, writePersistedGroup } from '../../db/snapshots'
 import { SplittrDB } from '../../db/database'
-import { addGhost, createExpense, createGroup, setGroupDeleted } from '../../db/mutations'
+import { addGhost, createExpense, createGroup, createSettlement, setGroupDeleted } from '../../db/mutations'
+import { todayISO } from '../../lib/dates'
 import { uuidv7 } from '../../db/uuid'
 import { GroupScreen } from './GroupScreen'
 import { GroupsScreen } from './GroupsScreen'
@@ -214,5 +215,105 @@ describe('Groups <-> Group navigation smoothness', () => {
       expect(screen.getByText('Group not available')).toBeTruthy()
     })
     expect(dbCache(testDb).groupDetail.has(`u-ana:${groupId}`)).toBe(false)
+  })
+
+  it('divides GroupsScreen into time-based sections using trip dates then last expense (ignoring payments), including on cold relaunch', async () => {
+    const me = { id: 'u-ana', name: 'Ana' }
+    const now = new Date()
+    const today = todayISO(now)
+    const nextYear = now.getFullYear() + 1
+    const lastYear = now.getFullYear() - 1
+    await testDb.meta.put({ key: 'seq', value: 1 })
+
+    // 1. Trip with future dates -> Upcoming, even with an expense dated today.
+    const upcomingId = await createGroup(testDb, me, {
+      name: 'Alps Trip',
+      kind: 'trip',
+      default_currency: 'EUR',
+      trip_start_date: `${nextYear}-06-10`,
+      trip_end_date: `${nextYear}-06-17`,
+    })
+    const upcomingAna = (await testDb.members.where('group_id').equals(upcomingId).toArray())[0]
+    await createExpense(
+      testDb,
+      upcomingId,
+      'EUR',
+      {
+        title: 'Flights',
+        notes: '',
+        category_id: 'transport',
+        expense_date: today,
+        original_amount_minor: 10000,
+        original_currency: 'EUR',
+        fx_rate_micros: 1_000_000,
+        payer_split_mode: 'even',
+        expense_split_mode: 'even',
+        payers: [{ member_id: upcomingAna.id, input: 1 }],
+        shares: [{ member_id: upcomingAna.id, input: 1 }],
+        items: [],
+      },
+      me.id,
+    )
+
+    // 2. Household with last expense in last year + a payment recorded today -> Last year (payment ignored).
+    const flatId = await createGroup(testDb, me, {
+      name: 'Old Flat',
+      kind: 'household',
+      default_currency: 'EUR',
+      trip_start_date: null,
+      trip_end_date: null,
+    })
+    const flatAna = (await testDb.members.where('group_id').equals(flatId).toArray())[0]
+    const flatOla = await addGhost(testDb, flatId, 'Ola')
+    await createExpense(
+      testDb,
+      flatId,
+      'EUR',
+      {
+        title: 'Groceries',
+        notes: '',
+        category_id: 'groceries',
+        expense_date: `${lastYear}-05-10`,
+        original_amount_minor: 4000,
+        original_currency: 'EUR',
+        fx_rate_micros: 1_000_000,
+        payer_split_mode: 'even',
+        expense_split_mode: 'even',
+        payers: [{ member_id: flatAna.id, input: 1 }],
+        shares: [
+          { member_id: flatAna.id, input: 1 },
+          { member_id: flatOla, input: 1 },
+        ],
+        items: [],
+      },
+      me.id,
+    )
+    await createSettlement(testDb, flatId, {
+      from_member_id: flatOla,
+      to_member_id: flatAna.id,
+      original_amount_minor: 2000,
+      original_currency: 'EUR',
+      fx_rate_micros: 1_000_000,
+      base_currency: 'EUR',
+      note: 'Settled late',
+      settled_at: today,
+    })
+
+    clearDbCache(testDb)
+    const first = renderApp('/')
+    await screen.findByRole('link', { name: /Alps Trip/ })
+
+    const liveHeadings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    expect(liveHeadings).toEqual(['Upcoming', 'Last year'])
+
+    // Verify cold relaunch paints the exact same sections on Frame 1 from localStorage snapshot.
+    flushPersistedSnapshots()
+    first.unmount()
+    clearDbCache(testDb)
+    renderApp('/')
+
+    const snapHeadings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)
+    expect(snapHeadings).toEqual(['Upcoming', 'Last year'])
+    expect(screen.getByRole('link', { name: /Old Flat/ })).toBeTruthy()
   })
 })

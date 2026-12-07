@@ -2,11 +2,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { MemoryRouter, Route, Routes } from '../../lib/router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Amount, ToastProvider } from '../../components/ui'
-import type { Expense, Group, Member, Settlement } from '../../db/types'
+import type { Expense, Group, Member } from '../../db/types'
 import { NetBalancePill } from './GroupBits'
 import { GroupScreen } from './GroupScreen'
 import { NewGroupSheet } from './NewGroupSheet'
 import { sortGroups, type GroupDetail, type GroupSummary } from './queries'
+import { groupSectionDate, groupTimeBucket, sectionGroups } from './sections'
 
 let mockDefaultCurrency = 'PLN'
 let mockPhotoUrl: string | null = null
@@ -185,8 +186,8 @@ describe('GroupScreen header miniature', () => {
   })
 })
 
-describe('sortGroups', () => {
-  it('sorts groups newest first by latest expense/settlement date even when batch-imported at the same millisecond', () => {
+describe('sortGroups and time-based sections', () => {
+  it('sorts groups newest first by latest expense date even when batch-imported at the same millisecond', () => {
     const importedAt = Date.UTC(2026, 11, 6, 12, 0, 0)
     const oldTrip = makeGroup('01930000-0000-7000-8000-000000000003', { name: 'Berlin 2022', created_at: importedAt })
     const midTrip = makeGroup('01930000-0000-7000-8000-000000000002', { name: 'Rome 2024', created_at: importedAt })
@@ -199,33 +200,114 @@ describe('sortGroups', () => {
       // Soft-deleted future expense must be ignored.
       { group_id: oldTrip.group.id, expense_date: '2029-01-01', created_at: importedAt, deleted_at: importedAt },
     ]
-    const sorted = sortGroups([oldTrip, midTrip, newTrip], expenses, [])
+    const sorted = sortGroups([oldTrip, midTrip, newTrip], expenses, '2026-12-07')
     expect(sorted.map((s) => s.group.name)).toEqual(['Lisbon 2026', 'Rome 2024', 'Berlin 2022'])
+    expect(sorted.map((s) => s.last_expense_date)).toEqual(['2026-06-18', '2024-09-10', '2022-05-03'])
+    expect(sectionGroups(sorted, '2026-12-07').map((sec) => [sec.label, sec.groups.map((g) => g.group.name)])).toEqual([
+      ['Earlier this year', ['Lisbon 2026']],
+      ['2024', ['Rome 2024']],
+      ['2022', ['Berlin 2022']],
+    ])
   })
 
-  it('orders by trip dates, recent payments, and creation time for empty groups', () => {
-    const upcoming = makeGroup('g-upcoming', {
-      name: 'Ski 2027',
+  it('prefers entered trip dates over expenses, falls back to last expense date, and ignores empty/payment-only groups via creation date', () => {
+    const today = '2026-12-07'
+    const upcomingSoon = makeGroup('g-ski', {
+      name: 'Ski Jan 2027',
       kind: 'trip',
       trip_start_date: '2027-01-10',
       trip_end_date: '2027-01-17',
       created_at: Date.UTC(2026, 9, 1),
+    })
+    const upcomingLater = makeGroup('g-summer', {
+      name: 'Summer Jul 2027',
+      kind: 'trip',
+      trip_start_date: '2027-07-01',
+      trip_end_date: '2027-07-10',
+      created_at: Date.UTC(2026, 9, 2),
     })
     const emptyToday = makeGroup('g-empty', {
       name: 'Brand new',
       kind: 'household',
       created_at: Date.UTC(2026, 11, 6, 10, 0),
     })
-    const settledYesterday = makeGroup('g-settled', {
+    const flatLastMonth = makeGroup('g-flat', {
       name: 'Flat',
       kind: 'household',
       created_at: Date.UTC(2025, 0, 1),
     })
-    const settlements: Array<Pick<Settlement, 'group_id' | 'settled_at' | 'created_at' | 'deleted_at'>> = [
-      { group_id: settledYesterday.group.id, settled_at: '2026-12-05', created_at: Date.UTC(2026, 11, 5, 18, 0), deleted_at: null },
+    const pastTripWithLateExpense = makeGroup('g-past-trip', {
+      name: 'Greece 2025',
+      kind: 'trip',
+      trip_start_date: '2025-07-10',
+      trip_end_date: '2025-07-18',
+      created_at: Date.UTC(2025, 5, 1),
+    })
+    const oldEmpty = makeGroup('g-old-empty', {
+      name: 'Old flat',
+      kind: 'household',
+      created_at: Date.UTC(2025, 2, 1),
+    })
+
+    const expenses: Array<Pick<Expense, 'group_id' | 'expense_date' | 'created_at' | 'deleted_at'>> = [
+      // Pre-booked flight for upcoming trip must not pull it out of Upcoming.
+      { group_id: upcomingSoon.group.id, expense_date: '2026-12-06', created_at: Date.UTC(2026, 11, 6), deleted_at: null },
+      // Late expense on a 2025 trip must not override the entered 2025 trip dates.
+      { group_id: pastTripWithLateExpense.group.id, expense_date: '2026-12-05', created_at: Date.UTC(2026, 11, 5), deleted_at: null },
+      // Household falls back to its latest expense date.
+      { group_id: flatLastMonth.group.id, expense_date: '2026-11-20', created_at: Date.UTC(2026, 10, 20), deleted_at: null },
     ]
-    const sorted = sortGroups([settledYesterday, emptyToday, upcoming], [], settlements)
-    expect(sorted.map((s) => s.group.name)).toEqual(['Ski 2027', 'Brand new', 'Flat'])
+
+    const sorted = sortGroups(
+      [oldEmpty, pastTripWithLateExpense, flatLastMonth, emptyToday, upcomingLater, upcomingSoon],
+      expenses,
+      today,
+    )
+    expect(sectionGroups(sorted, today).map((sec) => [sec.label, sec.groups.map((g) => g.group.name)])).toEqual([
+      ['Upcoming', ['Ski Jan 2027', 'Summer Jul 2027']],
+      ['This month', ['Brand new']],
+      ['Last month', ['Flat']],
+      ['Last year', ['Greece 2025', 'Old flat']],
+    ])
+  })
+
+  it('places ongoing trips spanning a month or year boundary into This month and handles open-ended trip dates', () => {
+    const newYearTrip = makeGroup('g-ny', {
+      kind: 'trip',
+      trip_start_date: '2026-12-28',
+      trip_end_date: '2027-01-04',
+    }).group
+    // Before start (Dec 7): starts later this month -> This month.
+    expect(groupSectionDate(newYearTrip, null, '2026-12-07')).toBe('2026-12-28')
+    expect(groupTimeBucket(groupSectionDate(newYearTrip, null, '2026-12-07'), '2026-12-07').label).toBe('This month')
+    // Ongoing in Dec (Dec 30) and in Jan (Jan 2) -> This month (not Upcoming / Last month).
+    expect(groupSectionDate(newYearTrip, null, '2026-12-30')).toBe('2026-12-30')
+    expect(groupTimeBucket(groupSectionDate(newYearTrip, null, '2026-12-30'), '2026-12-30').label).toBe('This month')
+    expect(groupSectionDate(newYearTrip, null, '2027-01-02')).toBe('2027-01-02')
+    expect(groupTimeBucket(groupSectionDate(newYearTrip, null, '2027-01-02'), '2027-01-02').label).toBe('This month')
+    // After end (Feb 10): uses end date -> Last month.
+    expect(groupSectionDate(newYearTrip, null, '2027-02-10')).toBe('2027-01-04')
+    expect(groupTimeBucket(groupSectionDate(newYearTrip, null, '2027-02-10'), '2027-02-10').label).toBe('Last month')
+
+    const startOnly = makeGroup('g-start', { kind: 'trip', trip_start_date: '2026-11-10', trip_end_date: null }).group
+    const endOnly = makeGroup('g-end', { kind: 'trip', trip_start_date: null, trip_end_date: '2026-08-22' }).group
+    expect(groupSectionDate(startOnly, '2026-12-01', '2026-12-07')).toBe('2026-11-10')
+    expect(groupSectionDate(endOnly, '2026-12-01', '2026-12-07')).toBe('2026-08-22')
+  })
+
+  it('handles January and February year rollovers without empty or overlapping buckets', () => {
+    // January 2026: Dec 2025 is Last month, Nov 2025 is Last year, Dec 2024 is 2024.
+    expect(groupTimeBucket('2026-02-01', '2026-01-15').label).toBe('Upcoming')
+    expect(groupTimeBucket('2026-01-03', '2026-01-15').label).toBe('This month')
+    expect(groupTimeBucket('2025-12-28', '2026-01-15').label).toBe('Last month')
+    expect(groupTimeBucket('2025-11-30', '2026-01-15').label).toBe('Last year')
+    expect(groupTimeBucket('2024-12-31', '2026-01-15').label).toBe('2024')
+
+    // February 2026: Jan 2026 is Last month, Dec 2025 is Last year.
+    expect(groupTimeBucket('2026-03-01', '2026-02-10').label).toBe('Upcoming')
+    expect(groupTimeBucket('2026-02-01', '2026-02-10').label).toBe('This month')
+    expect(groupTimeBucket('2026-01-20', '2026-02-10').label).toBe('Last month')
+    expect(groupTimeBucket('2025-12-31', '2026-02-10').label).toBe('Last year')
   })
 })
 

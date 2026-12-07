@@ -18,6 +18,7 @@ import { Link } from '../../lib/router'
 import { useAuth } from '../auth/AuthProvider'
 import { GroupImage, NetBalancePill, SyncIndicator } from './GroupVisuals'
 import type { GroupSummary } from './queries'
+import { sectionGroups } from './sections'
 
 const loadNewGroupSheet = () => import('./NewGroupSheet').then((m) => ({ default: m.NewGroupSheet }))
 const loadJoinLinkSheet = () => import('./JoinLinkSheet').then((m) => ({ default: m.JoinLinkSheet }))
@@ -122,11 +123,15 @@ export function GroupsScreen() {
           <EmptyState icon={Users} title="Start a group" subtitle="Split a trip, a flat, or track your own spending." action={actions} />
         ) : (
           <>
-            <ListGroup>
-              {snapshot.map((s) => (
-                <SnapshotGroupRow key={s.group.id} s={s} />
+            <div className="flex flex-col gap-6">
+              {sectionGroups(snapshot).map((section) => (
+                <ListGroup key={section.key} header={section.label}>
+                  {section.groups.map((s) => (
+                    <SnapshotGroupRow key={s.group.id} s={s} />
+                  ))}
+                </ListGroup>
               ))}
-            </ListGroup>
+            </div>
             <div className="mx-gutter mt-6 flex flex-col gap-2">{actions}</div>
           </>
         )}

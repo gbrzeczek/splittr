@@ -11,6 +11,7 @@ import { userLocale } from '../../lib/locale'
 import { preloadGroupScreen } from '../../lib/preload'
 import { GroupAvatar, NetBalancePill } from './GroupBits'
 import { useFirstSyncPending, useMyGroups, type GroupSummary } from './queries'
+import { sectionGroups } from './sections'
 
 /** Returns whether this session already has warm Groups data in memory. */
 export function hasWarmGroupsCache(db: SplittrDB, userId: string): boolean {
@@ -47,13 +48,18 @@ export function GroupsLiveList({ actions }: { actions: ReactNode }) {
   if (groups.length === 0) {
     return <EmptyState icon={Users} title="Start a group" subtitle="Split a trip, a flat, or track your own spending." action={actions} />
   }
+  const sections = sectionGroups(groups)
   return (
     <>
-      <ListGroup>
-        {groups.map((s) => (
-          <LiveGroupRow key={s.group.id} s={s} />
+      <div className="flex flex-col gap-6">
+        {sections.map((section) => (
+          <ListGroup key={section.key} header={section.label}>
+            {section.groups.map((s) => (
+              <LiveGroupRow key={s.group.id} s={s} />
+            ))}
+          </ListGroup>
         ))}
-      </ListGroup>
+      </div>
       <div className="mx-gutter mt-6 flex flex-col gap-2">{actions}</div>
     </>
   )

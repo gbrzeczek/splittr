@@ -7,6 +7,7 @@ import type { Expense, Group, Member, MemberPrefs, Settlement } from '../../db/t
 import { todayISO } from '../../lib/dates'
 import { useAuth } from '../auth/AuthProvider'
 import { computeLedgers, netsOf, type Net } from './balance'
+import { groupSectionDate, groupTimeBucket } from './sections'
 
 export const isActiveMember = (m: Member) => m.left_at === null && m.deleted_at === null
 
@@ -16,49 +17,49 @@ export interface GroupSummary {
   me: Member
   /** Signed-in member's net balances per currency (precomputed in useMyGroups). */
   net?: Net[] | null
+  /** Date (YYYY-MM-DD) of the latest live expense in this group, ignoring settlements. */
+  last_expense_date?: string | null
 }
 
-type ActivityStamp = { date: string; ts: number }
-
 /**
- * Sorts groups newest first by most recent activity date (expense or payment),
- * trip end/start date when newer or without expenses, or creation date when
- * empty. Ties on the same date break by latest timestamp, then group creation
- * time and UUIDv7 id.
+ * Sorts groups into time-based section order using:
+ * 1. Entered trip dates (for `trip` groups),
+ * 2. Fallback: date of the latest live expense (never payments/settlements),
+ * 3. Final fallback: group creation date when empty.
+ * Upcoming trips are ordered soonest first; current and past groups are newest
+ * first. Ties break by latest timestamp, group creation time, and UUIDv7 id.
  */
 export function sortGroups(
   summaries: GroupSummary[],
   expenses: ReadonlyArray<Pick<Expense, 'group_id' | 'expense_date' | 'created_at' | 'deleted_at'>>,
-  settlements: ReadonlyArray<Pick<Settlement, 'group_id' | 'settled_at' | 'created_at' | 'deleted_at'>>,
+  today = todayISO(),
 ): GroupSummary[] {
-  const activity = new Map<string, ActivityStamp>()
-  const note = (groupId: string, date: string, ts: number) => {
-    const cur = activity.get(groupId)
-    if (!cur || date > cur.date) activity.set(groupId, { date, ts })
-    else if (date === cur.date && ts > cur.ts) cur.ts = ts
-  }
+  const lastExpense = new Map<string, { date: string; ts: number }>()
   for (const x of expenses) {
-    if (x.deleted_at === null) note(x.group_id, x.expense_date, x.created_at)
-  }
-  for (const s of settlements) {
-    if (s.deleted_at === null) note(s.group_id, s.settled_at, s.created_at)
-  }
-
-  const keyOf = (g: Group): ActivityStamp => {
-    let stamp = activity.get(g.id)
-    const tripDate = g.kind === 'trip' ? (g.trip_end_date ?? g.trip_start_date) : null
-    if (tripDate) {
-      if (!stamp || tripDate > stamp.date) stamp = { date: tripDate, ts: g.created_at }
-      else if (tripDate === stamp.date && g.created_at > stamp.ts) stamp = { date: stamp.date, ts: g.created_at }
-    }
-    if (!stamp) stamp = { date: todayISO(new Date(g.created_at)), ts: g.created_at }
-    return stamp
+    if (x.deleted_at !== null) continue
+    const cur = lastExpense.get(x.group_id)
+    if (!cur || x.expense_date > cur.date) lastExpense.set(x.group_id, { date: x.expense_date, ts: x.created_at })
+    else if (x.expense_date === cur.date && x.created_at > cur.ts) cur.ts = x.created_at
   }
 
-  const keyed = summaries.map((s) => ({ s, key: keyOf(s.group) }))
+  const keyed = summaries.map((s) => {
+    const exp = lastExpense.get(s.group.id)
+    const lastDate = exp?.date ?? null
+    const summary: GroupSummary = { ...s, last_expense_date: lastDate }
+    const hasTripDate = s.group.kind === 'trip' && Boolean(s.group.trip_start_date || s.group.trip_end_date)
+    const date = groupSectionDate(s.group, lastDate, today)
+    const bucket = groupTimeBucket(date, today)
+    const ts = hasTripDate ? s.group.created_at : (exp?.ts ?? s.group.created_at)
+    return { s: summary, rank: bucket.rank, date, ts }
+  })
+
   keyed.sort((a, b) => {
-    if (a.key.date !== b.key.date) return a.key.date < b.key.date ? 1 : -1
-    if (a.key.ts !== b.key.ts) return b.key.ts - a.key.ts
+    if (a.rank !== b.rank) return a.rank - b.rank
+    if (a.date !== b.date) {
+      if (a.rank === 0) return a.date < b.date ? -1 : 1
+      return a.date < b.date ? 1 : -1
+    }
+    if (a.ts !== b.ts) return b.ts - a.ts
     if (a.s.group.created_at !== b.s.group.created_at) return b.s.group.created_at - a.s.group.created_at
     return a.s.group.id < b.s.group.id ? 1 : a.s.group.id > b.s.group.id ? -1 : 0
   })
@@ -166,7 +167,7 @@ export function useMyGroups(): GroupSummary[] | undefined {
         if (k.startsWith(prefix) && !liveKeys.has(k)) cache.groupDetail.delete(k)
       }
 
-      const sorted = sortGroups(out, expenses, settlements)
+      const sorted = sortGroups(out, expenses)
       if (meId) {
         cache.myGroups.set(meId, sorted)
         writePersistedGroups(meId, sorted)
