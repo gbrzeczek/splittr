@@ -58,6 +58,7 @@ function TabLink({ tab }: { tab: Tab }) {
   return (
     <NavLink
       to={tab.to}
+      replace
       onPointerDown={tab.onPrefetch}
       onMouseEnter={tab.onPrefetch}
       onFocus={tab.onPrefetch}

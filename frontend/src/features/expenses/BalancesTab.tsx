@@ -58,7 +58,7 @@ export function BalancesTab({ detail }: { detail: GroupDetail }) {
         title="Just you in this group"
         subtitle="Track your own expenses, budgets and charts here. Add people in More whenever you want to split costs."
         action={
-          <Link to={`/groups/${detail.group.id}/more`} className="text-body-strong text-accent">
+          <Link to={`/groups/${detail.group.id}/more`} replace className="text-body-strong text-accent">
             Open More
           </Link>
         }

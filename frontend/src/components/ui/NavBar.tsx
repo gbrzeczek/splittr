@@ -57,7 +57,7 @@ export function NavBar({ title, leading, compactLeading, back, trailing, subtitl
         <div className="mx-auto grid h-11 w-full max-w-2xl grid-cols-[1fr_auto_1fr] items-center px-gutter">
           <div className="justify-self-start">
             {back && (
-              <Link to={back.to} className="-ml-2 flex min-h-11 items-center pr-2 text-body text-link">
+              <Link to={back.to} back className="-ml-2 flex min-h-11 items-center pr-2 text-body text-link">
                 <ChevronLeft size={24} strokeWidth={1.75} aria-hidden />
                 {back.label}
               </Link>

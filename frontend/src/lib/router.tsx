@@ -26,6 +26,12 @@ export interface RouterLocation {
 
 export interface NavigateOptions {
   replace?: boolean
+  /**
+   * Back-button semantics: when the previous history entry is `to`, step back
+   * to it instead of stacking a new entry; otherwise replace the current one.
+   * Keeps the in-app back link and the iOS edge swipe in agreement.
+   */
+  back?: boolean
 }
 
 export type NavigateFunction = (to: string | number, options?: NavigateOptions) => void
@@ -76,6 +82,38 @@ function resolvePath(to: string, basePath: string): string {
   return joinPaths(basePath, to)
 }
 
+/** What the router stores in `history.state`: the pathname of the entry below. */
+interface HistoryStamp {
+  splittrPrev: string | null
+}
+
+function readStamp(): HistoryStamp | null {
+  const st = window.history.state as Partial<HistoryStamp> | null
+  return st && 'splittrPrev' in st ? { splittrPrev: st.splittrPrev ?? null } : null
+}
+
+/** Screens whose back link leads to the group list. */
+function isNestedPath(pathname: string): boolean {
+  return pathname.startsWith('/groups/') || pathname === '/account'
+}
+
+/**
+ * Stamps the launch entry. A cold start straight into a nested screen (a home
+ * screen launch, a notification) gets the group list seeded underneath, so
+ * the edge swipe goes to Groups like the back link does.
+ */
+function initHistory() {
+  if (readStamp()) return
+  const here = window.location
+  const url = `${here.pathname}${here.search}${here.hash}`
+  if (isNestedPath(here.pathname)) {
+    window.history.replaceState({ splittrPrev: null } satisfies HistoryStamp, '', '/')
+    window.history.pushState({ splittrPrev: '/' } satisfies HistoryStamp, '', url)
+  } else {
+    window.history.replaceState({ splittrPrev: null } satisfies HistoryStamp, '', url)
+  }
+}
+
 function currentWindowLocation(): RouterLocation {
   return {
     pathname: window.location.pathname || '/',
@@ -85,7 +123,10 @@ function currentWindowLocation(): RouterLocation {
 }
 
 export function BrowserRouter({ children }: { children: ReactNode }) {
-  const [location, setLocation] = useState<RouterLocation>(currentWindowLocation)
+  const [location, setLocation] = useState<RouterLocation>(() => {
+    initHistory()
+    return currentWindowLocation()
+  })
 
   useEffect(() => {
     const onPop = () => startTransition(() => setLocation(currentWindowLocation()))
@@ -100,8 +141,18 @@ export function BrowserRouter({ children }: { children: ReactNode }) {
     }
     const next = parseURL(to)
     const url = formatURL(next)
-    if (options?.replace) window.history.replaceState(null, '', url)
-    else window.history.pushState(null, '', url)
+    const prev = readStamp()?.splittrPrev ?? null
+    if (options?.back) {
+      if (prev !== null && prev === next.pathname) {
+        window.history.back()
+        return
+      }
+      window.history.replaceState({ splittrPrev: null } satisfies HistoryStamp, '', url)
+    } else if (options?.replace) {
+      window.history.replaceState({ splittrPrev: prev } satisfies HistoryStamp, '', url)
+    } else {
+      window.history.pushState({ splittrPrev: window.location.pathname } satisfies HistoryStamp, '', url)
+    }
     // A transition keeps the current screen on display while a lazy route's
     // chunk loads, instead of falling back to the full-screen <Suspense>.
     startTransition(() => setLocation(next))
@@ -124,7 +175,10 @@ export function MemoryRouter({ initialEntries = ['/'], children }: { initialEntr
         return { ...cur, index: nextIndex }
       }
       const next = parseURL(to)
-      if (options?.replace) {
+      if (options?.back && cur.index > 0 && cur.entries[cur.index - 1].pathname === next.pathname) {
+        return { ...cur, index: cur.index - 1 }
+      }
+      if (options?.replace || options?.back) {
         const entries = cur.entries.slice()
         entries[cur.index] = next
         return { entries, index: cur.index }
@@ -309,9 +363,11 @@ export function Navigate({ to, replace = false }: { to: string; replace?: boolea
 export interface LinkProps extends Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> {
   to: string
   replace?: boolean
+  /** Back-link semantics (see `NavigateOptions.back`). */
+  back?: boolean
 }
 
-export function Link({ to, replace, onClick, target, ...rest }: LinkProps) {
+export function Link({ to, replace, back, onClick, target, ...rest }: LinkProps) {
   const { navigate } = useRouterContext()
   const { basePath } = useContext(RouteMatchContext)
   const href = resolvePath(to, basePath)
@@ -322,7 +378,7 @@ export function Link({ to, replace, onClick, target, ...rest }: LinkProps) {
       return
     }
     e.preventDefault()
-    navigate(href, { replace })
+    navigate(href, { replace, back })
   }
 
   return <a {...rest} href={href} target={target} onClick={handleClick} />

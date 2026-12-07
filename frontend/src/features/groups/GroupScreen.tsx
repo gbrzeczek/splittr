@@ -47,7 +47,7 @@ export function GroupScreen() {
           title="Group not available"
           subtitle="You're not a member of this group on this device anymore."
           action={
-            <Link to="/" className="text-body-strong text-accent">
+            <Link to="/" back className="text-body-strong text-accent">
               Back to Groups
             </Link>
           }
@@ -114,6 +114,7 @@ function GroupView({ detail }: { detail: GroupDetail }) {
             <SyncIndicator />
             <Link
               to={`${base}/more?section=members`}
+              replace
               aria-label={`Members (${active.length})`}
               onPointerDown={() => void loadGroupMoreTab()}
               onFocus={() => void loadGroupMoreTab()}
