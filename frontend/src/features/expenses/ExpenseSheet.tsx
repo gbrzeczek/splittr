@@ -627,9 +627,12 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
             </Button>
           )}
         </div>
-        <Button type="submit" size="lg">
-          {editing ? 'Save' : 'Add expense'}
-        </Button>
+        {/* Pinned commit (DESIGN.md §7.13): stays in thumb reach while the long form scrolls. */}
+        <div className="sticky-commit">
+          <Button type="submit" size="lg" className="w-full">
+            {editing ? 'Save' : 'Add expense'}
+          </Button>
+        </div>
       </form>
     )
   }

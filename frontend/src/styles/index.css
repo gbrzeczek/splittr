@@ -156,6 +156,27 @@
 @utility pb-safe-sheet {
   padding-bottom: calc(env(safe-area-inset-bottom) + 16px);
 }
+/* A sheet's commit pinned to the bottom of the scrolling sheet body
+   (DESIGN.md §7.12). It cancels the body's bottom padding so it sits flush
+   with the sheet edge, and fades the content scrolling underneath it. */
+@utility sticky-commit {
+  position: sticky;
+  bottom: calc(-1 * (env(safe-area-inset-bottom) + 16px));
+  z-index: 1;
+  margin-inline: -16px;
+  margin-bottom: calc(-1 * (env(safe-area-inset-bottom) + 16px));
+  padding: 4px 16px calc(env(safe-area-inset-bottom) + 16px);
+  background: var(--color-surface);
+  &::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    bottom: 100%;
+    height: 16px;
+    background: linear-gradient(to bottom, transparent, var(--color-surface));
+    pointer-events: none;
+  }
+}
 /* Content scrolls clear of the floating tab bar (DESIGN.md §4.4). */
 @utility pb-tabbar {
   padding-bottom: calc(var(--tabbar-h) + var(--tabbar-bottom) + 16px);
