@@ -235,10 +235,10 @@ describe('1-person groups and 1-person expenses', () => {
   it('shows the amount cleanly on ExpenseRow for solo groups and solo expenses in shared groups', () => {
     const x = makeExpense({ title: 'Espresso', original_amount_minor: 450, base_amount_minor: 450 })
     const cats = categoryViews([])
-    const soloPeople = new Map<string, Person>([['m-me', { id: 'm-me', name: 'Alice' }]])
+    const soloPeople = new Map<string, Person>([['m-me', { id: 'm-me', seed: 'm-me', name: 'Alice' }]])
     const sharedPeople = new Map<string, Person>([
-      ['m-me', { id: 'm-me', name: 'Alice' }],
-      ['m-bob', { id: 'm-bob', name: 'Bob' }],
+      ['m-me', { id: 'm-me', seed: 'm-me', name: 'Alice' }],
+      ['m-bob', { id: 'm-bob', seed: 'm-bob', name: 'Bob' }],
     ])
 
     expect(isSoloExpense(x, 'm-me')).toBe(true)

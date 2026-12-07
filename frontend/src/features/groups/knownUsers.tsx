@@ -168,7 +168,7 @@ export function KnownUsersPicker({
               aria-label={`Remove ${u.display_name}`}
               className="press inline-flex h-8 items-center gap-1.5 rounded-full bg-accent-soft pr-2.5 pl-1 text-chip font-semibold text-on-accent-soft"
             >
-              <Avatar id={u.user_id} name={u.display_name} size={24} />
+              <Avatar seed={u.user_id} name={u.display_name} size={24} />
               <span className="max-w-36 truncate">{u.display_name}</span>
               <X size={14} strokeWidth={2} aria-hidden />
             </button>
@@ -223,7 +223,7 @@ export function KnownUsersPicker({
                   on && 'bg-accent-soft/60',
                 )}
               >
-                <Avatar id={u.user_id} name={u.display_name} size={32} />
+                <Avatar seed={u.user_id} name={u.display_name} size={32} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className={cx('truncate text-body', on && 'font-semibold text-accent')}>{u.display_name}</span>
                   <span className="truncate text-caption text-muted">{groupOriginLabel(u.groups)}</span>

@@ -32,10 +32,10 @@ export function UiGallery() {
   const theme = useTheme()
   const toast = useToast()
   const people = [
-    { id: 'm-ana', name: 'Ana Kowalska' },
-    { id: 'm-ola', name: 'Ola' },
-    { id: 'm-marek', name: 'Marek Nowak' },
-    { id: 'm-ghost', name: 'Tom', ghost: true },
+    { id: 'm-ana', seed: 'u-ana', name: 'Ana Kowalska' },
+    { id: 'm-ola', seed: 'u-ola', name: 'Ola' },
+    { id: 'm-marek', seed: 'u-marek', name: 'Marek Nowak' },
+    { id: 'm-ghost', seed: 'm-ghost', name: 'Tom', ghost: true },
   ]
   return (
     <main className="mx-auto min-h-dvh w-full max-w-2xl pb-tabbar">
@@ -83,7 +83,7 @@ export function UiGallery() {
             }
           />
           <ListRow
-            leading={<Avatar id="m-ola" name="Ola" />}
+            leading={<Avatar seed="u-ola" name="Ola" />}
             leadingWidth={40}
             title="Taxi to Belém"
             subtitle={<>You paid <Amount minor={9600} currency="USD" /> → <Amount minor={8842} currency="EUR" /></>}
@@ -94,7 +94,7 @@ export function UiGallery() {
               </span>
             }
           />
-          <ListRow leading={<Avatar id="m-ghost" name="Tom" ghost />} leadingWidth={40} title={<>Tom <span className="font-normal text-muted">· not joined</span></>} subtitle="Placeholder member" trailing={<BalancePill tone="neutral">Settled up</BalancePill>} />
+          <ListRow leading={<Avatar seed="m-ghost" name="Tom" ghost />} leadingWidth={40} title={<>Tom <span className="font-normal text-muted">· not joined</span></>} subtitle="Placeholder member" trailing={<BalancePill tone="neutral">Settled up</BalancePill>} />
         </ListGroup>
 
         <section className="mx-gutter flex flex-wrap gap-2">

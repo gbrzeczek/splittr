@@ -5,8 +5,8 @@
 
 import '@fontsource-variable/inter'
 import { formatAmount } from '../../lib/money'
-import { avatarColorIndex } from '../../lib/hash'
-import { drawQuilt } from '../../lib/quilt'
+import { avatarQuilt } from '../../lib/avatar'
+import { drawQuilt, drawQuiltSpec } from '../../lib/quilt'
 import type { CategoryView } from '../expenses/categories'
 import type { CurrencySummary } from '../summaries/summary'
 
@@ -16,8 +16,9 @@ const PAD = 48
 const FONT = "'Inter Variable', Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
 
 export interface CardTransfer {
-  from: { id: string; name: string }
-  to: { id: string; name: string }
+  /** `seed` comes from `avatarSeed()`, as in the app. */
+  from: { seed: string; name: string }
+  to: { seed: string; name: string }
   amount: number
   currency: string
 }
@@ -38,8 +39,7 @@ export interface CardInput {
   exportedOn: string
 }
 
-type Tokens = Record<'bg' | 'surface' | 'surface2' | 'text' | 'muted' | 'accent' | 'onAccent' | 'border' | 'initials', string> & {
-  avatar: (id: string) => string
+type Tokens = Record<'bg' | 'surface' | 'surface2' | 'text' | 'muted' | 'accent' | 'onAccent' | 'border', string> & {
   cat: (color: string) => string
 }
 
@@ -51,7 +51,6 @@ function lightTokens(): Tokens {
   document.body.appendChild(el)
   const cs = getComputedStyle(el)
   const v = (name: string) => cs.getPropertyValue(name).trim()
-  const avatars = Array.from({ length: 8 }, (_, i) => v(`--avatar-${i + 1}`))
   const cats: Record<string, string> = {}
   for (const c of ['food', 'groceries', 'transport', 'lodging', 'activities', 'utilities', 'shopping', 'other']) cats[c] = v(`--cat-${c}`)
   const t: Tokens = {
@@ -63,8 +62,6 @@ function lightTokens(): Tokens {
     accent: v('--accent'),
     onAccent: v('--on-accent'),
     border: v('--border'),
-    initials: v('--avatar-initials'),
-    avatar: (id) => avatars[avatarColorIndex(id) - 1],
     cat: (c) => cats[c] ?? cats.other,
   }
   el.remove()
@@ -128,16 +125,25 @@ function initials(name: string): string {
   return ((([...w[0]][0] ?? '') + (w.length > 1 ? ([...w[w.length - 1]][0] ?? '') : '')) as string).toUpperCase()
 }
 
-function avatar(ctx: CanvasRenderingContext2D, t: Tokens, id: string, name: string, cx: number, cy: number, r: number) {
+/** The app's avatar (DESIGN.md §7.10): the person's quilt in a circle, initials on a pale badge. */
+function avatar(ctx: CanvasRenderingContext2D, seed: string, name: string, cx: number, cy: number, r: number) {
+  const spec = avatarQuilt(seed)
+  ctx.save()
   ctx.beginPath()
   ctx.arc(cx, cy, r, 0, Math.PI * 2)
-  ctx.fillStyle = t.avatar(id)
+  ctx.clip()
+  drawQuiltSpec(ctx, spec, cx - r, cy - r, r * 2)
+  ctx.restore()
+  ctx.beginPath()
+  ctx.arc(cx, cy, r * 0.75, 0, Math.PI * 2)
+  ctx.fillStyle = spec.palette.pale
   ctx.fill()
-  ctx.fillStyle = t.initials
-  ctx.font = font(Math.round(r * 0.8), 700)
+  const text = initials(name)
+  ctx.fillStyle = spec.palette.deep
+  ctx.font = font(Math.round(r * (text.length > 1 ? 0.56 : 0.68)), 700)
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
-  ctx.fillText(initials(name), cx, cy + 1)
+  ctx.fillText(text, cx, cy + 1)
   ctx.textAlign = 'left'
   ctx.textBaseline = 'alphabetic'
 }
@@ -264,7 +270,7 @@ export async function drawCard(canvas: HTMLCanvasElement, input: CardInput): Pro
       ctx.fillStyle = t.border
       ctx.fillRect(PAD + 36, ry, CARD_W - PAD * 2 - 72, 2)
     }
-    avatar(ctx, t, tr.from.id, tr.from.name, PAD + 36 + 24, cy, 24)
+    avatar(ctx, tr.from.seed, tr.from.name, PAD + 36 + 24, cy, 24)
     const right = CARD_W - PAD - 36
     const aw = amount(ctx, tr.amount, tr.currency, locale, right, cy + 12, 32, t.text, 300, 'right')
     ctx.fillStyle = t.text
@@ -277,7 +283,7 @@ export async function drawCard(canvas: HTMLCanvasElement, input: CardInput): Pro
     ctx.fillStyle = t.muted
     ctx.fillText('→', nx, cy + 12)
     nx += ctx.measureText('→').width + 14
-    avatar(ctx, t, tr.to.id, tr.to.name, nx + 24, cy, 24)
+    avatar(ctx, tr.to.seed, tr.to.name, nx + 24, cy, 24)
     nx += 62
     ctx.fillStyle = t.text
     ctx.font = font(32, 600)

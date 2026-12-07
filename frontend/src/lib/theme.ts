@@ -54,3 +54,22 @@ export function useTheme(): ThemeChoice {
     () => 'system',
   )
 }
+
+function systemDark(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches === true
+}
+
+/** Whether the app is currently drawn dark (override or system appearance). */
+export function useIsDark(): boolean {
+  const choice = useTheme()
+  const sys = useSyncExternalStore(
+    (l) => {
+      const mq = window.matchMedia?.('(prefers-color-scheme: dark)')
+      mq?.addEventListener('change', l)
+      return () => mq?.removeEventListener('change', l)
+    },
+    systemDark,
+    () => false,
+  )
+  return choice === 'system' ? sys : choice === 'dark'
+}

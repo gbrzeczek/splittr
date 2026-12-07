@@ -17,6 +17,7 @@ import { HeroCard, useSummaries } from '../summaries/HeroCard'
 import { dayTotals, tripDayNumber, type TripWindow } from '../summaries/summary'
 import { ExpenseRow, SettlementRow, SwipeRow, dayLabel, isSoloExpense, paidLine, type Person } from './rows'
 import { SettlementSheet } from './SettlementSheet'
+import { avatarSeed } from '../../lib/avatar'
 
 type FeedItem = { kind: 'expense'; x: Expense } | { kind: 'settlement'; s: Settlement }
 
@@ -85,7 +86,7 @@ export function ExpensesTab({
   const [settlement, setSettlement] = useState<Settlement | null>(null)
   const mounted = useRef(Date.now())
   const { group, me, members, pending } = detail
-  const people = useMemo(() => new Map<string, Person>(members.map((m) => [m.id, { id: m.id, name: m.display_name, ghost: m.user_id === null }])), [members])
+  const people = useMemo(() => new Map<string, Person>(members.map((m) => [m.id, { id: m.id, seed: avatarSeed(m), name: m.display_name, ghost: m.user_id === null }])), [members])
 
   const linkedExpense = params.get('expense')
   useEffect(() => {

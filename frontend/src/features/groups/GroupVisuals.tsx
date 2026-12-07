@@ -1,10 +1,10 @@
-import { Fragment } from 'react'
 import { Amount } from '../../components/ui/Amount'
 import { BalancePill } from '../../components/ui/BalancePill'
 import { cx } from '../../components/ui/cx'
 import { SyncPill } from '../../components/ui/SyncPill'
 import { useSyncStatus } from '../../db/DataContext'
-import { quiltSpec, type QuiltCell } from '../../lib/quilt'
+import { quiltSpec } from '../../lib/quilt'
+import { QuiltCells } from '../../components/ui/QuiltCells'
 import type { Net } from './balance'
 
 export type GroupImageSize = 24 | 40 | 48 | 64
@@ -14,38 +14,6 @@ const imageSizeClass: Record<GroupImageSize, string> = {
   40: 'size-10 rounded-md',
   48: 'size-12 rounded-md',
   64: 'size-16 rounded-md',
-}
-
-function QuiltCellShape({ cell }: { cell: QuiltCell }) {
-  const x = cell.col * 32
-  const y = cell.row * 32
-  const cxPos = x + 16
-  const cyPos = y + 16
-  const transform = cell.rot !== 0 ? `rotate(${cell.rot} ${cxPos} ${cyPos})` : undefined
-
-  return (
-    <Fragment>
-      <rect x={x} y={y} width={32} height={32} fill={cell.bg} />
-      {cell.kind === 0 && <path d={`M ${x} ${y} L ${x + 32} ${y} A 32 32 0 0 1 ${x} ${y + 32} Z`} fill={cell.fg} transform={transform} />}
-      {cell.kind === 1 && <polygon points={`${x},${y} ${x + 32},${y} ${x},${y + 32}`} fill={cell.fg} transform={transform} />}
-      {cell.kind === 2 && <path d={`M ${x} ${y + 32} A 16 16 0 0 1 ${x + 32} ${y + 32} Z`} fill={cell.fg} transform={transform} />}
-      {cell.kind === 3 && <circle cx={cxPos} cy={cyPos} r={10.5} fill={cell.fg} />}
-      {cell.kind === 4 && (
-        <Fragment>
-          <circle cx={cxPos} cy={cyPos} r={11.5} fill={cell.fg} />
-          <circle cx={cxPos} cy={cyPos} r={5.2} fill={cell.bg} />
-        </Fragment>
-      )}
-      {cell.kind === 5 && <rect x={x} y={y} width={16} height={32} fill={cell.fg} transform={transform} />}
-      {cell.kind === 6 && (
-        <path
-          d={`M ${x} ${y} A 16 16 0 0 1 ${x + 16} ${y + 16} L ${x} ${y + 16} Z M ${x + 32} ${y + 32} A 16 16 0 0 1 ${x + 16} ${y + 16} L ${x + 32} ${y + 16} Z`}
-          fill={cell.fg}
-          transform={transform}
-        />
-      )}
-    </Fragment>
-  )
 }
 
 /** Group photo as a rounded square, or its deterministic Splittr Quilt (DESIGN.md §7.10). */
@@ -65,10 +33,7 @@ export function GroupImage({
   const spec = quiltSpec(id)
   return (
     <svg viewBox="0 0 64 64" aria-hidden="true" data-group-quilt={id} className={cx('shrink-0 overflow-hidden', imageSizeClass[size])}>
-      <rect width={64} height={64} fill={spec.bg} />
-      {spec.cells.map((cell, idx) => (
-        <QuiltCellShape key={idx} cell={cell} />
-      ))}
+      <QuiltCells spec={spec} />
     </svg>
   )
 }

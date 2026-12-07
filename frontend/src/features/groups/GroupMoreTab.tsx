@@ -32,6 +32,7 @@ import { KnownUsersPicker, useKnownUsers, type KnownUser } from './knownUsers'
 import { LinkSheet } from './LinkSheet'
 import { removeGroupPhoto, uploadGroupPhoto } from './photo'
 import type { GroupDetail } from './queries'
+import { avatarSeed } from '../../lib/avatar'
 
 const icon = (I: typeof Users, accent = false) => (
   <I size={20} strokeWidth={1.75} className={accent ? 'text-accent' : 'text-muted'} aria-hidden />
@@ -284,7 +285,7 @@ export function GroupMoreTab({ detail, openActivity = false }: { detail: GroupDe
         {active.map((m) => (
           <ListRow
             key={m.id}
-            leading={<Avatar id={m.id} name={m.display_name} ghost={m.user_id === null} />}
+            leading={<Avatar seed={avatarSeed(m)} name={m.display_name} ghost={m.user_id === null} />}
             leadingWidth={40}
             title={
               <>
@@ -582,7 +583,7 @@ function SplitSheet({ open, onClose, detail }: { open: boolean; onClose: () => v
           {active.map((m) => (
             <label key={m.id} className="flex min-h-11 cursor-pointer items-center gap-3 px-4 py-2">
               <input type="checkbox" className="size-5 accent-[var(--accent)]" checked={picked.has(m.id)} onChange={() => toggle(m.id)} />
-              <Avatar id={m.id} name={m.display_name} ghost={m.user_id === null} size={32} />
+              <Avatar seed={avatarSeed(m)} name={m.display_name} ghost={m.user_id === null} size={32} />
               <span className="text-body">{m.display_name}</span>
             </label>
           ))}

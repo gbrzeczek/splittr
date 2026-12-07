@@ -161,8 +161,8 @@ function Harness() {
 describe('ExpenseRow & BalancesTab signs', () => {
   it('omits + and − signs next to you lent / you owe on ExpenseRow', () => {
     const people = new Map<string, Person>([
-      ['m-me', { id: 'm-me', name: 'Alice' }],
-      ['m-bob', { id: 'm-bob', name: 'Bob' }],
+      ['m-me', { id: 'm-me', seed: 'm-me', name: 'Alice' }],
+      ['m-bob', { id: 'm-bob', seed: 'm-bob', name: 'Bob' }],
     ])
     const cats = categoryViews([])
 

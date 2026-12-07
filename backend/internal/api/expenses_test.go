@@ -471,6 +471,14 @@ func TestSettlementsBalancesAndGuestView(t *testing.T) {
 	if bytes.Contains(gv.raw, []byte(`"created_by":"`)) || bytes.Contains(gv.raw, []byte(`"user_id"`)) {
 		t.Fatalf("guest view leaks account details: %s", gv.raw)
 	}
+	// Joined members get an opaque avatar seed (not their account or member
+	// id); placeholders fall back to the member id.
+	if seed, _ := findIn(gv.body["members"].([]any), a)["avatar_seed"].(string); len(seed) != 24 || seed == a {
+		t.Fatalf("guest avatar seed: %q", seed)
+	}
+	if seed := findIn(gv.body["members"].([]any), ola)["avatar_seed"]; seed != ola {
+		t.Fatalf("placeholder avatar seed: %v", seed)
+	}
 	// Payment details are shown to guests so they can pay.
 	gpi := findIn(gv.body["members"].([]any), a)["payment_info"].([]any)
 	if gpi[0].(map[string]any)["value"] != "PL61 1090 1014 0000 0712 1981 2874" {

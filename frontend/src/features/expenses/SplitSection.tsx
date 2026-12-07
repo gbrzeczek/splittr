@@ -110,7 +110,7 @@ export function SplitSection<M extends SplitMode>({
                   onChange={(e) => set(p.id, { on: e.target.checked })}
                   aria-label={`${p.name} ${title === 'Paid by' ? 'paid' : 'takes part'}`}
                 />
-                <Avatar id={p.id} name={p.name.replace(/ \(you\)$/, '')} ghost={p.ghost} size={32} />
+                <Avatar seed={p.seed} name={p.name.replace(/ \(you\)$/, '')} ghost={p.ghost} size={32} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className={cx('truncate text-body', !l.on && 'text-muted')}>{p.name}</span>
                   {mode !== 'even' && mode !== 'exact' && l.on && amount !== undefined && (
@@ -476,7 +476,7 @@ function ReceiptAvatarChip({
         on ? 'border-accent bg-surface text-fg' : 'border-dashed border-border text-muted',
       )}
     >
-      <Avatar id={person.id} name={cleanName} size={24} ghost={!on} />
+      <Avatar seed={person.seed} name={cleanName} size={24} ghost={!on} />
       <span>{firstName}</span>
       {qty > 1 && <span className="rounded-sm bg-surface-2 px-1 text-caption font-semibold tabular-nums text-fg">{qty}×</span>}
     </button>

@@ -2,7 +2,9 @@ package groups
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 
 	"github.com/gbrzeczek/splittr/backend/internal/auth"
@@ -101,12 +103,24 @@ type GuestGroup struct {
 
 // GuestMember is a member as guests see it.
 type GuestMember struct {
-	ID          string `json:"id"`
+	ID string `json:"id"`
+	// AvatarSeed keeps a person's avatar the same across groups without
+	// exposing their account id: a hash of it, or the member id for placeholders.
+	AvatarSeed  string `json:"avatar_seed"`
 	DisplayName string `json:"display_name"`
 	Placeholder bool   `json:"placeholder"`
 	Left        bool   `json:"left"`
 	// PaymentInfo is omitted when the member's account has none.
 	PaymentInfo []PaymentHandle `json:"payment_info,omitempty"`
+}
+
+// guestAvatarSeed is an opaque, stable stand-in for a member's account id.
+func guestAvatarSeed(memberID string, userID sql.NullString) string {
+	if !userID.Valid {
+		return memberID
+	}
+	sum := sha256.Sum256([]byte("splittr-avatar:" + userID.String))
+	return hex.EncodeToString(sum[:12])
 }
 
 func errInvalidGuest() error {
@@ -161,7 +175,7 @@ func (s *Service) GuestSnapshot(ctx context.Context, token string) (GuestView, e
 		if err := pay.fill(ctx, s.q, &mm); err != nil {
 			return GuestView{}, err
 		}
-		v.Members = append(v.Members, GuestMember{ID: m.ID, DisplayName: m.DisplayName, Placeholder: !m.UserID.Valid, Left: m.LeftAt.Valid, PaymentInfo: mm.PaymentInfo})
+		v.Members = append(v.Members, GuestMember{ID: m.ID, AvatarSeed: guestAvatarSeed(m.ID, m.UserID), DisplayName: m.DisplayName, Placeholder: !m.UserID.Valid, Left: m.LeftAt.Valid, PaymentInfo: mm.PaymentInfo})
 	}
 	var data PullResult
 	if err := s.fullGroupData(ctx, s.q, g.ID, &data); err != nil {

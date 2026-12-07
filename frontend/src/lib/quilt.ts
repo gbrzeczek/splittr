@@ -108,10 +108,14 @@ export function quiltSpec(id: string): QuiltSpec {
 
 /**
  * Draws the Splittr Quilt onto a Canvas 2D context inside the square
- * `(x, y, size, size)`. Matches the SVG renderer in `GroupBits.tsx` 1:1.
+ * `(x, y, size, size)`. Matches the SVG renderer in `components/ui/QuiltCells.tsx` 1:1.
  */
 export function drawQuilt(ctx: CanvasRenderingContext2D, id: string, x: number, y: number, size: number): void {
-  const spec = quiltSpec(id)
+  drawQuiltSpec(ctx, quiltSpec(id), x, y, size)
+}
+
+/** Draws an already computed quilt (also used for member avatars). */
+export function drawQuiltSpec(ctx: CanvasRenderingContext2D, spec: QuiltSpec, x: number, y: number, size: number): void {
   const scale = size / 64
 
   ctx.save()

@@ -105,7 +105,7 @@ export function AccountScreen() {
       <div className="flex flex-col gap-6 animate-screen-in">
         <ListGroup>
           <ListRow
-            leading={<Avatar id={me.id} name={me.name} size={40} />}
+            leading={<Avatar seed={me.id} name={me.name} size={40} />}
             leadingWidth={40}
             title={me.name}
             subtitle={`@${me.username}${me.email ? ` · ${me.email}` : ''}`}

@@ -194,7 +194,7 @@ export function InviteScreen() {
                   {preview.placeholders.map((p) => (
                     <label key={p.id} className="flex min-h-11 cursor-pointer items-center gap-3 px-4 py-2">
                       <input type="radio" name="claim" className="size-5 accent-[var(--accent)]" checked={claim === p.id} onChange={() => setClaim(p.id)} aria-label={p.display_name} />
-                      <Avatar id={p.id} name={p.display_name} ghost size={32} />
+                      <Avatar seed={p.id} name={p.display_name} ghost size={32} />
                       <span className="text-body" aria-hidden>
                         {p.display_name}
                       </span>

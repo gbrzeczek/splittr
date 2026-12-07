@@ -108,7 +108,7 @@ export function GroupsScreen() {
               onFocus={preloadAccountScreen}
               className="-mr-1.5 flex size-11 items-center justify-center rounded-full"
             >
-              <Avatar id={me.id} name={me.name} size={32} />
+              <Avatar seed={me.id} name={me.name} size={32} />
             </Link>
           </>
         }

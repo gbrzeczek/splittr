@@ -65,20 +65,9 @@ Colors that only reach 3:1 (such as an iOS-style system blue) may be used for fi
 
 ### 2.3 Member avatar colors
 
-Avatars get a color by stable hash of `group_members.id` modulo 8. The colors are deliberately not pure green or red.
+Each person gets their own deterministic Splittr Quilt (the same generator and 12 palettes as group miniatures, §7.10), seeded by `"user:" + avatar seed` so it never matches a group's quilt. The **avatar seed** is the person's account id, so someone looks the same in every group, on Account and in the people picker; placeholder members (no account yet) use their member id. The guest view gets an opaque `avatar_seed` (a hash of the account id) instead of the id itself.
 
-| # | Light (white initials) | Dark (`#111216` initials) |
-| :--- | :--- | :--- |
-| 1 | `#C2410C` orange | `#FDBA74` |
-| 2 | `#0F766E` teal | `#5EEAD4` |
-| 3 | `#6D28D9` violet | `#C4B5FD` |
-| 4 | `#BE185D` pink | `#F9A8D4` |
-| 5 | `#0E7490` cyan | `#67E8F9` |
-| 6 | `#A16207` amber | `#FCD34D` |
-| 7 | `#4338CA` indigo | `#A5B4FC` |
-| 8 | `#57534E` stone | `#D6D3D1` |
-
-All initials pairs pass 4.5:1.
+Initials sit on a badge in the palette's `pale` color, set in its `deep` color, so they read the same in light and dark mode. Where a person needs one solid color (chart series), use the palette's `mid` in light mode and `light` in dark mode.
 
 ### 2.4 Category colors
 
@@ -360,7 +349,7 @@ A **Payment details** group on Account lists my handles (`wallet` icon, label, v
 
 ### 7.10 Avatars
 
-- **Sizes:** 24 (stacks), 32 (chips), 40 (rows), 64 (profile). Circles with initials at 40% of the size, weight 700.
+- **Sizes:** 24 (stacks), 32 (chips), 40 (rows), 64 (profile). Circles filled with the person's quilt (§2.3) and a centered pale badge holding the initials, weight 700. Badge diameter / initials (one letter, two letters): 18 / 10, 8.5px at 24; 24 / 12, 10px at 32; 30 / 14, 12px at 40; 46 / 22, 18px at 64.
 - **Stacks:** overlap by 30%, with a 2px `--bg` ring.
 - **Placeholder (ghost) members:** a dashed 1.5px `--text-muted` ring, `--surface-2` fill and muted initials. Their name is followed by "· not joined" in muted text.
 - **Group miniature:** a rounded-square image (`--r-md` at 40/48/64px, `--r-sm` at 24px). Without a custom photo, render a deterministic 2×2 geometric "Splittr Quilt" derived from `group.id` (no letter overlay) using 12 curated palettes that avoid pure green/red balance semantics. The same quilt renders in the 128px circular crop on the PNG summary card.
@@ -368,8 +357,8 @@ A **Payment details** group on Account lists my handles (`wallet` icon, label, v
 ### 7.11 Receipt avatar chips (itemized split)
 
 - **Size:** 32px capsule. A 24px avatar sits on the left, followed by the first name.
-- **Off:** dashed 1.5px `--border`, muted text, grey avatar.
-- **On:** solid 1.5px `--accent` border, `--surface` fill, colored avatar.
+- **Off:** dashed 1.5px `--border`, muted text, ghost-style avatar.
+- **On:** solid 1.5px `--accent` border, `--surface` fill, the person's quilt avatar.
 - **Long-press:** opens a quantity stepper. When the quantity is above 1, a badge in `--surface-2` with `--r-sm` shows "2×" before the item name.
 - **Proportional lines:** tax, tip and discount rows are visually separated by a hairline and read "Distributed proportionally".
 
@@ -461,7 +450,7 @@ For on/off settings (notifications). A 51×31 capsule: `--accent` track when on,
 
 The Charts tab, top to bottom: a currency SegmentedControl when the group has several currencies (with a caption that they're never added together); a sticky horizontally scrolling **person filter** of 36px avatar capsules (`Everyone`, `You`, then each member by spend) that pins beneath the collapsed nav bar (`glass-bar` when stuck, hidden when only one person has activity); **Summary** (Total spent with the expense count, Spent by me, Paid by me, Net balance with words — or, when filtered to a person, their spent share with `% of group`, paid, and net balance); **Averages** (per expense, per person "Among 3 people in the splits", per day on trips "Day 3 of 7 · you €16.67 / day" — or that person's per-expense and per-day averages with the group daily average for context; footer "Payments between members never count as spending."); then three chart cards: **By category**, **Spend per day** (or per month beyond 92 days) and **By person**. Each card has its `label` header and a ghost `sm` "Show as table" / "Show chart" toggle; under each chart a legend list gives names and values as text. The guest view shows the same (including the person filter with real names) without the "me" rows and series.
 
-- **Colors:** series use the category colors in §2.4. Members use avatar colors.
+- **Colors:** series use the category colors in §2.4. Members use their avatar chart color (§2.3).
 - **Person filter:** unselected capsules use `--surface` with a 1px `--border` and `--text-muted` label; the active capsule uses `--accent-soft` with `--on-accent-soft` semibold text and a 1.5px `--accent` border. Tapping a bar or row in **By person** also selects that member (tapping again resets to `Everyone`), highlighting their row with `--accent-soft` + a check icon and dimming other bars to 32% opacity.
 - **Gridlines and axes:** horizontal gridlines only, 1px `--border`. Axis text is `caption` in `--text-muted`, with no axis lines.
 - **Bars:** By person is a horizontal bar per person in their avatar color, end corners 4px radius, 60% band width; names on the left in `caption` muted.

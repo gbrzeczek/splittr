@@ -23,6 +23,7 @@ import { useFx } from './queries'
 import { occurrence } from './recurring'
 import type { Person } from './rows'
 import { SplitSection } from './SplitSection'
+import { avatarSeed } from '../../lib/avatar'
 
 type Panel = 'main' | 'payer' | 'people' | 'currency' | 'date' | 'category'
 
@@ -70,7 +71,7 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
   const people: Person[] = useMemo(() => {
     const ids = new Set(active.map((m) => m.id))
     if (editing) for (const e of [...editing.payers, ...editing.shares]) ids.add(e.member_id)
-    return members.filter((m) => ids.has(m.id) && m.deleted_at === null).map((m) => ({ id: m.id, name: m.id === me.id ? `${m.display_name} (you)` : m.display_name, ghost: m.user_id === null }))
+    return members.filter((m) => ids.has(m.id) && m.deleted_at === null).map((m) => ({ id: m.id, seed: avatarSeed(m), name: m.id === me.id ? `${m.display_name} (you)` : m.display_name, ghost: m.user_id === null }))
   }, [active, members, editing, me.id])
   const order = people.map((p) => p.id)
   const isSoloGroup = people.length === 1

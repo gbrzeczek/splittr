@@ -115,8 +115,8 @@ describe('receipt scanning and itemized quantities', () => {
           lines={{}}
           onLines={() => {}}
           people={[
-            { id: 'ana', name: 'Ana (you)', ghost: false },
-            { id: 'ben', name: 'Ben', ghost: false },
+            { id: 'ana', seed: 'ana', name: 'Ana (you)', ghost: false },
+            { id: 'ben', seed: 'ben', name: 'Ben', ghost: false },
           ]}
           currency="EUR"
           total={1800}

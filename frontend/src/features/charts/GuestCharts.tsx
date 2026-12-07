@@ -5,11 +5,12 @@ import { categoryViews } from '../expenses/categories'
 import type { Person } from '../expenses/rows'
 import { summarize, type TripWindow } from '../summaries/summary'
 import { ChartsTab } from './ChartsTab'
+import { avatarSeed } from '../../lib/avatar'
 
 /** Charts in the read-only guest view: the same, without "me". */
 export default function GuestCharts({ group, members, expenses, settlements, categories }: {
   group: TripWindow & { default_currency: string }
-  members: Array<{ id: string; display_name: string; placeholder: boolean }>
+  members: Array<{ id: string; avatar_seed?: string; display_name: string; placeholder: boolean }>
   expenses: Expense[]
   settlements: Settlement[]
   categories: Category[]
@@ -18,7 +19,7 @@ export default function GuestCharts({ group, members, expenses, settlements, cat
     () => summarize({ expenses, settlements, memberIds: members.map((m) => m.id), me: null, group }),
     [expenses, settlements, members, group],
   )
-  const people = useMemo(() => new Map<string, Person>(members.map((m) => [m.id, { id: m.id, name: m.display_name, ghost: m.placeholder }])), [members])
+  const people = useMemo(() => new Map<string, Person>(members.map((m) => [m.id, { id: m.id, seed: avatarSeed(m), name: m.display_name, ghost: m.placeholder }])), [members])
   const categoryList = useMemo(() => categoryViews(categories), [categories])
   return (
     <ChartsTab

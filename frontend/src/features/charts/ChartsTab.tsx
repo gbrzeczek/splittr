@@ -16,7 +16,8 @@ import {
   YAxis,
 } from 'recharts'
 import { Amount, Avatar, Button, EmptyState, ListGroup, ListRow, SegmentedControl, cx } from '../../components/ui'
-import { avatarColorIndex } from '../../lib/hash'
+import { avatarChartColor } from '../../lib/avatar'
+import { useIsDark } from '../../lib/theme'
 import { userLocale } from '../../lib/locale'
 import { formatAmount, toDecimalString } from '../../lib/money'
 import { CategoryTile, findCategory, type CategoryView } from '../expenses/categories'
@@ -278,7 +279,7 @@ export function ChartsTab({ summaries, categories, people, me, tripNote }: Chart
       )}
 
       <CategoryChart s={chartS} categories={categories} person={deferredMember} personName={deferredName} isMe={deferredIsMe} plotsReady={plotsReady} />
-      <OverTimeChart s={chartS} me={me} person={deferredMember} personName={deferredName} solo={deferredSoloGroup} plotsReady={plotsReady} />
+      <OverTimeChart s={chartS} me={me} person={deferredMember} personName={deferredName} personSeed={deferredMember ? (people.get(deferredMember.member_id)?.seed ?? deferredMember.member_id) : null} solo={deferredSoloGroup} plotsReady={plotsReady} />
       {!deferredSoloGroup && (
         <MemberChart s={chartS} name={name} people={people} selectedId={deferredValidMemberId} onSelect={selectFromMemberChart} canFilter={deferredCanFilter} plotsReady={plotsReady} />
       )}
@@ -426,7 +427,7 @@ function PersonFilterBar({
                     <Users size={14} strokeWidth={2} />
                   </span>
                 ) : (
-                  <Avatar id={id} name={person?.name ?? '?'} ghost={person?.ghost} size={24} />
+                  <Avatar seed={person?.seed ?? id} name={person?.name ?? '?'} ghost={person?.ghost} size={24} />
                 )}
                 <span className="max-w-36 truncate">{label}</span>
               </button>
@@ -595,6 +596,7 @@ const OverTimeChart = memo(function OverTimeChart({
   me,
   person,
   personName,
+  personSeed,
   solo = false,
   plotsReady,
 }: {
@@ -602,6 +604,7 @@ const OverTimeChart = memo(function OverTimeChart({
   me: string | null
   person: MemberSpend | null
   personName: string | null
+  personSeed: string | null
   solo?: boolean
   plotsReady: boolean
 }) {
@@ -628,8 +631,8 @@ const OverTimeChart = memo(function OverTimeChart({
     [person, points, bucket],
   )
 
-  const colorIdx = person ? avatarColorIndex(person.member_id) : 0
-  const personColor = `var(--avatar-${colorIdx})`
+  const dark = useIsDark()
+  const personColor = personSeed ? avatarChartColor(personSeed, dark) : 'var(--accent)'
   const personLastIdx = personData ? personData.length - 1 : -1
   const groupLastIdx = groupData ? groupData.length - 1 : -1
 
@@ -661,7 +664,7 @@ const OverTimeChart = memo(function OverTimeChart({
         />
       )
     }
-    const gradId = `burnFill-${colorIdx}`
+    const gradId = `burnFill-${(personSeed ?? '').replace(/[^a-zA-Z0-9-]/g, '')}`
     const peak = personData.reduce((a, p) => (p.total > a.total ? p : a), personData[0] ?? { key: '', label: '', total: 0, groupTotal: 0 })
     const legend: ValueRow[] = [
       {
@@ -868,16 +871,20 @@ const MemberChart = memo(function MemberChart({
   canFilter: boolean
   plotsReady: boolean
 }) {
+  const dark = useIsDark()
   const data = useMemo(
-    () => s.byMember.filter((m) => m.spent !== 0).map((m) => ({ ...m, label: name(m.member_id), color: `var(--avatar-${avatarColorIndex(m.member_id)})` })),
-    [s.byMember, name],
+    () =>
+      s.byMember
+        .filter((m) => m.spent !== 0)
+        .map((m) => ({ ...m, label: name(m.member_id), color: avatarChartColor(people.get(m.member_id)?.seed ?? m.member_id, dark) })),
+    [s.byMember, name, people, dark],
   )
   const locale = userLocale()
   const rows: ValueRow[] = s.byMember.map((m) => {
     const active = selectedId === m.member_id
     return {
       key: m.member_id,
-      leading: <Avatar id={m.member_id} name={people.get(m.member_id)?.name ?? '?'} ghost={people.get(m.member_id)?.ghost} size={32} />,
+      leading: <Avatar seed={people.get(m.member_id)?.seed ?? m.member_id} name={people.get(m.member_id)?.name ?? '?'} ghost={people.get(m.member_id)?.ghost} size={32} />,
       label: name(m.member_id),
       sub: `Paid ${formatAmount(m.paid, s.currency, { locale }).text}`,
       value: <Amount minor={m.spent} currency={s.currency} />,

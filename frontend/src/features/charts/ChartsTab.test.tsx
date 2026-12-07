@@ -63,9 +63,9 @@ function expense(p: {
 const trip = { kind: 'trip' as const, trip_start_date: '2026-06-12', trip_end_date: '2026-06-18', default_currency: 'EUR' }
 const categories = categoryViews([])
 const people = new Map<string, Person>([
-  ['a', { id: 'a', name: 'Alex', ghost: false }],
-  ['b', { id: 'b', name: 'Ola', ghost: false }],
-  ['c', { id: 'c', name: 'Marek', ghost: true }],
+  ['a', { id: 'a', seed: 'a', name: 'Alex', ghost: false }],
+  ['b', { id: 'b', seed: 'b', name: 'Ola', ghost: false }],
+  ['c', { id: 'c', seed: 'c', name: 'Marek', ghost: true }],
 ])
 
 function buildSummaries(me: string | null = 'a', extra: Expense[] = [], settlements: Settlement[] = []) {
@@ -200,7 +200,7 @@ describe('ChartsTab per-person breakdown', () => {
   })
 
   it('simplifies summary, averages and hides By person in a 1-person group', () => {
-    const soloPeople = new Map<string, Person>([['a', { id: 'a', name: 'Alex', ghost: false }]])
+    const soloPeople = new Map<string, Person>([['a', { id: 'a', seed: 'a', name: 'Alex', ghost: false }]])
     const summaries = summarize({
       expenses: [expense({ date: '2026-06-12', base: 1000, cat: 'food', payers: { a: 1000 }, shares: { a: 1000 } })],
       settlements: [],

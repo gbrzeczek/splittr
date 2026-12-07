@@ -14,6 +14,7 @@ import type { GroupLedger } from '../expenses/queries'
 import { summarize } from '../summaries/summary'
 import { buildCsv } from './csv'
 import { renderCard, type CardTransfer } from './card'
+import { avatarSeed } from '../../lib/avatar'
 
 const fileDate = () => todayISO()
 
@@ -62,7 +63,10 @@ export function SummaryCardSheet({ open, onClose, detail }: { open: boolean; onC
         const summaries = summarize({ expenses: l.expenses, settlements: l.settlements, memberIds, me: me.id, group })
         const ledgers = computeLedgers(memberIds, l.expenses, l.settlements) ?? []
         // Real names: the image is shared with others, so no "You".
-        const person = (id: string) => ({ id, name: members.find((m) => m.id === id)?.display_name ?? 'Someone' })
+        const person = (id: string) => {
+          const m = members.find((x) => x.id === id)
+          return { seed: m ? avatarSeed(m) : id, name: m?.display_name ?? 'Someone' }
+        }
         const transfers: CardTransfer[] = ledgers.flatMap((c) => c.transfers.map((t) => ({ from: person(t.from), to: person(t.to), amount: t.amount, currency: c.currency })))
         const cached = await db.photos.get(group.id)
         const photo = group.photo && cached?.photo === group.photo ? cached.blob : null

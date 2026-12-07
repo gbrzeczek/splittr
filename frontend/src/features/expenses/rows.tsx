@@ -8,6 +8,8 @@ import { CategoryTile, findCategory, type CategoryView } from './categories'
 
 export interface Person {
   id: string
+  /** Avatar seed from `avatarSeed()`: stable across groups. */
+  seed: string
   name: string
   ghost?: boolean
 }

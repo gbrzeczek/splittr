@@ -14,6 +14,7 @@ import { userLocale } from '../../lib/locale'
 import { setTheme, useTheme, type ThemeChoice } from '../../lib/theme'
 import { netsOf } from './balance'
 import { GroupImage, NetBalancePill } from './GroupBits'
+import { avatarSeed } from '../../lib/avatar'
 
 interface GuestView {
   shared_by: string
@@ -27,7 +28,7 @@ interface GuestView {
     photo: string | null
     version: number
   }
-  members: Array<{ id: string; display_name: string; placeholder: boolean; left: boolean; payment_info?: PaymentHandle[] }>
+  members: Array<{ id: string; avatar_seed?: string; display_name: string; placeholder: boolean; left: boolean; payment_info?: PaymentHandle[] }>
   expenses?: Expense[]
   settlements?: Settlement[]
   categories?: Category[]
@@ -120,7 +121,7 @@ export function GuestScreen() {
   const copy = async (h: PaymentHandle) => {
     toast({ message: (await copyText(h.value)) ? `Copied ${h.label}` : `${h.label}: ${h.value}` })
   }
-  const people = new Map<string, Person>(members.map((m) => [m.id, { id: m.id, name: m.display_name, ghost: m.placeholder }]))
+  const people = new Map<string, Person>(members.map((m) => [m.id, { id: m.id, seed: avatarSeed(m), name: m.display_name, ghost: m.placeholder }]))
   const name = (id: string) => people.get(id)?.name ?? 'Someone'
   const payInfo = new Map(members.map((m) => [m.id, m.payment_info ?? []]))
   const categories = categoryViews(view.categories ?? [])
@@ -179,7 +180,7 @@ export function GuestScreen() {
                       className="relative flex flex-col gap-1 px-4 py-3 not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:left-4 not-first:before:h-px not-first:before:bg-border not-first:before:content-['']"
                     >
                       <div className="flex items-center gap-3">
-                        <Avatar id={t.from} name={name(t.from)} ghost={people.get(t.from)?.ghost} size={32} />
+                        <Avatar seed={people.get(t.from)?.seed ?? t.from} name={name(t.from)} ghost={people.get(t.from)?.ghost} size={32} />
                         <span className="min-w-0 flex-1 truncate text-body-strong">
                           {name(t.from)} owes {name(t.to)}
                         </span>
@@ -203,7 +204,7 @@ export function GuestScreen() {
                 {visible.map((m) => (
                   <ListRow
                     key={m.id}
-                    leading={<Avatar id={m.id} name={m.display_name} ghost={m.placeholder} />}
+                    leading={<Avatar seed={avatarSeed(m)} name={m.display_name} ghost={m.placeholder} />}
                     leadingWidth={40}
                     title={m.display_name}
                     trailing={<NetBalancePill nets={netsOf(ledgers, m.id)} self={false} />}
@@ -229,7 +230,7 @@ export function GuestScreen() {
                 {visible.map((m) => (
                   <ListRow
                     key={m.id}
-                    leading={<Avatar id={m.id} name={m.display_name} ghost={m.placeholder} />}
+                    leading={<Avatar seed={avatarSeed(m)} name={m.display_name} ghost={m.placeholder} />}
                     leadingWidth={40}
                     title={
                       <>

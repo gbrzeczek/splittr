@@ -15,6 +15,7 @@ import type { ScannedReceipt } from '../receipts/scan'
 import { GroupImage, SyncIndicator } from './GroupBits'
 import { useGroupPhoto } from './photo'
 import { useFirstSyncPending, useGroup, type GroupDetail } from './queries'
+import { avatarSeed } from '../../lib/avatar'
 
 // Load heavy tabs and the expense editor on demand (all precached offline by
 // the service worker, and preloaded once the group view is idle or on tab focus).
@@ -118,7 +119,7 @@ function GroupView({ detail }: { detail: GroupDetail }) {
               onFocus={() => void loadGroupMoreTab()}
               className="-mr-1.5 flex min-h-11 items-center rounded-full px-1.5"
             >
-              <AvatarStack people={active.map((m) => ({ id: m.id, name: m.display_name, ghost: m.user_id === null }))} />
+              <AvatarStack people={active.map((m) => ({ id: m.id, seed: avatarSeed(m), name: m.display_name, ghost: m.user_id === null }))} />
             </Link>
           </>
         }

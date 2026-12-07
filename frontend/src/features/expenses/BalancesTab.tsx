@@ -9,6 +9,7 @@ import { NetBalancePill } from '../groups/GroupBits'
 import type { GroupDetail } from '../groups/queries'
 import { useGroupLedger } from './queries'
 import { SettlementSheet, type SettlementPrefill } from './SettlementSheet'
+import { avatarSeed } from '../../lib/avatar'
 
 export async function copyText(text: string): Promise<boolean> {
   try {
@@ -110,7 +111,7 @@ export function BalancesTab({ detail }: { detail: GroupDetail }) {
         {listed.map((m) => (
           <ListRow
             key={m.id}
-            leading={<Avatar id={m.id} name={m.display_name} ghost={m.user_id === null} />}
+            leading={<Avatar seed={avatarSeed(m)} name={m.display_name} ghost={m.user_id === null} />}
             leadingWidth={40}
             title={m.id === me.id ? `${m.display_name} (you)` : m.display_name}
             subtitle={m.left_at !== null ? 'Left the group' : undefined}
@@ -140,10 +141,10 @@ function SuggestionRow({ t, from, to, name, onCopy, onRecord }: {
   return (
     <div className="relative flex flex-col gap-2 px-4 py-3 not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:left-4 not-first:before:h-px not-first:before:bg-border not-first:before:content-['']">
       <div className="flex items-center gap-2">
-        <Avatar id={t.from} name={from?.display_name ?? '?'} ghost={from?.user_id === null} size={32} />
+        <Avatar seed={from ? avatarSeed(from) : t.from} name={from?.display_name ?? '?'} ghost={from?.user_id === null} size={32} />
         <span className="truncate text-body-strong">{name(t.from)}</span>
         <ArrowRight size={16} strokeWidth={1.75} className="shrink-0 text-muted" aria-label="pays" role="img" />
-        <Avatar id={t.to} name={to?.display_name ?? '?'} ghost={to?.user_id === null} size={32} />
+        <Avatar seed={to ? avatarSeed(to) : t.to} name={to?.display_name ?? '?'} ghost={to?.user_id === null} size={32} />
         <span className="min-w-0 flex-1 truncate text-body-strong">{name(t.to)}</span>
         <Amount minor={t.amount} currency={t.currency} className="shrink-0 text-body-strong" />
       </div>
