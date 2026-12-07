@@ -285,7 +285,12 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
       style={keyboardBox ? { top: keyboardBox.top, height: keyboardBox.height, bottom: 'auto' } : undefined}
       onKeyDown={onKeyDown}
     >
-      <div ref={scrimRef} className="absolute inset-0 bg-scrim touch-none animate-fade-in" onClick={requestClose} aria-hidden />
+      <div
+        ref={scrimRef}
+        className={cx('absolute inset-0 bg-scrim touch-none animate-fade-in', keyboardBox && '-bottom-[100lvh]')}
+        onClick={requestClose}
+        aria-hidden
+      />
       <div
         ref={panel}
         role="dialog"
@@ -304,6 +309,12 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
         )}
         style={{ transform: drag ? `translateY(${drag}px)` : undefined, transition: dragging ? 'none' : 'transform 360ms var(--ease-sheet)' }}
       >
+        {keyboardBox && (
+          // The sheet is pinned to the visual viewport, which ends above iOS's
+          // translucent keyboard accessory bar. Extend the sheet surface below
+          // its edge so the bar and keyboard blur the sheet, not the page.
+          <div className="pointer-events-none absolute inset-x-0 top-full h-[100lvh] bg-surface" aria-hidden />
+        )}
         <div
           data-sheet-handle
           className="shrink-0 cursor-grab touch-none select-none active:cursor-grabbing"
