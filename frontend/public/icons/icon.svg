@@ -1,7 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <clipPath id="s-o"><circle cx="256" cy="256" r="168"/></clipPath>
+    <clipPath id="s-i"><circle cx="256" cy="256" r="126"/></clipPath>
+    <mask id="s-r">
+      <rect width="512" height="512" fill="#FFF"/>
+      <circle cx="256" cy="256" r="134" fill="#000"/>
+      <path d="M444 182H264c-42 0-64 13-64 36 0 22 20 31 56 38 36 7 56 16 56 38 0 23-22 36-64 36H68" fill="none" stroke="#000" stroke-width="32"/>
+    </mask>
+    <mask id="s-c">
+      <rect width="512" height="512" fill="#FFF"/>
+      <path d="M444 182H264c-42 0-64 13-64 36 0 22 20 31 56 38 36 7 56 16 56 38 0 23-22 36-64 36H68" fill="none" stroke="#000" stroke-width="32"/>
+    </mask>
+  </defs>
   <rect width="512" height="512" rx="112" fill="#007AFF"/>
-  <g transform="rotate(-35 256 256)">
-    <path d="M106 244a150 150 0 0 1 300 0z" fill="#FFFFFF"/>
-    <path d="M406 268a150 150 0 0 1-300 0z" fill="#FFFFFF" fill-opacity="0.62"/>
+  <g transform="rotate(-18 256 256)">
+    <g clip-path="url(#s-o)" mask="url(#s-r)">
+      <path d="M0 0h512v182H264c-42 0-64 13-64 36 0 22 20 31 56 38 36 7 56 16 56 38 0 23-22 36-64 36H0Z" fill="#FFF"/>
+      <path d="M512 512H0V330h248c42 0 64-13 64-36 0-22-20-31-56-38-36-7-56-16-56-38 0-23 22-36 64-36h248Z" fill="#FFF" fill-opacity="0.62"/>
+    </g>
+    <g clip-path="url(#s-i)" mask="url(#s-c)">
+      <path d="M0 0h512v182H264c-42 0-64 13-64 36 0 22 20 31 56 38 36 7 56 16 56 38 0 23-22 36-64 36H0Z" fill="#FFF" fill-opacity="0.8"/>
+      <path d="M512 512H0V330h248c42 0 64-13 64-36 0-22-20-31-56-38-36-7-56-16-56-38 0-23 22-36 64-36h248Z" fill="#FFF" fill-opacity="0.5"/>
+    </g>
   </g>
 </svg>
