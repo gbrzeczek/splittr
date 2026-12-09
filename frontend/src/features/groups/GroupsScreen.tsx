@@ -1,16 +1,18 @@
-import { Users } from 'lucide-react'
-import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from 'react'
+import { Link2, Plus, Users } from 'lucide-react'
+import { lazy, Suspense, useEffect, useId, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { InstallHelper } from '../../components/InstallHelper'
 import { NotificationOffer } from '../../components/NotificationOffer'
 import { Avatar } from '../../components/ui/Avatar'
 import { BalancePill } from '../../components/ui/BalancePill'
 import { Button } from '../../components/ui/Button'
+import { cx } from '../../components/ui/cx'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ListGroup, ListRow } from '../../components/ui/ListGroup'
 import { NavBar } from '../../components/ui/NavBar'
 import { useOptionalData } from '../../db/DataProvider'
 import type { SplittrDB } from '../../db/database'
 import { readPersistedGroups } from '../../db/snapshots'
+import { chrome, useAnySheetOpen } from '../../lib/chrome'
 import { groupSubtitle } from '../../lib/dates'
 import { userLocale } from '../../lib/locale'
 import { loadOnce, loadWithRetry, preloadAccountScreen, preloadGroupScreen, scheduleIdle } from '../../lib/preload'
@@ -26,11 +28,151 @@ const NewGroupSheet = lazy(loadNewGroupSheet)
 const JoinLinkSheet = lazy(loadJoinLinkSheet)
 
 interface GroupsLiveModule {
-  GroupsLiveList: ComponentType<{ actions: ReactNode }>
+  GroupsLiveList: ComponentType<{ emptyActions: ReactNode; floatingBar: ReactNode; listClassName?: string }>
   hasWarmGroupsCache: (db: SplittrDB, userId: string) => boolean
 }
 
 const liveModule = loadOnce<GroupsLiveModule>(() => import('./GroupsLive'))
+
+/**
+ * Floating "+" action button in the lower right on Groups (DESIGN.md §6.4).
+ * Tapping opens a backdrop-dimmed popover menu with "New group" and "Join with link".
+ */
+function GroupsActionMenu({
+  onNew,
+  onJoin,
+  onPrefetch,
+}: {
+  onNew: () => void
+  onJoin: () => void
+  onPrefetch: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const sheetOpen = useAnySheetOpen()
+  const menuId = useId()
+  const fabRef = useRef<HTMLButtonElement>(null)
+  const firstItemRef = useRef<HTMLButtonElement>(null)
+  const secondItemRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    chrome.tabBarMounted()
+    return () => chrome.tabBarUnmounted()
+  }, [])
+
+  useEffect(() => {
+    if (sheetOpen) setOpen(false)
+  }, [sheetOpen])
+
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setOpen(false)
+        fabRef.current?.focus()
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        const target = document.activeElement === firstItemRef.current ? secondItemRef.current : firstItemRef.current
+        target?.focus()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open])
+
+  if (sheetOpen) return null
+
+  const choose = (fn: () => void) => {
+    setOpen(false)
+    fn()
+  }
+
+  return (
+    <>
+      <div
+        aria-hidden
+        onClick={() => setOpen(false)}
+        className={cx(
+          'fixed inset-0 z-40 bg-scrim backdrop-blur-[2px] transition-opacity duration-200 ease-out motion-reduce:duration-150',
+          open ? 'pointer-events-auto touch-none opacity-100' : 'pointer-events-none opacity-0',
+        )}
+      />
+      <div
+        className="pointer-events-none fixed inset-x-0 z-40 flex justify-center"
+        style={{ bottom: 'var(--sheet-bottom)' }}
+      >
+        <div className="flex w-full max-w-2xl flex-col items-end px-gutter">
+          <div
+            id={menuId}
+            role="menu"
+            aria-label="Group actions"
+            aria-hidden={!open}
+            className={cx(
+              'mb-3 min-w-[200px] origin-bottom-right overflow-hidden rounded-lg border border-border bg-surface shadow-popover',
+              'transition-[opacity,transform] duration-[220ms] ease-sheet motion-reduce:transition-opacity motion-reduce:duration-150',
+              open
+                ? 'pointer-events-auto translate-y-0 scale-100 opacity-100'
+                : 'pointer-events-none translate-y-2 scale-[0.92] opacity-0 motion-reduce:translate-y-0 motion-reduce:scale-100',
+            )}
+          >
+            <button
+              ref={firstItemRef}
+              type="button"
+              role="menuitem"
+              tabIndex={open ? 0 : -1}
+              onClick={() => choose(onNew)}
+              className="flex min-h-[52px] w-full items-center gap-3 bg-accent-soft px-4 py-3 text-left text-body-strong text-on-accent-soft transition-[background-color,box-shadow] duration-150 active:shadow-[inset_0_0_0_999px_color-mix(in_srgb,var(--text)_8%,transparent)]"
+            >
+              <Plus size={20} strokeWidth={2.25} aria-hidden className="shrink-0" />
+              <span>New group</span>
+            </button>
+            <div className="border-t border-border" aria-hidden />
+            <button
+              ref={secondItemRef}
+              type="button"
+              role="menuitem"
+              tabIndex={open ? 0 : -1}
+              onClick={() => choose(onJoin)}
+              className="flex min-h-[52px] w-full items-center gap-3 px-4 py-3 text-left text-body-strong text-fg transition-colors duration-150 active:bg-surface-2"
+            >
+              <Link2 size={20} strokeWidth={1.75} aria-hidden className="shrink-0 text-muted" />
+              <span>Join with link</span>
+            </button>
+          </div>
+          <button
+            ref={fabRef}
+            type="button"
+            aria-label={open ? 'Close menu' : 'Add or join group'}
+            aria-expanded={open}
+            aria-haspopup="menu"
+            aria-controls={menuId}
+            onPointerDown={onPrefetch}
+            onMouseEnter={onPrefetch}
+            onFocus={onPrefetch}
+            onClick={() => setOpen((v) => !v)}
+            className={cx(
+              'pointer-events-auto flex size-14 items-center justify-center rounded-full',
+              'transition-[transform,background-color,color,box-shadow] duration-200 ease-out active:scale-[0.94] motion-reduce:active:scale-100',
+              open
+                ? 'border border-border bg-surface text-fg shadow-popover active:bg-surface-2'
+                : 'bg-accent text-on-accent shadow-[inset_0_1.5px_0_rgba(255,255,255,.4),0_8px_20px_-6px_color-mix(in_srgb,var(--accent)_70%,transparent),0_2px_6px_-2px_rgba(0,0,0,.18)] active:bg-accent-pressed',
+            )}
+          >
+            <Plus
+              size={26}
+              strokeWidth={2.25}
+              aria-hidden
+              className={cx(
+                'transition-transform duration-[220ms] ease-sheet motion-reduce:transition-none',
+                open && 'rotate-45',
+              )}
+            />
+          </button>
+        </div>
+      </div>
+    </>
+  )
+}
 
 function SnapshotGroupRow({ s }: { s: GroupSummary }) {
   const net = s.net
@@ -68,22 +210,25 @@ export function GroupsScreen() {
 
   if (!me) return null
 
-  const actions = (
+  const prefetchNew = () => void loadNewGroupSheet()
+  const prefetchJoin = () => void loadJoinLinkSheet()
+
+  const emptyActions = (
     <>
       <Button
         size="lg"
-        onPointerDown={() => void loadNewGroupSheet()}
-        onMouseEnter={() => void loadNewGroupSheet()}
-        onFocus={() => void loadNewGroupSheet()}
+        onPointerDown={prefetchNew}
+        onMouseEnter={prefetchNew}
+        onFocus={prefetchNew}
         onClick={() => setCreating(true)}
       >
         New group
       </Button>
       <Button
         variant="ghost"
-        onPointerDown={() => void loadJoinLinkSheet()}
-        onMouseEnter={() => void loadJoinLinkSheet()}
-        onFocus={() => void loadJoinLinkSheet()}
+        onPointerDown={prefetchJoin}
+        onMouseEnter={prefetchJoin}
+        onFocus={prefetchJoin}
         onClick={() => setJoining(true)}
       >
         Join with link
@@ -91,13 +236,25 @@ export function GroupsScreen() {
     </>
   )
 
+  const floatingBar = (
+    <GroupsActionMenu
+      onNew={() => setCreating(true)}
+      onJoin={() => setJoining(true)}
+      onPrefetch={() => {
+        prefetchNew()
+        prefetchJoin()
+      }}
+    />
+  )
+
   const LiveList = data && liveMod ? liveMod.GroupsLiveList : null
+  const popClass = returning ? 'animate-screen-pop' : undefined
 
   return (
-    <main className="mx-auto min-h-dvh w-full max-w-2xl pb-safe">
+    <main className="mx-auto min-h-dvh w-full max-w-2xl pb-tabbar">
       <NavBar
         title="Groups"
-        titleClassName={returning ? 'animate-screen-pop' : undefined}
+        titleClassName={popClass}
         trailing={
           <>
             <SyncIndicator />
@@ -114,28 +271,28 @@ export function GroupsScreen() {
           </>
         }
       />
-      <div className={returning ? 'animate-screen-pop' : undefined}>
-        <InstallHelper className="mb-6" />
-        <NotificationOffer className="mb-6" />
-        {LiveList ? (
-          <LiveList actions={actions} />
-        ) : snapshot === undefined ? null : snapshot.length === 0 ? (
-          <EmptyState icon={Users} title="Start a group" subtitle="Split a trip, a flat, or track your own spending." action={actions} />
-        ) : (
-          <>
-            <div className="flex flex-col gap-6">
-              {sectionGroups(snapshot).map((section) => (
-                <ListGroup key={section.key} header={section.label}>
-                  {section.groups.map((s) => (
-                    <SnapshotGroupRow key={s.group.id} s={s} />
-                  ))}
-                </ListGroup>
-              ))}
-            </div>
-            <div className="mx-gutter mt-6 flex flex-col gap-2">{actions}</div>
-          </>
-        )}
-      </div>
+      <InstallHelper className={cx('mb-6', popClass)} />
+      <NotificationOffer className={cx('mb-6', popClass)} />
+      {LiveList ? (
+        <LiveList emptyActions={emptyActions} floatingBar={floatingBar} listClassName={popClass} />
+      ) : snapshot === undefined ? null : snapshot.length === 0 ? (
+        <div className={popClass}>
+          <EmptyState icon={Users} title="Start a group" subtitle="Split a trip, a flat, or track your own spending." action={emptyActions} />
+        </div>
+      ) : (
+        <>
+          <div className={cx('flex flex-col gap-6', popClass)}>
+            {sectionGroups(snapshot).map((section) => (
+              <ListGroup key={section.key} header={section.label}>
+                {section.groups.map((s) => (
+                  <SnapshotGroupRow key={s.group.id} s={s} />
+                ))}
+              </ListGroup>
+            ))}
+          </div>
+          {floatingBar}
+        </>
+      )}
       <Suspense fallback={null}>
         {creating && <NewGroupSheet open onClose={() => setCreating(false)} />}
         {joining && <JoinLinkSheet open onClose={() => setJoining(false)} />}

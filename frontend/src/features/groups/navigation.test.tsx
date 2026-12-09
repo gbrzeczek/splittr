@@ -316,4 +316,41 @@ describe('Groups <-> Group navigation smoothness', () => {
     expect(snapHeadings).toEqual(['Upcoming', 'Last year'])
     expect(screen.getByRole('link', { name: /Old Flat/ })).toBeTruthy()
   })
+
+  it('shows the floating + action menu when groups exist, hides it while a sheet is open, and uses inline EmptyState buttons when empty', async () => {
+    // Empty state: inline buttons, no floating + button.
+    await testDb.meta.put({ key: 'seq', value: 1 })
+    const empty = renderApp('/')
+    await screen.findByText('Start a group')
+    expect(screen.queryByRole('button', { name: 'Add or join group' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'New group' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Join with link' })).toBeTruthy()
+    empty.unmount()
+
+    // Non-empty: floating + button opens popover menu with New group and Join with link.
+    await seedTrip()
+    renderApp('/')
+    await screen.findByRole('link', { name: /Lisbon/ })
+    const fab = screen.getByRole('button', { name: 'Add or join group' })
+    expect(fab.getAttribute('aria-expanded')).toBe('false')
+
+    fireEvent.click(fab)
+    expect(screen.getByRole('button', { name: 'Close menu' }).getAttribute('aria-expanded')).toBe('true')
+    const menu = screen.getByRole('menu', { name: 'Group actions' })
+    expect(menu.getAttribute('aria-hidden')).toBe('false')
+    const newItem = screen.getByRole('menuitem', { name: 'New group' })
+    expect(screen.getByRole('menuitem', { name: 'Join with link' })).toBeTruthy()
+
+    // Choosing New group closes the menu, opens the sheet, and hides the FAB while open.
+    fireEvent.click(newItem)
+    await screen.findByRole('dialog', { name: 'New group' })
+    expect(screen.queryByRole('button', { name: 'Add or join group' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Close menu' })).toBeNull()
+
+    // Closing the sheet restores the closed + button.
+    fireEvent.keyDown(screen.getByRole('dialog', { name: 'New group' }), { key: 'Escape' })
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Add or join group' })).toBeTruthy()
+    })
+  })
 })
