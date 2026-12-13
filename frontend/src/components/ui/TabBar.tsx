@@ -1,7 +1,8 @@
 import { ArrowLeftRight, ChartColumn, Ellipsis, Plus, ReceiptText, type LucideIcon } from 'lucide-react'
-import { useEffect } from 'react'
-import { NavLink } from '../../lib/router'
+import { useEffect, useLayoutEffect, useRef } from 'react'
+import { NavLink, useLocation } from '../../lib/router'
 import { chrome, useAnySheetOpen } from '../../lib/chrome'
+import { haptic, prefersReducedMotion } from '../../lib/platform'
 import { cx } from './cx'
 
 export interface Tab {
@@ -22,19 +23,57 @@ export const groupTabs = (base: string): Tab[] => [
 
 /**
  * Floating glass tab bar: Expenses · Balances · [+] · Charts · More. Without
- * `onAdd` (Guest View) the centre slot is omitted.
+ * `onAdd` (Guest View) the centre slot is omitted. The active capsule glides
+ * between tabs via GPU-composited `translate3d` with spring easing.
  */
 export function TabBar({ tabs, onAdd, onAddPrefetch }: { tabs: Tab[]; onAdd?: () => void; onAddPrefetch?: () => void }) {
+  const { pathname } = useLocation()
+  const navRef = useRef<HTMLElement>(null)
+  const pillRef = useRef<HTMLSpanElement>(null)
+  const positionedRef = useRef(false)
+
   useEffect(() => {
     chrome.tabBarMounted()
     return () => chrome.tabBarUnmounted()
   }, [])
+
+  const syncPill = (animate: boolean) => {
+    const nav = navRef.current
+    const pill = pillRef.current
+    if (!nav || !pill) return
+    const active = nav.querySelector<HTMLElement>('[aria-current="page"]')
+    if (!active || active.offsetWidth === 0) {
+      pill.style.opacity = '0'
+      return
+    }
+    nav.dataset.pill = 'ready'
+    const shouldAnimate = animate && positionedRef.current && !prefersReducedMotion()
+    pill.style.transition = shouldAnimate ? 'transform 280ms var(--ease-spring), opacity 150ms ease-out' : 'none'
+    pill.style.width = `${active.offsetWidth}px`
+    pill.style.transform = `translate3d(${active.offsetLeft}px, 0, 0)`
+    pill.style.opacity = '1'
+    positionedRef.current = true
+  }
+
+  useLayoutEffect(() => {
+    syncPill(true)
+  }, [pathname, tabs.length, Boolean(onAdd)])
+
+  useEffect(() => {
+    const nav = navRef.current
+    if (!nav || typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => syncPill(false))
+    ro.observe(nav)
+    return () => ro.disconnect()
+  }, [])
+
   const left = tabs.slice(0, 2)
   const right = tabs.slice(2)
   return (
     <nav
+      ref={navRef}
       aria-label="Group"
-      className="glass fixed z-40 grid h-(--tabbar-h) items-stretch rounded-full p-[5px]"
+      className="group glass fixed z-40 grid h-(--tabbar-h) items-stretch rounded-full p-[5px]"
       style={{
         left: 'max(12px, calc(env(safe-area-inset-left) + 12px))',
         right: 'max(12px, calc(env(safe-area-inset-right) + 12px))',
@@ -42,6 +81,12 @@ export function TabBar({ tabs, onAdd, onAddPrefetch }: { tabs: Tab[]; onAdd?: ()
         gridTemplateColumns: onAdd ? '1fr 1fr 56px 1fr 1fr' : '1fr 1fr 1fr 1fr',
       }}
     >
+      <span
+        ref={pillRef}
+        aria-hidden
+        style={{ opacity: 0 }}
+        className="pointer-events-none absolute top-[5px] bottom-[5px] left-0 z-0 rounded-full bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] will-change-transform"
+      />
       {left.map((t) => (
         <TabLink key={t.to} tab={t} />
       ))}
@@ -59,13 +104,16 @@ function TabLink({ tab }: { tab: Tab }) {
     <NavLink
       to={tab.to}
       replace
+      onClick={() => haptic.tick()}
       onPointerDown={tab.onPrefetch}
       onMouseEnter={tab.onPrefetch}
       onFocus={tab.onPrefetch}
       className={({ isActive }) =>
         cx(
-          'relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-full text-tab transition-colors duration-200',
-          isActive ? 'bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] font-semibold text-accent' : 'text-muted',
+          'relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-full text-tab transition-[color,transform] duration-200 active:scale-[0.94] motion-reduce:active:scale-100',
+          isActive
+            ? 'font-semibold text-accent group-not-data-[pill=ready]:bg-[color-mix(in_srgb,var(--accent)_14%,transparent)]'
+            : 'text-muted',
         )
       }
     >
@@ -83,7 +131,10 @@ export function AddButton({ onClick, onPrefetch }: { onClick: () => void; onPref
     <span className="relative z-10 flex items-center justify-center">
       <button
         type="button"
-        onClick={onClick}
+        onClick={() => {
+          haptic.tap()
+          onClick()
+        }}
         onPointerDown={onPrefetch}
         onMouseEnter={onPrefetch}
         onFocus={onPrefetch}

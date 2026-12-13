@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Sheet } from './Sheet'
 
@@ -168,5 +168,60 @@ describe('Sheet', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('plays an exit animation after open becomes false, removes dialog role immediately, and unmounts cleanly', () => {
+    vi.useFakeTimers()
+    try {
+      const { rerender } = render(
+        <Sheet open onClose={() => {}} title="Payment">
+          <p>Body</p>
+        </Sheet>,
+      )
+      expect(screen.getByRole('dialog', { name: 'Payment' })).toBeTruthy()
+
+      rerender(
+        <Sheet open={false} onClose={() => {}} title="Payment">
+          <p>Body</p>
+        </Sheet>,
+      )
+
+      // Dialog role is removed immediately while the visual exit animation plays.
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(screen.getByText('Body')).toBeTruthy()
+
+      act(() => {
+        vi.advanceTimersByTime(300)
+      })
+      expect(screen.queryByText('Body')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('updates GPU transform and scrim opacity directly during drag and rubber-bands upward pulls', () => {
+    const onClose = vi.fn()
+    render(
+      <Sheet open onClose={onClose} title="Quick Add">
+        <p>Body</p>
+      </Sheet>,
+    )
+    const dialog = screen.getByRole('dialog', { name: 'Quick Add' })
+    const heading = screen.getByRole('heading', { name: 'Quick Add' })
+
+    // Upward pull applies damped negative translate3d and snaps back without closing.
+    fireEvent.pointerDown(heading, { pointerId: 1, pointerType: 'touch', clientY: 200 })
+    fireEvent.pointerMove(heading, { pointerId: 1, pointerType: 'touch', clientY: 120 })
+    expect(dialog.style.transform).toMatch(/^translate3d\(0px, -[\d.]+px, 0px\)$/)
+    fireEvent.pointerUp(heading, { pointerId: 1, pointerType: 'touch', clientY: 120 })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(dialog.style.transform).toBe('translate3d(0px, 0px, 0px)')
+
+    // Short downward drag updates transform via translate3d and snaps back on release.
+    fireEvent.pointerDown(heading, { pointerId: 2, pointerType: 'touch', clientY: 100 })
+    fireEvent.pointerMove(heading, { pointerId: 2, pointerType: 'touch', clientY: 130 })
+    expect(dialog.style.transform).toBe('translate3d(0px, 30px, 0px)')
+    fireEvent.pointerUp(heading, { pointerId: 2, pointerType: 'touch', clientY: 130 })
+    expect(onClose).not.toHaveBeenCalled()
   })
 })

@@ -19,6 +19,8 @@ export interface GroupSummary {
   net?: Net[] | null
   /** Date (YYYY-MM-DD) of the latest live expense in this group, ignoring settlements. */
   last_expense_date?: string | null
+  /** Whether push notifications are muted for this group on this account. */
+  muted?: boolean
 }
 
 /**
@@ -140,7 +142,8 @@ export function useMyGroups(): GroupSummary[] | undefined {
           gSettlements,
         )
         const net = ledgers ? netsOf(ledgers, mine.id) : null
-        out.push({ group: g, members: ms, me: mine, net })
+        const gPrefs = prefsByGroup.get(g.id) ?? defaultPrefs(g.id)
+        out.push({ group: g, members: ms, me: mine, net, muted: gPrefs.push_muted })
 
         // Warm GroupScreen and ExpensesTab caches so tapping a group renders on Frame 1.
         const detailKey = `${meId}:${g.id}`
@@ -151,7 +154,7 @@ export function useMyGroups(): GroupSummary[] | undefined {
           me: mine,
           active: ms.filter(isActiveMember),
           pending: pendingByGroup.get(g.id) ?? new Set(),
-          prefs: prefsByGroup.get(g.id) ?? defaultPrefs(g.id),
+          prefs: gPrefs,
         })
         const prevLedger = cache.groupLedger.get(g.id)
         cache.groupLedger.set(g.id, {

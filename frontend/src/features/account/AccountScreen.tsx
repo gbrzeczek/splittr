@@ -16,6 +16,7 @@ import {
 import { api, type Me, type Passkey } from '../../lib/api'
 import { COMMON_CURRENCIES, currencyName } from '../../lib/locale'
 import { setTheme, useTheme, type ThemeChoice } from '../../lib/theme'
+import { isInViewTransition } from '../../lib/viewTransition'
 import { useOptionalData } from '../../db/DataProvider'
 import { useAuth } from '../auth/AuthProvider'
 import { AccountImportSheet } from '../imports/ImportSheet'
@@ -32,6 +33,7 @@ export function AccountScreen() {
   const navigate = useNavigate()
   const toast = useToast()
   const theme = useTheme()
+  const [fromVT] = useState(() => isInViewTransition())
   const [passkeys, setPasskeys] = useState<Passkey[] | null>(null)
   const [profileOpen, setProfileOpen] = useState(false)
   const [payOpen, setPayOpen] = useState(false)
@@ -100,9 +102,9 @@ export function AccountScreen() {
 
   return (
     <main className="mx-auto min-h-dvh w-full max-w-2xl pb-safe">
-      <NavBar title="Account" titleClassName="animate-screen-in" back={{ to: '/', label: 'Groups' }} />
+      <NavBar title="Account" titleClassName={fromVT ? undefined : 'animate-screen-in'} back={{ to: '/', label: 'Groups' }} />
 
-      <div className="flex flex-col gap-6 animate-screen-in">
+      <div className={fromVT ? 'flex flex-col gap-6' : 'flex flex-col gap-6 animate-screen-in'}>
         <ListGroup>
           <ListRow
             leading={<Avatar seed={me.id} name={me.name} size={40} />}

@@ -14,6 +14,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react'
+import { runRouteViewTransition } from './viewTransition'
 
 // Minimal History API router matching the small client-only subset of
 // react-router Splittr uses (~2 KiB gzip vs ~34 KiB for react-router v8).
@@ -127,9 +128,20 @@ export function BrowserRouter({ children }: { children: ReactNode }) {
     initHistory()
     return currentWindowLocation()
   })
+  // Tracks programmatic back-link navigation so tapping "‹ Groups" can run a
+  // View Transition while native iOS edge-swipe popstate stays untouched.
+  const programmaticBackRef = useRef<{ from: string; to: string } | null>(null)
 
   useEffect(() => {
-    const onPop = () => startTransition(() => setLocation(currentWindowLocation()))
+    const onPop = () => {
+      const next = currentWindowLocation()
+      const back = programmaticBackRef.current
+      programmaticBackRef.current = null
+      if (back && back.to === next.pathname && runRouteViewTransition(back.from, next.pathname, () => setLocation(next))) {
+        return
+      }
+      startTransition(() => setLocation(next))
+    }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
@@ -139,11 +151,13 @@ export function BrowserRouter({ children }: { children: ReactNode }) {
       window.history.go(to)
       return
     }
+    const fromPath = window.location.pathname || '/'
     const next = parseURL(to)
     const url = formatURL(next)
     const prev = readStamp()?.splittrPrev ?? null
     if (options?.back) {
       if (prev !== null && prev === next.pathname) {
+        programmaticBackRef.current = { from: fromPath, to: next.pathname }
         window.history.back()
         return
       }
@@ -151,7 +165,10 @@ export function BrowserRouter({ children }: { children: ReactNode }) {
     } else if (options?.replace) {
       window.history.replaceState({ splittrPrev: prev } satisfies HistoryStamp, '', url)
     } else {
-      window.history.pushState({ splittrPrev: window.location.pathname } satisfies HistoryStamp, '', url)
+      window.history.pushState({ splittrPrev: fromPath } satisfies HistoryStamp, '', url)
+    }
+    if (runRouteViewTransition(fromPath, next.pathname, () => setLocation(next))) {
+      return
     }
     // A transition keeps the current screen on display while a lazy route's
     // chunk loads, instead of falling back to the full-screen <Suspense>.

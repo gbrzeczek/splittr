@@ -11,6 +11,7 @@ import { ApiError } from '../../lib/api'
 import { todayISO } from '../../lib/dates'
 import { COMMON_CURRENCIES, currencyName, userLocale } from '../../lib/locale'
 import { amountInput, decimalSeparator, formatAmount, parseAmount, rateInput } from '../../lib/money'
+import { haptic, prefersReducedMotion } from '../../lib/platform'
 import { useAuth } from '../auth/AuthProvider'
 import type { GroupDetail } from '../groups/queries'
 import { applyScannedReceipt, scanReceiptBlob, useOcrEnabled, type ScannedReceipt } from '../receipts/scan'
@@ -110,6 +111,8 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
   const [scanNote, setScanNote] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const scanFileRef = useRef<HTMLInputElement>(null)
+  const amountRef = useRef<HTMLParagraphElement>(null)
+  const amountSwipeRef = useRef<{ id: number; startX: number; startY: number; triggered: boolean } | null>(null)
   const [initial, setInitial] = useState('')
 
   useEffect(() => {
@@ -189,6 +192,7 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
       if (SPLIT_KEYS.some((k) => k in patch)) for (const k of SPLIT_KEYS) (patch as Record<string, unknown>)[k] = template[k]
       if (Object.keys(patch).length) await updateExpense(db, editing, patch)
       for (const p of photos) await addAttachment(db, editing, p)
+      haptic.success()
       onSaved?.()
       onClose()
       return
@@ -196,6 +200,7 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
     const id = uuidv7()
     await createExpense(db, group.id, base, template, account?.id ?? '', id)
     for (const p of photos) await addAttachment(db, { id, group_id: group.id }, p)
+    haptic.success()
     if (d.repeat !== 'never') {
       await createRecurring(db, group.id, base, { cadence: d.repeat, start_date: occurrence(d.date, d.repeat, 1), template })
       toast({ message: `${template.title} repeats ${d.repeat === 'weekly' ? 'every week' : d.repeat === 'monthly' ? 'every month' : 'every year'}` })
@@ -450,7 +455,62 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
           maxLength={120}
           onChange={(e) => set({ title: e.target.value })}
         />
-        <p className="text-center text-amount-entry tabular-nums" aria-live="polite" aria-label={`Amount ${total ? formatAmount(total, d.currency, { locale }).spoken : 'zero'}`}>
+        <p
+          ref={amountRef}
+          className="cursor-ew-resize text-center text-amount-entry tabular-nums select-none touch-pan-y"
+          aria-live="polite"
+          aria-label={`Amount ${total ? formatAmount(total, d.currency, { locale }).spoken : 'zero'}`}
+          onPointerDown={(e) => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return
+            if (!d.amount) return
+            amountSwipeRef.current = { id: e.pointerId, startX: e.clientX, startY: e.clientY, triggered: false }
+            e.currentTarget.setPointerCapture?.(e.pointerId)
+          }}
+          onPointerMove={(e) => {
+            const g = amountSwipeRef.current
+            if (!g || g.id !== e.pointerId || g.triggered) return
+            const dx = e.clientX - g.startX
+            const dy = e.clientY - g.startY
+            if (Math.abs(dy) > 16 && Math.abs(dy) > Math.abs(dx)) {
+              amountSwipeRef.current = null
+              if (amountRef.current) {
+                amountRef.current.style.transition = 'transform 160ms var(--ease-thumb)'
+                amountRef.current.style.transform = ''
+              }
+              return
+            }
+            if (Math.abs(dx) > 6 && !prefersReducedMotion() && amountRef.current) {
+              const clamped = Math.max(-14, Math.min(14, dx * 0.35))
+              amountRef.current.style.transition = 'none'
+              amountRef.current.style.transform = `translate3d(${clamped}px, 0, 0)`
+            }
+            if (Math.abs(dx) >= 36 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+              g.triggered = true
+              haptic.tick()
+              onKey('back')
+              if (amountRef.current) {
+                amountRef.current.style.transition = 'transform 180ms var(--ease-spring)'
+                amountRef.current.style.transform = ''
+              }
+            }
+          }}
+          onPointerUp={(e) => {
+            if (amountSwipeRef.current?.id !== e.pointerId) return
+            amountSwipeRef.current = null
+            if (amountRef.current) {
+              amountRef.current.style.transition = 'transform 160ms var(--ease-thumb)'
+              amountRef.current.style.transform = ''
+            }
+          }}
+          onPointerCancel={(e) => {
+            if (amountSwipeRef.current?.id !== e.pointerId) return
+            amountSwipeRef.current = null
+            if (amountRef.current) {
+              amountRef.current.style.transition = 'transform 160ms var(--ease-thumb)'
+              amountRef.current.style.transform = ''
+            }
+          }}
+        >
           {symFirst && `${symbol}${prefixSep}`}
           {typed}
           {!symFirst && `${suffixSep}${symbol}`}

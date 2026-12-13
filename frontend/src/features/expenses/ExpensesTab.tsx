@@ -1,12 +1,16 @@
-import { ChevronLeft, History, ImagePlus, Pencil, ReceiptText, ScanLine, Trash2, X } from 'lucide-react'
+import { ChevronLeft, Copy, History, ImagePlus, Pencil, ReceiptText, ScanLine, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from '../../lib/router'
-import { Amount, Button, EmptyState, Sheet, useToast } from '../../components/ui'
+import { Amount, Button, ContextMenuTrigger, EmptyState, Sheet, useToast } from '../../components/ui'
 import { useData } from '../../db/DataProvider'
-import { addAttachment, deleteAttachment, restoreAttachment, setExpenseDeleted } from '../../db/mutations'
+import { templateOf } from '../../db/expense'
+import { addAttachment, createExpense, deleteAttachment, restoreAttachment, setExpenseDeleted, setSettlementDeleted } from '../../db/mutations'
 import type { Attachment, Expense, Settlement } from '../../db/types'
+import { uuidv7 } from '../../db/uuid'
+import { todayISO } from '../../lib/dates'
 import { userLocale } from '../../lib/locale'
 import { formatAmount, rateInput } from '../../lib/money'
+import { haptic } from '../../lib/platform'
 import type { GroupDetail } from '../groups/queries'
 import { scanReceiptAttachment, scanReceiptBlob, useOcrEnabled, type ScannedReceipt } from '../receipts/scan'
 import { ActivityFeed } from './ActivityTab'
@@ -84,6 +88,8 @@ export function ExpensesTab({
   const [params, setParams] = useSearchParams()
   const [openId, setOpenId] = useState<string | null>(() => params.get('expense'))
   const [settlement, setSettlement] = useState<Settlement | null>(null)
+  const lastSettlementRef = useRef<Settlement | null>(null)
+  if (settlement) lastSettlementRef.current = settlement
   const mounted = useRef(Date.now())
   const { group, me, members, pending } = detail
   const people = useMemo(() => new Map<string, Person>(members.map((m) => [m.id, { id: m.id, seed: avatarSeed(m), name: m.display_name, ghost: m.user_id === null }])), [members])
@@ -129,6 +135,23 @@ export function ExpensesTab({
     toast({ message: 'Expense deleted', action: { label: 'Undo', onClick: () => void setExpenseDeleted(db, x, false) } })
   }
 
+  const removeSettlement = async (s: Settlement) => {
+    await setSettlementDeleted(db, s, true)
+    setSettlement((cur) => (cur?.id === s.id ? null : cur))
+    toast({ message: 'Payment deleted', action: { label: 'Undo', onClick: () => void setSettlementDeleted(db, s, false) } })
+  }
+
+  const duplicate = async (x: Expense) => {
+    const id = uuidv7()
+    const tpl = { ...templateOf(x), expense_date: todayISO() }
+    await createExpense(db, group.id, x.base_currency, tpl, me.user_id ?? '', id)
+    haptic.success()
+    toast({
+      message: `Duplicated “${x.title}”`,
+      action: { label: 'Undo', onClick: () => void setExpenseDeleted(db, { id, group_id: group.id }, true) },
+    })
+  }
+
   if (days.length === 0) {
     return <EmptyState icon={ReceiptText} title="No expenses yet" subtitle="Add the first one with the + button." />
   }
@@ -147,21 +170,78 @@ export function ExpensesTab({
             {items.map((i) => (
               <div key={itemId(i)} className={`${divider} ${itemCreated(i) > mounted.current - 1500 ? 'animate-row-in' : ''}`}>
                 {i.kind === 'expense' ? (
-                  <SwipeRow label={i.x.title} onDelete={() => void remove(i.x)}>
-                    <ExpenseRow
-                      x={i.x}
-                      people={people}
-                      me={me.id}
-                      categories={categories}
-                      pending={pending.has(i.x.id)}
-                      attachment={withPhotos.has(i.x.id)}
-                      trip={trip}
-                      solo={soloGroup}
-                      onOpen={() => setOpenId(i.x.id)}
-                    />
+                  <SwipeRow
+                    label={i.x.title}
+                    onDelete={() => void remove(i.x)}
+                    leadingAction={{
+                      label: 'Duplicate',
+                      icon: <Copy size={18} strokeWidth={1.75} aria-hidden />,
+                      tone: 'accent',
+                      onAction: () => void duplicate(i.x),
+                    }}
+                  >
+                    <ContextMenuTrigger
+                      label={i.x.title}
+                      subtitle={paidLine(i.x, people, me.id, userLocale())}
+                      items={[
+                        {
+                          id: 'edit',
+                          label: 'Edit',
+                          icon: <Pencil size={18} strokeWidth={1.75} aria-hidden />,
+                          onSelect: () => onEdit(i.x),
+                        },
+                        {
+                          id: 'duplicate',
+                          label: 'Duplicate',
+                          icon: <Copy size={18} strokeWidth={1.75} aria-hidden />,
+                          onSelect: () => void duplicate(i.x),
+                        },
+                        {
+                          id: 'delete',
+                          label: 'Delete',
+                          icon: <Trash2 size={18} strokeWidth={1.75} aria-hidden />,
+                          destructive: true,
+                          onSelect: () => void remove(i.x),
+                        },
+                      ]}
+                    >
+                      <ExpenseRow
+                        x={i.x}
+                        people={people}
+                        me={me.id}
+                        categories={categories}
+                        pending={pending.has(i.x.id)}
+                        attachment={withPhotos.has(i.x.id)}
+                        trip={trip}
+                        solo={soloGroup}
+                        onOpen={() => setOpenId(i.x.id)}
+                      />
+                    </ContextMenuTrigger>
                   </SwipeRow>
                 ) : (
-                  <SettlementRow s={i.s} people={people} me={me.id} pending={pending.has(i.s.id)} onOpen={() => setSettlement(i.s)} />
+                  <SwipeRow label="payment" onDelete={() => void removeSettlement(i.s)}>
+                    <ContextMenuTrigger
+                      label={`${i.s.from_member_id === me.id ? 'You' : (people.get(i.s.from_member_id)?.name ?? 'Someone')} paid ${i.s.to_member_id === me.id ? 'you' : (people.get(i.s.to_member_id)?.name ?? 'Someone')}`}
+                      subtitle={formatAmount(i.s.original_amount_minor, i.s.original_currency, { locale: userLocale() }).text}
+                      items={[
+                        {
+                          id: 'edit',
+                          label: 'Edit payment',
+                          icon: <Pencil size={18} strokeWidth={1.75} aria-hidden />,
+                          onSelect: () => setSettlement(i.s),
+                        },
+                        {
+                          id: 'delete',
+                          label: 'Delete payment',
+                          icon: <Trash2 size={18} strokeWidth={1.75} aria-hidden />,
+                          destructive: true,
+                          onSelect: () => void removeSettlement(i.s),
+                        },
+                      ]}
+                    >
+                      <SettlementRow s={i.s} people={people} me={me.id} pending={pending.has(i.s.id)} onOpen={() => setSettlement(i.s)} />
+                    </ContextMenuTrigger>
+                  </SwipeRow>
                 )}
               </div>
             ))}
@@ -180,7 +260,9 @@ export function ExpensesTab({
         onEdit={(x, scan) => onEdit(x, scan, closeExpense)}
         onDelete={remove}
       />
-      {settlement !== null && <SettlementSheet open onClose={() => setSettlement(null)} detail={detail} editing={settlement} />}
+      {lastSettlementRef.current !== null && (
+        <SettlementSheet open={settlement !== null} onClose={() => setSettlement(null)} detail={detail} editing={settlement ?? lastSettlementRef.current} />
+      )}
     </div>
   )
 }
@@ -218,17 +300,20 @@ function ExpenseDetailSheet({ x, open = true, detail, people, categories, attach
   const [scanning, setScanning] = useState(false)
   const [showHistory, setShowHistory] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  const lastXRef = useRef<Expense | null>(null)
+  if (x) lastXRef.current = x
+  const shown = x ?? lastXRef.current
   useEffect(() => {
     setShowHistory(false)
   }, [x?.id])
-  if (!x) return null
-  const cat = findCategory(categories, x.category_id)
+  if (!shown) return null
+  const cat = findCategory(categories, shown.category_id)
   const locale = userLocale()
-  const foreign = x.original_currency !== x.base_currency
+  const foreign = shown.original_currency !== shown.base_currency
   const addPhotos = async (files: FileList | null) => {
     if (!files?.length) return
     try {
-      for (const f of Array.from(files)) await addAttachment(db, x, await compressImage(f))
+      for (const f of Array.from(files)) await addAttachment(db, shown, await compressImage(f))
     } catch (e) {
       toast({ message: e instanceof Error ? e.message : 'Could not use that photo.' })
     } finally {
@@ -248,9 +333,9 @@ function ExpenseDetailSheet({ x, open = true, detail, people, categories, attach
       // waiting to upload), scan its bytes directly; otherwise scan on server.
       const cached = await db.blobs.get(first.id)
       const scanned = cached
-        ? await scanReceiptBlob(detail.group.id, cached.blob, x.original_currency)
-        : await scanReceiptAttachment(detail.group.id, first.id, x.original_currency)
-      onEdit(x, scanned)
+        ? await scanReceiptBlob(detail.group.id, cached.blob, shown.original_currency)
+        : await scanReceiptAttachment(detail.group.id, first.id, shown.original_currency)
+      onEdit(shown, scanned)
     } catch (e) {
       toast({ message: e instanceof Error ? e.message : 'Could not scan this receipt.' })
     } finally {
@@ -258,50 +343,50 @@ function ExpenseDetailSheet({ x, open = true, detail, people, categories, attach
     }
   }
   return (
-    <Sheet open={open} onClose={onClose} title={showHistory ? 'History' : x.title} detent="large">
+    <Sheet open={open && x !== null} onClose={onClose} title={showHistory ? 'History' : shown.title} detent="large">
       {showHistory ? (
         <div className="flex flex-col gap-3">
           <button
             type="button"
             className="-ml-2 flex min-h-11 max-w-full items-center self-start pr-2 text-body text-link"
-            aria-label={`Back to ${x.title}`}
+            aria-label={`Back to ${shown.title}`}
             onClick={() => setShowHistory(false)}
           >
             <ChevronLeft size={24} strokeWidth={1.75} className="shrink-0" aria-hidden />
-            <span className="truncate">{x.title}</span>
+            <span className="truncate">{shown.title}</span>
           </button>
-          <ActivityFeed detail={detail} entity={x.id} />
+          <ActivityFeed detail={detail} entity={shown.id} />
         </div>
       ) : (
       <div className="flex flex-col gap-5">
         <div className="flex items-center gap-3">
           <CategoryTile category={cat} />
           <div className="flex min-w-0 flex-1 flex-col">
-            <Amount minor={x.original_amount_minor} currency={x.original_currency} className="text-title" />
+            <Amount minor={shown.original_amount_minor} currency={shown.original_currency} className="text-title" />
             <span className="text-subhead text-muted">
-              {categoryDisplayName(categories, x.category_id)} · {dayLabel(x.expense_date)}
+              {categoryDisplayName(categories, shown.category_id)} · {dayLabel(shown.expense_date)}
             </span>
           </div>
         </div>
-        <p className="text-subhead text-muted">{paidLine(x, people, detail.me.id, locale)}</p>
+        <p className="text-subhead text-muted">{paidLine(shown, people, detail.me.id, locale)}</p>
         {foreign && (
           <p className="text-caption text-muted">
-            1 {x.original_currency} = {rateInput(x.fx_rate_micros, locale)} {x.base_currency} · {formatAmount(x.base_amount_minor, x.base_currency, { locale }).text} locked on this expense
+            1 {shown.original_currency} = {rateInput(shown.fx_rate_micros, locale)} {shown.base_currency} · {formatAmount(shown.base_amount_minor, shown.base_currency, { locale }).text} locked on this expense
           </p>
         )}
-        {isSoloExpense(x, detail.me.id) ? (
+        {isSoloExpense(shown, detail.me.id) ? (
           <p className="rounded-lg bg-surface-2 px-4 py-3 text-body text-muted">Personal expense · just you</p>
         ) : (
           <>
-            <Lines title="Paid by" entries={x.payers} people={people} me={detail.me.id} currency={x.base_currency} />
-            <Lines title="Split" entries={x.shares} people={people} me={detail.me.id} currency={x.base_currency} />
+            <Lines title="Paid by" entries={shown.payers} people={people} me={detail.me.id} currency={shown.base_currency} />
+            <Lines title="Split" entries={shown.shares} people={people} me={detail.me.id} currency={shown.base_currency} />
           </>
         )}
-        {x.items.length > 0 && (
+        {shown.items.length > 0 && (
           <section className="flex flex-col gap-1">
             <h3 className="text-label text-muted">Items</h3>
             <ul className="overflow-hidden rounded-lg bg-surface-2">
-              {x.items.map((it) => {
+              {shown.items.map((it) => {
                 const who =
                   it.item_type === 'item'
                     ? it.members
@@ -318,14 +403,14 @@ function ExpenseDetailSheet({ x, open = true, detail, people, categories, attach
                       <span className="truncate">{it.name || it.item_type}</span>
                       {who && <span className="truncate text-caption text-muted">{who}</span>}
                     </span>
-                    <Amount minor={it.item_type === 'discount' ? -it.amount_minor : it.amount_minor} currency={x.original_currency} />
+                    <Amount minor={it.item_type === 'discount' ? -it.amount_minor : it.amount_minor} currency={shown.original_currency} />
                   </li>
                 )
               })}
             </ul>
           </section>
         )}
-        {x.notes && <p className="whitespace-pre-wrap text-body">{x.notes}</p>}
+        {shown.notes && <p className="whitespace-pre-wrap text-body">{shown.notes}</p>}
         <section className="flex flex-col gap-2">
           <h3 className="text-label text-muted">Photos</h3>
           {attachments.length > 0 && (
@@ -358,10 +443,10 @@ function ExpenseDetailSheet({ x, open = true, detail, people, categories, attach
           <Button variant="ghost" icon={<History size={20} strokeWidth={1.75} aria-hidden />} onClick={() => setShowHistory(true)}>
             History
           </Button>
-          <Button variant="destructive" icon={<Trash2 size={20} strokeWidth={1.75} aria-hidden />} onClick={() => onDelete(x)}>
+          <Button variant="destructive" icon={<Trash2 size={20} strokeWidth={1.75} aria-hidden />} onClick={() => onDelete(shown)}>
             Delete expense
           </Button>
-          <Button size="lg" icon={<Pencil size={20} strokeWidth={1.75} aria-hidden />} onClick={() => onEdit(x)}>
+          <Button size="lg" icon={<Pencil size={20} strokeWidth={1.75} aria-hidden />} onClick={() => onEdit(shown)}>
             Edit
           </Button>
         </div>

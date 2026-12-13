@@ -185,7 +185,7 @@ The tab bar is a floating capsule with five slots: **Expenses · Balances · [ +
 - **Position:** `left/right: max(12px, safe-area + 12px)`, `bottom: var(--bottom-edge)` (§4.4).
 - **Size:** height 62px, inner padding 5px.
 - **Grid:** `1fr 1fr 56px 1fr 1fr`. Tabs are icon (20px) over label (`tab` style).
-- **Active tab:** a capsule pill behind the tab, filled with `--accent` at 14% opacity. The icon and label turn `--accent`, weight 600.
+- **Active tab:** a sliding capsule pill behind the tab, filled with `--accent` at 14% opacity, gliding across slots with spring easing (no slide under reduced motion). The icon and label turn `--accent`, weight 600. Switching tabs animates content directionally (left/right matching tab order).
 - **Inactive tabs:** `--text-muted`.
 - **Glass recipe:**
   ```css
@@ -215,7 +215,9 @@ The tab bar is a floating capsule with five slots: **Expenses · Balances · [ +
 
 - **Large title** (`title-large`) under a fixed compact bar holding the back link ("‹ Groups", `--accent`) and trailing actions (member avatar stack, sync indicator). Tapping the member avatar stack opens the More tab scrolled to Members. Inside a group (and in Guest View), the group's miniature — either its custom photo or its deterministic geometric quilt — sits as a 48px rounded-square (`--r-md`) beside the large title and a 24px (`--r-sm`) beside the collapsed inline title. Inside a group, tapping the 48px miniature opens the photo picker to add or change the group photo (online only; removing it stays in Group settings). On root screens without a back link (Groups, Guest View), trailing actions sit inline with the large title and move into the collapsed glass bar on scroll.
 - **Collapsing:** on scroll, the large title collapses into a centred inline `headline` title in the fixed compact bar, which switches to the glass recipe, square-edged and full width with a bottom hairline.
-- **History matches the back link:** switching tabs and opening Members replace the current history entry instead of adding one. The back link steps back when the group list is the entry underneath, and otherwise replaces the current entry. Opening a group or Account directly, from the home screen or a notification, puts the group list underneath it. This way the iOS edge swipe and browser Back go to Groups and stop there.
+- **History matches the back link:** switching tabs and opening Members replace the current history entry instead of adding one. The back link steps back when the group list is the entry underneath, and otherwise replaces the current entry. Opening a group or Account directly, from the home screen or a notification, puts the group list underneath it. This way the iOS edge swipe and browser Back go to Groups and stop there. On browsers supporting the **View Transitions API** (when motion is allowed), programmatic `Groups ↔ Group / Account` navigation uses a native iOS-style horizontal push/pop transition; native edge-swipe `popstate` stays untouched.
+- **Pull-to-sync:** pulling down at the top of Groups or a Group screen reveals a floating glass sync pill with rubber-band resistance and haptic detent, triggering an immediate sync pull and briefly confirming "Up to date" (or "Offline").
+- **Long-press context menus:** touch-and-holding (or right-clicking / `Shift+F10`) a group row, expense/payment row, or member row in Balances blooms a floating popover menu (`--surface`, `shadow-popover`, spring bloom) supporting both hold → release → tap and hold → drag → release, keeping surfaces quiet at rest while exposing quick actions (Add expense, Mute/Unmute, Edit, Duplicate, Record payment, Copy payment handle, Leave/Delete).
 - **Trip subtitle** under the large title, in `subhead` muted: "Trip · Jun 12–18 · Day 3 of 7".
 
 ### 6.4 App structure
@@ -299,7 +301,7 @@ Used for mutually exclusive modes: **Evenly / Exact / Percent / Shares / Items**
 - **Settlement rows** sit in the same feed: an `arrow-left-right` icon on a `--surface-2` tile, "Ola paid you", the note (or "Payment") as the secondary line (plus "· settles €3.00" when paid in another currency), and the paid amount in `body-strong` without a sign (payments are never spending).
 - **Feed grouping:** rows are grouped under date section headers, newest first. Inside a trip's dates the header reads "Day 3 · Fri, Dec 4", otherwise "Fri, Dec 4"; the day's expense total sits right-aligned in `label` muted with amount anatomy (several currencies are joined with " + "; payments don't count). The guest view uses the same headers.
 - **Detail:** tapping a row opens a sheet with the amount, category and date, the rate line for foreign currencies ("1 USD = 0.921042 EUR · €88.42 locked on this expense"), *Paid by* and *Split* lists, items, notes, photos (3-column square thumbnails with a remove button, *Add photo*), then *History* (ghost), *Delete expense* (destructive) and *Edit* (primary).
-- **Swipe left** reveals Delete (destructive). Delete immediately soft-deletes and shows the Undo toast; there's no confirm dialog.
+- **Swipe gestures:** swipe left on expenses or payments to reveal Delete (destructive), or full-swipe past ~45% width for immediate soft-delete with haptic detent, smooth height collapse, and Undo toast (no confirm dialog). Swipe right on expenses to **Duplicate** (dated today, with Undo toast), and on settlement suggestions in Balances to **Record** the payment. Only one swipe row stays open at a time, and scrolling closes it automatically.
 
 ### 7.7 *Spent by me* hero card
 
@@ -367,7 +369,7 @@ A **Payment details** group on Account lists my handles (`wallet` icon, label, v
 ### 7.12 Bottom sheets
 
 - **Shape:** `--surface` with `--r-xl` top corners, a 36×5 grabber in `--border`, and `--scrim` behind.
-- **Detents:** medium (≈ 60%) and large (full height minus 12px). Drag down from the grabber/header or pull down from the top of the sheet body, or tap the scrim to dismiss; page scrolling is locked behind open sheets. If the form has unsaved input, dismissing asks inside the sheet ("Discard expense?").
+- **Detents:** medium (≈ 60%) and large (full height minus 12px). Drag down from the grabber/header or pull down from the top of the sheet body (with dynamic scrim fade, gentle upward rubber-band resistance, and velocity-matched slide-out exit), or tap the scrim to dismiss; page scrolling is locked behind open sheets. If the form has unsaved input, dismissing asks inside the sheet ("Discard expense?").
 - **Bottom padding:** `--sheet-bottom` (§4.4). The commit button is always the last element. In long, scrolling forms (the full split editor) it is pinned: it sticks flush to the sheet's bottom edge on a `--surface` band that keeps the safe-area padding, with a 16px fade above it over the content scrolling underneath, so it stays in thumb reach.
 - **Add button:** hidden while any sheet is open.
 
@@ -377,14 +379,14 @@ Top to bottom (medium-large detent):
 
 1. **Header row:** the `headline` "New expense" on the left; a ghost "Scan receipt" link on the right (shown when OCR is enabled or offline).
 2. **Title field:** placeholder "What was it for?". It's optional, defaults to the category name, and never auto-focuses, so the system keyboard stays closed.
-3. **Amount:** in `amount-entry`, centred. It shows the group currency symbol and live-updates from the keypad.
+3. **Amount:** in `amount-entry`, centred. It shows the group currency symbol, live-updates from the keypad, and supports horizontal swipe across the readout to backspace a digit.
 4. **Split hint:** a `caption` muted line showing the exact penny allocation, e.g. "4 people · €16.12–€16.13 each".
 5. **Defaults chips:** "Paid by me", "Evenly · 4", the currency code, "Today", and "Category" (scrolls into view). Each opens a picker panel inside the same sheet with a "‹ Back" link (payer list with "Several people paid", participant checkboxes with "Split unevenly", currency list with the rate field on top, date with Today/Yesterday, a 3-column category grid ending in a dashed `+ New` tile for inline category creation plus a *From your other groups* quick-add list ordered by recently used groups). In the category grid, top-level tiles with subcategories show a subtle inline chevron beside the label; tapping assigns the top-level category at once, while touch-and-hold (or right-click / `Shift+Enter` / `ArrowDown`) pops open a floating reaction-style popover (`--surface`, `shadow-popover`, gentle spring bloom, Android haptic tick) showing its subcategories and an `Add` tile—supporting both **hold → release → tap** and **hold → drag → release**. Below the chips, a ghost "More options" switches the sheet to the full split editor, and a ghost `sm` "Attach photo" adds receipt photos.
 6. **Keypad:** 4×3 grid of 52px keys with 8px gaps, `--surface-2`, `--r-md`, 24px / 500 digits.
    - The decimal key follows the locale separator.
    - The decimal key is hidden for 0-decimal currencies, and entry allows 3 decimals for 3-decimal currencies, following the ISO-4217 minor-unit table.
    - Backspace: long-press clears the amount.
-   - Each key press gives haptic feedback (`navigator.vibrate(5)`) where it's supported.
+   - Digit and decimal keys trigger on `pointerdown` for zero release-delay responsiveness while preserving keyboard activation; each press gives haptic feedback where supported.
 7. **Commit:** an `lg` primary "Add expense", disabled until the amount is > 0. On tap, the sheet closes immediately and the new row animates into the feed.
 8. **Detent:** Quick Add opens at the large detent so the keypad and commit button are fully visible on phones.
 

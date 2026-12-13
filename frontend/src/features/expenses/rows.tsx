@@ -1,10 +1,12 @@
-import { ArrowLeftRight, Clock, Paperclip, Repeat } from 'lucide-react'
-import { useRef, useState, type ReactNode } from 'react'
+import { ArrowLeftRight, Clock, Paperclip, Repeat, Trash2 } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Amount, cx } from '../../components/ui'
+import { isContextMenuOpen } from '../../components/ui/ContextMenu'
 import type { Expense, Settlement } from '../../db/types'
 import { todayISO } from '../../lib/dates'
 import { formatAmount } from '../../lib/money'
 import { userLocale } from '../../lib/locale'
+import { haptic, prefersReducedMotion } from '../../lib/platform'
 import { CategoryTile, findCategory, type CategoryView } from './categories'
 
 export interface Person {
@@ -13,6 +15,13 @@ export interface Person {
   seed: string
   name: string
   ghost?: boolean
+}
+
+export interface SwipeAction {
+  label: string
+  icon: ReactNode
+  tone?: 'accent' | 'positive'
+  onAction: () => void
 }
 
 const short = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
@@ -74,60 +83,311 @@ function Effect({ net, currency, soloAmount }: { net: number | null; currency: s
   )
 }
 
+const REVEAL_W = 88
+const OPEN_THRESHOLD = 46
+const COLLAPSE_MS = 210
+
+// Coordinate open swipe rows so only one row stays open at a time.
+let activeSwipeClose: (() => void) | null = null
+
 /**
- * Swipe left to reveal Delete (DESIGN.md §7.6). Keyboard and screen reader
- * users delete from the expense sheet instead.
+ * Native-feeling two-sided swipe row (DESIGN.md §7.6):
+ * - Swipe left to reveal Delete, or full-swipe past ~45% width for immediate
+ *   delete with haptic detent and smooth height collapse.
+ * - Optional swipe right for a quick leading action (e.g. Duplicate, Record).
+ * - Updates GPU `translate3d` directly on DOM refs (zero React re-renders per
+ *   touch frame) so swipes run at full display refresh rate (60–120Hz).
+ * - Auto-closes when another row is swiped or the page scrolls.
+ * Keyboard and screen reader users access the same actions via sheets/buttons.
  */
-export function SwipeRow({ children, onDelete, label }: { children: ReactNode; onDelete?: () => void; label: string }) {
-  const [dx, setDx] = useState(0)
-  const start = useRef<{ x: number; y: number; base: number } | null>(null)
-  const swiping = useRef(false)
-  if (!onDelete) return <>{children}</>
-  const open = dx <= -80
+export function SwipeRow({
+  children,
+  onDelete,
+  leadingAction,
+  label,
+}: {
+  children: ReactNode
+  onDelete?: () => void
+  leadingAction?: SwipeAction
+  label: string
+}) {
+  const [openSide, setOpenSide] = useState<'delete' | 'lead' | null>(null)
+  const outerRef = useRef<HTMLDivElement>(null)
+  const contentRef = useRef<HTMLDivElement>(null)
+  const deleteBgRef = useRef<HTMLButtonElement>(null)
+  const deleteContentRef = useRef<HTMLSpanElement>(null)
+  const leadBgRef = useRef<HTMLButtonElement>(null)
+  const leadContentRef = useRef<HTMLSpanElement>(null)
+
+  const dxRef = useRef(0)
+  const armedRef = useRef<'delete' | 'lead' | null>(null)
+  const committedRef = useRef(false)
+  const suppressClickRef = useRef(false)
+  const collapseTimerRef = useRef<number | null>(null)
+  const gestureRef = useRef<{
+    id: number
+    startX: number
+    startY: number
+    base: number
+    width: number
+    lock: 'pending' | 'horizontal' | 'vertical'
+  } | null>(null)
+
+  const onDeleteRef = useRef(onDelete)
+  onDeleteRef.current = onDelete
+  const leadingRef = useRef(leadingAction)
+  leadingRef.current = leadingAction
+
+  const paintOffset = useCallback((x: number, armed: 'delete' | 'lead' | null, animate: boolean) => {
+    dxRef.current = x
+    const el = contentRef.current
+    if (el) {
+      el.style.transition = animate ? 'transform 240ms var(--ease-sheet)' : 'none'
+      el.style.willChange = animate ? '' : 'transform'
+      el.style.transform = x === 0 ? '' : `translate3d(${x}px, 0, 0)`
+    }
+    const delBg = deleteBgRef.current
+    if (delBg) {
+      const show = x < -0.5
+      delBg.style.opacity = show ? '1' : '0'
+      delBg.style.pointerEvents = show ? 'auto' : 'none'
+      delBg.dataset.armed = armed === 'delete' ? 'true' : 'false'
+    }
+    const delInner = deleteContentRef.current
+    if (delInner) {
+      delInner.style.transform = armed === 'delete' ? 'scale(1.08)' : ''
+    }
+    const leadBg = leadBgRef.current
+    if (leadBg) {
+      const show = x > 0.5
+      leadBg.style.opacity = show ? '1' : '0'
+      leadBg.style.pointerEvents = show ? 'auto' : 'none'
+      leadBg.dataset.armed = armed === 'lead' ? 'true' : 'false'
+    }
+    const leadInner = leadContentRef.current
+    if (leadInner) {
+      leadInner.style.transform = armed === 'lead' ? 'scale(1.08)' : ''
+    }
+  }, [])
+
+  const snapClosed = useCallback(() => {
+    armedRef.current = null
+    paintOffset(0, null, true)
+    setOpenSide(null)
+    if (activeSwipeClose === snapClosed) activeSwipeClose = null
+  }, [paintOffset])
+
+  useEffect(() => {
+    return () => {
+      if (activeSwipeClose === snapClosed) activeSwipeClose = null
+      if (collapseTimerRef.current !== null) window.clearTimeout(collapseTimerRef.current)
+    }
+  }, [snapClosed])
+
+  // Close an open swipe row as soon as the user scrolls.
+  useEffect(() => {
+    if (!openSide) return
+    const onScroll = () => snapClosed()
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true })
+    return () => window.removeEventListener('scroll', onScroll, { capture: true })
+  }, [openSide, snapClosed])
+
+  if (!onDelete && !leadingAction) return <>{children}</>
+
+  const commitDelete = () => {
+    const fn = onDeleteRef.current
+    if (!fn || committedRef.current) return
+    committedRef.current = true
+    if (activeSwipeClose === snapClosed) activeSwipeClose = null
+    setOpenSide(null)
+
+    const outer = outerRef.current
+    const content = contentRef.current
+    if (prefersReducedMotion() || !outer || !content) {
+      fn()
+      return
+    }
+
+    const h = outer.offsetHeight
+    content.style.transition = `transform ${COLLAPSE_MS}ms var(--ease-sheet)`
+    content.style.transform = 'translate3d(-100%, 0, 0)'
+    if (deleteBgRef.current) {
+      deleteBgRef.current.dataset.armed = 'true'
+      deleteBgRef.current.style.opacity = '1'
+    }
+    outer.style.height = `${h}px`
+    outer.style.pointerEvents = 'none'
+    // Force height start frame so CSS transitions smoothly to 0.
+    void outer.offsetHeight
+    outer.style.transition = `height ${COLLAPSE_MS}ms var(--ease-sheet), opacity ${COLLAPSE_MS}ms ease-out`
+    outer.style.height = '0px'
+    outer.style.opacity = '0'
+
+    collapseTimerRef.current = window.setTimeout(() => {
+      collapseTimerRef.current = null
+      fn()
+    }, COLLAPSE_MS)
+  }
+
+  const commitLead = () => {
+    const action = leadingRef.current
+    if (!action) return
+    snapClosed()
+    action.onAction()
+  }
+
+  const leadTone = leadingAction?.tone ?? 'accent'
+  const leadClasses =
+    leadTone === 'positive'
+      ? 'bg-positive-soft text-positive data-[armed=true]:bg-positive data-[armed=true]:text-on-accent'
+      : 'bg-accent-soft text-on-accent-soft data-[armed=true]:bg-accent data-[armed=true]:text-on-accent'
+
   return (
-    <div className="relative overflow-hidden">
-      <button
-        type="button"
-        tabIndex={-1}
-        aria-hidden={!open}
-        className="absolute inset-y-0 right-0 w-20 bg-negative-soft text-body-strong text-negative"
-        onClick={() => {
-          setDx(0)
-          onDelete()
-        }}
-        aria-label={`Delete ${label}`}
-      >
-        Delete
-      </button>
+    <div ref={outerRef} className="relative overflow-hidden">
+      {leadingAction && (
+        <button
+          ref={leadBgRef}
+          type="button"
+          tabIndex={-1}
+          aria-hidden={openSide !== 'lead'}
+          aria-label={`${leadingAction.label} ${label}`}
+          data-armed="false"
+          style={{ opacity: 0, pointerEvents: 'none' }}
+          className={cx(
+            'absolute inset-0 flex items-center justify-start transition-colors duration-150',
+            leadClasses,
+          )}
+          onClick={commitLead}
+        >
+          <span
+            ref={leadContentRef}
+            className="flex w-[88px] flex-col items-center justify-center gap-0.5 text-caption font-semibold transition-transform duration-150 ease-spring"
+          >
+            {leadingAction.icon}
+            <span>{leadingAction.label}</span>
+          </span>
+        </button>
+      )}
+      {onDelete && (
+        <button
+          ref={deleteBgRef}
+          type="button"
+          tabIndex={-1}
+          aria-hidden={openSide !== 'delete'}
+          aria-label={`Delete ${label}`}
+          data-armed="false"
+          style={{ opacity: 0, pointerEvents: 'none' }}
+          className="absolute inset-0 flex items-center justify-end bg-negative-soft text-negative transition-colors duration-150 data-[armed=true]:bg-negative data-[armed=true]:text-on-accent"
+          onClick={commitDelete}
+        >
+          <span
+            ref={deleteContentRef}
+            className="flex w-[88px] flex-col items-center justify-center gap-0.5 text-caption font-semibold transition-transform duration-150 ease-spring"
+          >
+            <Trash2 size={18} strokeWidth={1.75} aria-hidden />
+            <span>Delete</span>
+          </span>
+        </button>
+      )}
       <div
+        ref={contentRef}
         className="relative bg-surface touch-pan-y"
-        style={{ transform: dx ? `translateX(${dx}px)` : undefined, transition: start.current ? 'none' : 'transform 200ms var(--ease-thumb)' }}
         onPointerDown={(e) => {
-          if (e.pointerType === 'mouse') return
-          start.current = { x: e.clientX, y: e.clientY, base: dx }
-          swiping.current = false
+          if (e.pointerType === 'mouse' || committedRef.current) return
+          gestureRef.current = {
+            id: e.pointerId,
+            startX: e.clientX,
+            startY: e.clientY,
+            base: dxRef.current,
+            width: Math.max(240, outerRef.current?.offsetWidth || 360),
+            lock: 'pending',
+          }
+          suppressClickRef.current = false
         }}
         onPointerMove={(e) => {
-          const s = start.current
-          if (!s) return
-          const mx = e.clientX - s.x
-          if (!swiping.current && Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(e.clientY - s.y)) swiping.current = true
-          if (swiping.current) setDx(Math.min(0, Math.max(-120, s.base + mx)))
+          const g = gestureRef.current
+          if (!g || g.id !== e.pointerId || g.lock === 'vertical') return
+          if (isContextMenuOpen()) {
+            gestureRef.current = null
+            return
+          }
+          const mx = e.clientX - g.startX
+          const my = e.clientY - g.startY
+
+          if (g.lock === 'pending') {
+            if (Math.abs(my) > 8 && Math.abs(my) > Math.abs(mx)) {
+              g.lock = 'vertical'
+              return
+            }
+            if (Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my) * 1.1) {
+              g.lock = 'horizontal'
+              suppressClickRef.current = true
+              if (activeSwipeClose && activeSwipeClose !== snapClosed) activeSwipeClose()
+              e.currentTarget.setPointerCapture?.(e.pointerId)
+            } else {
+              return
+            }
+          }
+
+          let raw = g.base + mx
+          if (!onDelete && raw < 0) raw = 0
+          if (!leadingAction && raw > 0) raw = 0
+          raw = Math.max(-g.width, Math.min(g.width, raw))
+
+          const deleteFull = Math.max(150, Math.min(220, g.width * 0.45))
+          const leadFull = Math.max(135, Math.min(200, g.width * 0.42))
+          const nextArmed: 'delete' | 'lead' | null =
+            onDelete && raw <= -deleteFull ? 'delete' : leadingAction && raw >= leadFull ? 'lead' : null
+
+          if (nextArmed !== armedRef.current) {
+            if (nextArmed !== null) haptic.snap()
+            else haptic.tick()
+            armedRef.current = nextArmed
+          }
+          paintOffset(raw, nextArmed, false)
         }}
-        onPointerUp={() => {
-          start.current = null
-          setDx((v) => (v < -50 ? -80 : 0))
+        onPointerUp={(e) => {
+          const g = gestureRef.current
+          if (!g || g.id !== e.pointerId) return
+          gestureRef.current = null
+          if (g.lock !== 'horizontal') return
+
+          const x = dxRef.current
+          const armed = armedRef.current
+          if (armed === 'delete') {
+            haptic.warning()
+            commitDelete()
+            return
+          }
+          if (armed === 'lead') {
+            commitLead()
+            return
+          }
+          if (onDelete && x <= -OPEN_THRESHOLD) {
+            paintOffset(-REVEAL_W, null, true)
+            setOpenSide('delete')
+            activeSwipeClose = snapClosed
+            return
+          }
+          if (leadingAction && x >= OPEN_THRESHOLD) {
+            paintOffset(REVEAL_W, null, true)
+            setOpenSide('lead')
+            activeSwipeClose = snapClosed
+            return
+          }
+          snapClosed()
         }}
-        onPointerCancel={() => {
-          start.current = null
-          setDx(0)
+        onPointerCancel={(e) => {
+          if (gestureRef.current?.id !== e.pointerId) return
+          gestureRef.current = null
+          snapClosed()
         }}
         onClickCapture={(e) => {
-          if (swiping.current || dx !== 0) {
+          if (suppressClickRef.current || dxRef.current !== 0) {
             e.stopPropagation()
             e.preventDefault()
-            swiping.current = false
-            setDx(0)
+            suppressClickRef.current = false
+            snapClosed()
           }
         }}
       >

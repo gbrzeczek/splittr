@@ -1,13 +1,14 @@
-import { ArrowRight, Copy, HandCoins, Users } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { ArrowRight, Check, Copy, HandCoins, Users } from 'lucide-react'
+import { useMemo, useRef, useState } from 'react'
 import { Link } from '../../lib/router'
-import { Amount, Avatar, Button, EmptyState, ListGroup, ListRow, useToast } from '../../components/ui'
+import { Amount, Avatar, Button, ContextMenuTrigger, EmptyState, ListGroup, ListRow, useToast, type ContextMenuItem } from '../../components/ui'
 import type { Member, PaymentHandle } from '../../db/types'
 import type { Transfer } from '../../ledger'
 import { computeLedgers, netsOf } from '../groups/balance'
 import { NetBalancePill } from '../groups/GroupBits'
 import type { GroupDetail } from '../groups/queries'
 import { useGroupLedger } from './queries'
+import { SwipeRow } from './rows'
 import { SettlementSheet, type SettlementPrefill } from './SettlementSheet'
 import { avatarSeed } from '../../lib/avatar'
 
@@ -26,6 +27,8 @@ export function BalancesTab({ detail }: { detail: GroupDetail }) {
   const toast = useToast()
   const { me, members, active } = detail
   const [sheet, setSheet] = useState<{ prefill: SettlementPrefill | null } | null>(null)
+  const lastSheetRef = useRef<{ prefill: SettlementPrefill | null } | null>(null)
+  if (sheet) lastSheetRef.current = sheet
 
   // Balances are kept per currency (an expense counts in the currency the
   // group had when it was added), so there is one set of transfers each.
@@ -108,20 +111,65 @@ export function BalancesTab({ detail }: { detail: GroupDetail }) {
       </ListGroup>
 
       <ListGroup header="Balances">
-        {listed.map((m) => (
-          <ListRow
-            key={m.id}
-            leading={<Avatar seed={avatarSeed(m)} name={m.display_name} ghost={m.user_id === null} />}
-            leadingWidth={40}
-            title={m.id === me.id ? `${m.display_name} (you)` : m.display_name}
-            subtitle={m.left_at !== null ? 'Left the group' : undefined}
-            trailing={<NetBalancePill nets={nets(m.id)} self={m.id === me.id} />}
-          />
-        ))}
+        {listed.map((m) => {
+          const memberMenu: ContextMenuItem[] = []
+          if (listed.length >= 2 && m.id !== me.id) {
+            const direct = transfers.find((t) => (t.from === me.id && t.to === m.id) || (t.from === m.id && t.to === me.id))
+            memberMenu.push({
+              id: 'record',
+              label: 'Record payment',
+              icon: <HandCoins size={18} strokeWidth={1.75} aria-hidden />,
+              onSelect: () => {
+                if (direct) {
+                  record(direct)
+                } else {
+                  const mNet = nets(m.id)?.[0]
+                  const fromId = mNet && mNet.net < 0 ? m.id : me.id
+                  const toId = fromId === m.id ? me.id : m.id
+                  setSheet({
+                    prefill: {
+                      from: fromId,
+                      to: toId,
+                      amount: mNet ? Math.abs(mNet.net) : 0,
+                      currency: mNet?.currency ?? detail.group.default_currency,
+                    },
+                  })
+                }
+              },
+            })
+          }
+          for (const h of m.payment_info ?? []) {
+            memberMenu.push({
+              id: `copy-${h.label}-${h.value}`,
+              label: `Copy ${h.label}`,
+              icon: <Copy size={18} strokeWidth={1.75} aria-hidden />,
+              onSelect: () => void copy(h),
+            })
+          }
+          return (
+            <ContextMenuTrigger
+              key={m.id}
+              label={m.id === me.id ? `${m.display_name} (you)` : m.display_name}
+              subtitle={m.payment_info?.[0] ? `${m.payment_info[0].label} · ${m.payment_info[0].value}` : undefined}
+              items={memberMenu}
+              className="relative not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:left-[68px] not-first:before:z-10 not-first:before:h-px not-first:before:bg-border not-first:before:content-['']"
+            >
+              <ListRow
+                leading={<Avatar seed={avatarSeed(m)} name={m.display_name} ghost={m.user_id === null} />}
+                leadingWidth={40}
+                title={m.id === me.id ? `${m.display_name} (you)` : m.display_name}
+                subtitle={m.left_at !== null ? 'Left the group' : undefined}
+                trailing={<NetBalancePill nets={nets(m.id)} self={m.id === me.id} />}
+              />
+            </ContextMenuTrigger>
+          )
+        })}
         {listed.length >= 2 && <ListRow title={<span className="text-accent">Record a payment</span>} onClick={() => setSheet({ prefill: null })} />}
       </ListGroup>
 
-      {sheet !== null && <SettlementSheet open onClose={() => setSheet(null)} detail={detail} prefill={sheet.prefill} />}
+      {lastSheetRef.current !== null && (
+        <SettlementSheet open={sheet !== null} onClose={() => setSheet(null)} detail={detail} prefill={(sheet ?? lastSheetRef.current).prefill} />
+      )}
       {active.length < 2 && <p className="mx-gutter text-center text-caption text-muted">Add people in More whenever you want to split new expenses.</p>}
     </div>
   )
@@ -139,32 +187,44 @@ function SuggestionRow({ t, from, to, name, onCopy, onRecord }: {
 }) {
   const handles = to?.payment_info ?? []
   return (
-    <div className="relative flex flex-col gap-2 px-4 py-3 not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:left-4 not-first:before:h-px not-first:before:bg-border not-first:before:content-['']">
-      <div className="flex items-center gap-2">
-        <Avatar seed={from ? avatarSeed(from) : t.from} name={from?.display_name ?? '?'} ghost={from?.user_id === null} size={32} />
-        <span className="truncate text-body-strong">{name(t.from)}</span>
-        <ArrowRight size={16} strokeWidth={1.75} className="shrink-0 text-muted" aria-label="pays" role="img" />
-        <Avatar seed={to ? avatarSeed(to) : t.to} name={to?.display_name ?? '?'} ghost={to?.user_id === null} size={32} />
-        <span className="min-w-0 flex-1 truncate text-body-strong">{name(t.to)}</span>
-        <Amount minor={t.amount} currency={t.currency} className="shrink-0 text-body-strong" />
-      </div>
-      <div className="flex items-center gap-2 pl-10">
-        <div className="flex min-w-0 flex-1 flex-col">
-          {handles.map((h) => (
-            <span key={h.label + h.value} className="flex min-w-0 items-center gap-1 text-subhead text-muted">
-              <span className="truncate">
-                {h.label} {h.value}
-              </span>
-              <button type="button" className="flex size-8 shrink-0 items-center justify-center rounded-full text-accent" aria-label={`Copy ${h.label}`} onClick={() => onCopy(h)}>
-                <Copy size={16} strokeWidth={1.75} aria-hidden />
-              </button>
-            </span>
-          ))}
+    <div className="relative not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:left-4 not-first:before:z-10 not-first:before:h-px not-first:before:bg-border not-first:before:content-['']">
+      <SwipeRow
+        label={`payment from ${name(t.from)} to ${name(t.to)}`}
+        leadingAction={{
+          label: 'Record',
+          icon: <Check size={18} strokeWidth={2} aria-hidden />,
+          tone: 'positive',
+          onAction: onRecord,
+        }}
+      >
+        <div className="flex flex-col gap-2 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <Avatar seed={from ? avatarSeed(from) : t.from} name={from?.display_name ?? '?'} ghost={from?.user_id === null} size={32} />
+            <span className="truncate text-body-strong">{name(t.from)}</span>
+            <ArrowRight size={16} strokeWidth={1.75} className="shrink-0 text-muted" aria-label="pays" role="img" />
+            <Avatar seed={to ? avatarSeed(to) : t.to} name={to?.display_name ?? '?'} ghost={to?.user_id === null} size={32} />
+            <span className="min-w-0 flex-1 truncate text-body-strong">{name(t.to)}</span>
+            <Amount minor={t.amount} currency={t.currency} className="shrink-0 text-body-strong" />
+          </div>
+          <div className="flex items-center gap-2 pl-10">
+            <div className="flex min-w-0 flex-1 flex-col">
+              {handles.map((h) => (
+                <span key={h.label + h.value} className="flex min-w-0 items-center gap-1 text-subhead text-muted">
+                  <span className="truncate">
+                    {h.label} {h.value}
+                  </span>
+                  <button type="button" className="flex size-8 shrink-0 items-center justify-center rounded-full text-accent" aria-label={`Copy ${h.label}`} onClick={() => onCopy(h)}>
+                    <Copy size={16} strokeWidth={1.75} aria-hidden />
+                  </button>
+                </span>
+              ))}
+            </div>
+            <Button size="sm" variant="ghost" className="-mr-3.5" onClick={onRecord} aria-label={`Record payment from ${name(t.from)} to ${name(t.to)} in ${t.currency}`}>
+              Record
+            </Button>
+          </div>
         </div>
-        <Button size="sm" variant="ghost" className="-mr-3.5" onClick={onRecord} aria-label={`Record payment from ${name(t.from)} to ${name(t.to)} in ${t.currency}`}>
-          Record
-        </Button>
-      </div>
+      </SwipeRow>
     </div>
   )
 }

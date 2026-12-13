@@ -1,5 +1,5 @@
 import { Copy, Eye, Link2Off, ReceiptText } from 'lucide-react'
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Navigate, Route, Routes, useParams } from '../../lib/router'
 import { Amount, Avatar, EmptyState, ListGroup, ListRow, NavBar, SegmentedControl, SyncPill, TabBar, groupTabs, useToast } from '../../components/ui'
 import type { Category, Expense, PaymentHandle, Settlement } from '../../db/types'
@@ -59,9 +59,21 @@ function writeCache(token: string, v: GuestView | null) {
   }
 }
 
+const GUEST_TAB_ORDER = ['expenses', 'balances', 'charts', 'more'] as const
+
 /** Read-only Guest View, /g/:token (DESIGN.md §7.17). No account needed. */
 export function GuestScreen() {
-  const { token = '' } = useParams()
+  const { token = '', '*': splat = '' } = useParams()
+  const tabKey = splat.split('/')[0] || 'expenses'
+  const [tabAnim, setTabAnim] = useState<'none' | 'next' | 'prev' | 'tab'>('none')
+  const prevTab = useRef(tabKey)
+  if (prevTab.current !== tabKey) {
+    const fromIdx = GUEST_TAB_ORDER.indexOf(prevTab.current as (typeof GUEST_TAB_ORDER)[number])
+    const toIdx = GUEST_TAB_ORDER.indexOf(tabKey as (typeof GUEST_TAB_ORDER)[number])
+    prevTab.current = tabKey
+    const nextAnim = fromIdx >= 0 && toIdx >= 0 && fromIdx !== toIdx ? (toIdx > fromIdx ? 'next' : 'prev') : 'tab'
+    if (tabAnim !== nextAnim) setTabAnim(nextAnim)
+  }
   const [view, setView] = useState<GuestView | null>(() => readCache(token))
   const [offline, setOffline] = useState(false)
   const toast = useToast()
@@ -142,6 +154,10 @@ export function GuestScreen() {
         <Eye size={16} strokeWidth={1.75} aria-hidden />
         View only{view.shared_by ? ` · shared by ${view.shared_by}` : ''}
       </div>
+      <div
+        key={tabKey}
+        className={tabAnim === 'next' ? 'animate-tab-next' : tabAnim === 'prev' ? 'animate-tab-prev' : tabAnim === 'tab' ? 'animate-tab-in' : undefined}
+      >
       <Routes>
         <Route index element={<Navigate to="expenses" replace />} />
         <Route
@@ -260,6 +276,7 @@ export function GuestScreen() {
         />
         <Route path="*" element={<Navigate to="expenses" replace />} />
       </Routes>
+      </div>
       <TabBar tabs={groupTabs(base)} />
     </main>
   )

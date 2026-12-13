@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { chrome } from '../../lib/chrome'
+import { prefersReducedMotion } from '../../lib/platform'
 import { cx } from './cx'
 
 const DISMISS_DISTANCE = 90
@@ -9,6 +10,12 @@ const DISMISS_VELOCITY = 0.45
 
 function shouldDismiss(offset: number, velocity: number): boolean {
   return offset > DISMISS_DISTANCE || (offset > DISMISS_FLICK_MIN && velocity > DISMISS_VELOCITY)
+}
+
+/** Gentle rubber-band resistance when pulling past the top of a sheet. */
+function rubberBand(raw: number): number {
+  if (raw >= 0) return raw
+  return -Math.pow(Math.min(-raw, 140), 0.65) * 1.35
 }
 
 function isInteractiveHeaderTarget(target: EventTarget | null): boolean {
@@ -83,11 +90,18 @@ function hasHorizontalScrollAncestor(target: EventTarget | null, boundary: HTMLE
   return false
 }
 
+interface ExitMeta {
+  drag: number
+  opacity: number
+  ms: number
+}
+
 /**
  * Bottom sheet (DESIGN.md §7.12): grabber, scrim, medium/large detents.
  * Dismiss by dragging the header/grabber down, pulling down from the top of
- * the sheet body, tapping the scrim, or pressing Escape. Locks page scroll
- * while open so swiping never scrolls the window behind it.
+ * the sheet body, tapping the scrim, or pressing Escape. Drag tracking updates
+ * GPU transforms directly on DOM refs (zero React re-renders per frame) for
+ * native 120Hz responsiveness, with velocity-matched exit transitions.
  */
 export function Sheet({ open, onClose, title, headerAction, detent = 'medium', confirmDiscard, children }: {
   open: boolean
@@ -104,16 +118,94 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
   const panel = useRef<HTMLDivElement>(null)
   const scrimRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
-  const [drag, setDrag] = useState(0)
-  const [dragging, setDragging] = useState(false)
+  const [rendered, setRendered] = useState(open)
+  const [prevOpen, setPrevOpen] = useState(open)
+  const [exitMeta, setExitMeta] = useState<ExitMeta | null>(null)
   const [asking, setAsking] = useState(false)
   const dragRef = useRef(0)
+  const velocityRef = useRef(0)
   const headerDrag = useRef<{ id: number; startY: number; lastY: number; lastT: number; velocity: number } | null>(null)
   const keyboardBox = useKeyboardViewport(open)
 
-  const requestClose = () => {
-    if (confirmDiscard) setAsking(true)
-    else onClose()
+  // Track open -> closed transitions synchronously so the exit animation starts
+  // on the very first frame without flashing back to translateY(0).
+  if (open !== prevOpen) {
+    setPrevOpen(open)
+    if (open) {
+      setRendered(true)
+      setExitMeta(null)
+      setAsking(false)
+    } else if (rendered) {
+      if (prefersReducedMotion()) {
+        setRendered(false)
+        setExitMeta(null)
+      } else {
+        const startDrag = Math.max(0, dragRef.current)
+        const panelH = Math.max(240, panel.current?.offsetHeight || 480)
+        const startOpacity = Math.max(0.12, 1 - (startDrag / panelH) * 0.85)
+        const ms = Math.round(Math.max(150, Math.min(250, 240 - Math.max(0, velocityRef.current) * 85)))
+        setExitMeta({ drag: startDrag, opacity: startOpacity, ms })
+      }
+    }
+  }
+
+  const clearDragStyles = () => {
+    const p = panel.current
+    if (p) {
+      p.style.transition = ''
+      p.style.transform = ''
+      p.style.willChange = ''
+    }
+    const s = scrimRef.current
+    if (s) {
+      s.style.transition = ''
+      s.style.opacity = ''
+    }
+  }
+
+  const applyDrag = (rawOffset: number) => {
+    const offset = rubberBand(rawOffset)
+    dragRef.current = offset
+    const p = panel.current
+    if (p) {
+      p.style.transition = 'none'
+      p.style.willChange = 'transform'
+      p.style.transform = `translate3d(0, ${offset}px, 0)`
+    }
+    const s = scrimRef.current
+    if (s) {
+      const h = Math.max(240, p?.offsetHeight || 480)
+      const op = offset > 0 ? Math.max(0.12, 1 - (offset / h) * 0.85) : 1
+      s.style.transition = 'none'
+      s.style.opacity = String(op)
+    }
+  }
+
+  const snapBack = () => {
+    dragRef.current = 0
+    velocityRef.current = 0
+    const p = panel.current
+    if (p) {
+      p.style.transition = 'transform 320ms var(--ease-sheet)'
+      p.style.transform = 'translate3d(0, 0, 0)'
+      p.style.willChange = ''
+    }
+    const s = scrimRef.current
+    if (s) {
+      s.style.transition = 'opacity 240ms ease-out'
+      s.style.opacity = ''
+    }
+  }
+
+  const requestClose = (): boolean => {
+    if (confirmDiscard) {
+      snapBack()
+      setAsking(true)
+      return false
+    }
+    clearDragStyles()
+    onClose()
+    return true
   }
   const requestCloseRef = useRef(requestClose)
   requestCloseRef.current = requestClose
@@ -130,14 +222,24 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
   }, [open])
 
   useEffect(() => {
-    if (!open) {
-      setAsking(false)
-      setDrag(0)
-      setDragging(false)
+    if (open) {
       dragRef.current = 0
+      velocityRef.current = 0
       headerDrag.current = null
+      clearDragStyles()
+      return
     }
-  }, [open])
+    if (!exitMeta) return
+    clearDragStyles()
+    const timer = window.setTimeout(() => {
+      setRendered(false)
+      setExitMeta(null)
+      dragRef.current = 0
+      velocityRef.current = 0
+      headerDrag.current = null
+    }, exitMeta.ms + 20)
+    return () => window.clearTimeout(timer)
+  }, [open, exitMeta])
 
   // Prevent touch scrolling the page behind the dimmed scrim (especially iOS Safari).
   useEffect(() => {
@@ -199,7 +301,6 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
           lastT = performance.now()
           velocity = 0
           dragRef.current = 0
-          setDragging(true)
           e.preventDefault()
           return
         }
@@ -225,18 +326,18 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
       if (dt > 0) velocity = (t.clientY - lastY) / dt
       lastY = t.clientY
       lastT = now
-      const offset = Math.max(0, t.clientY - originY)
-      dragRef.current = offset
-      setDrag(offset)
+      applyDrag(Math.max(0, t.clientY - originY))
     }
 
     const finish = (cancelled: boolean) => {
       if (mode === 'dragging') {
         const dismissed = !cancelled && shouldDismiss(dragRef.current, velocity)
-        dragRef.current = 0
-        setDragging(false)
-        setDrag(0)
-        if (dismissed) requestCloseRef.current()
+        if (dismissed) {
+          velocityRef.current = velocity
+          requestCloseRef.current()
+        } else {
+          snapBack()
+        }
       }
       mode = 'idle'
     }
@@ -256,9 +357,12 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
     }
   }, [open, asking])
 
-  if (!open) return null
+  if (!rendered) return null
+
+  const exiting = !open
 
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (exiting) return
     if (e.key === 'Escape') {
       e.stopPropagation()
       requestClose()
@@ -279,26 +383,40 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
     }
   }
 
+  const exitStyle = exiting && exitMeta
+    ? ({
+        '--sheet-drag': `${exitMeta.drag}px`,
+        '--sheet-exit-ms': `${exitMeta.ms}ms`,
+        '--scrim-opacity': String(exitMeta.opacity),
+      } as CSSProperties)
+    : undefined
+
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center overscroll-contain"
-      style={keyboardBox ? { top: keyboardBox.top, height: keyboardBox.height, bottom: 'auto' } : undefined}
+      className={cx('fixed inset-0 z-50 flex items-end justify-center overscroll-contain', exiting && 'pointer-events-none')}
+      style={keyboardBox ? { top: keyboardBox.top, height: keyboardBox.height, bottom: 'auto', ...exitStyle } : exitStyle}
+      aria-hidden={exiting || undefined}
       onKeyDown={onKeyDown}
     >
       <div
         ref={scrimRef}
-        className={cx('absolute inset-0 bg-scrim touch-none animate-fade-in', keyboardBox && '-bottom-[100lvh]')}
-        onClick={requestClose}
+        className={cx(
+          'absolute inset-0 bg-scrim touch-none',
+          exiting ? 'animate-fade-out' : 'animate-fade-in',
+          keyboardBox && '-bottom-[100lvh]',
+        )}
+        onClick={exiting ? undefined : () => void requestClose()}
         aria-hidden
       />
       <div
         ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        tabIndex={-1}
+        role={exiting ? undefined : 'dialog'}
+        aria-modal={exiting ? undefined : true}
+        aria-labelledby={exiting ? undefined : titleId}
+        tabIndex={exiting ? undefined : -1}
         className={cx(
-          'relative flex w-full max-w-lg flex-col rounded-t-xl bg-surface shadow-sheet outline-none animate-sheet-in',
+          'relative flex w-full max-w-lg flex-col rounded-t-xl bg-surface shadow-sheet outline-none',
+          exiting ? 'animate-sheet-out' : 'animate-sheet-in',
           keyboardBox
             ? detent === 'large'
               ? 'h-[calc(100%-12px)]'
@@ -307,23 +425,18 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
               ? 'h-[calc(100dvh-12px)]'
               : 'max-h-[min(85dvh,calc(100dvh-12px))]',
         )}
-        style={{ transform: drag ? `translateY(${drag}px)` : undefined, transition: dragging ? 'none' : 'transform 360ms var(--ease-sheet)' }}
       >
-        {keyboardBox && (
-          // The sheet is pinned to the visual viewport, which ends above iOS's
-          // translucent keyboard accessory bar. Extend the sheet surface below
-          // its edge so the bar and keyboard blur the sheet, not the page.
-          <div className="pointer-events-none absolute inset-x-0 top-full h-[100lvh] bg-surface" aria-hidden />
-        )}
+        {/* Apron below the sheet so upward rubber-banding (and iOS keyboard accessory bars) never expose a gap. */}
+        <div className={cx('pointer-events-none absolute inset-x-0 top-full bg-surface', keyboardBox ? 'h-[100lvh]' : 'h-12')} aria-hidden />
         <div
           data-sheet-handle
           className="shrink-0 cursor-grab touch-none select-none active:cursor-grabbing"
           onPointerDown={(e) => {
+            if (exiting) return
             if (e.pointerType === 'mouse' && e.button !== 0) return
             if (isInteractiveHeaderTarget(e.target)) return
             headerDrag.current = { id: e.pointerId, startY: e.clientY, lastY: e.clientY, lastT: performance.now(), velocity: 0 }
             dragRef.current = 0
-            setDragging(true)
             e.currentTarget.setPointerCapture?.(e.pointerId)
           }}
           onPointerMove={(e) => {
@@ -334,26 +447,24 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
             if (dt > 0) g.velocity = (e.clientY - g.lastY) / dt
             g.lastY = e.clientY
             g.lastT = now
-            const offset = Math.max(0, e.clientY - g.startY)
-            dragRef.current = offset
-            setDrag(offset)
+            applyDrag(e.clientY - g.startY)
           }}
           onPointerUp={(e) => {
             const g = headerDrag.current
             if (!g || g.id !== e.pointerId) return
             const dismissed = shouldDismiss(dragRef.current, g.velocity)
             headerDrag.current = null
-            dragRef.current = 0
-            setDragging(false)
-            setDrag(0)
-            if (dismissed) requestClose()
+            if (dismissed) {
+              velocityRef.current = g.velocity
+              requestClose()
+            } else {
+              snapBack()
+            }
           }}
           onPointerCancel={(e) => {
             if (headerDrag.current?.id !== e.pointerId) return
             headerDrag.current = null
-            dragRef.current = 0
-            setDragging(false)
-            setDrag(0)
+            snapBack()
           }}
         >
           <div className="flex justify-center pt-2.5 pb-1.5">
@@ -363,7 +474,7 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
             <h2 id={titleId} className="truncate text-headline">
               {title}
             </h2>
-            {!asking && (typeof headerAction === 'function' ? headerAction(requestClose) : headerAction)}
+            {!asking && (typeof headerAction === 'function' ? headerAction(() => void requestClose()) : headerAction)}
           </div>
         </div>
         {asking ? (

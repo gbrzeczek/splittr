@@ -9,6 +9,7 @@ import { cx } from '../../components/ui/cx'
 import { EmptyState } from '../../components/ui/EmptyState'
 import { ListGroup, ListRow } from '../../components/ui/ListGroup'
 import { NavBar } from '../../components/ui/NavBar'
+import { PullToSync } from '../../components/ui/PullToSync'
 import { useOptionalData } from '../../db/DataProvider'
 import type { SplittrDB } from '../../db/database'
 import { readPersistedGroups } from '../../db/snapshots'
@@ -17,6 +18,7 @@ import { groupSubtitle } from '../../lib/dates'
 import { userLocale } from '../../lib/locale'
 import { loadOnce, loadWithRetry, preloadAccountScreen, preloadGroupScreen, scheduleIdle } from '../../lib/preload'
 import { Link } from '../../lib/router'
+import { isInViewTransition } from '../../lib/viewTransition'
 import { useAuth } from '../auth/AuthProvider'
 import { GroupImage, NetBalancePill, SyncIndicator } from './GroupVisuals'
 import type { GroupSummary } from './queries'
@@ -93,7 +95,7 @@ function GroupsActionMenu({
         aria-hidden
         onClick={() => setOpen(false)}
         className={cx(
-          'fixed inset-0 z-40 bg-scrim backdrop-blur-[2px] transition-opacity duration-200 ease-out motion-reduce:duration-150',
+          'fixed inset-0 z-40 bg-scrim transition-opacity duration-200 ease-out motion-reduce:duration-150',
           open ? 'pointer-events-auto touch-none opacity-100' : 'pointer-events-none opacity-0',
         )}
       />
@@ -195,10 +197,15 @@ export function GroupsScreen() {
   const data = useOptionalData()
   const { me } = useAuth()
   const [liveMod, setLiveMod] = useState<GroupsLiveModule | null>(() => liveModule.cached())
+  const [fromVT] = useState(() => isInViewTransition())
   const [returning] = useState(() => Boolean(data && me?.id && liveModule.cached()?.hasWarmGroupsCache(data.db, me.id)))
   const [snapshot] = useState<GroupSummary[] | undefined>(() => (me?.id ? readPersistedGroups(me.id) : undefined))
   const [creating, setCreating] = useState(false)
   const [joining, setJoining] = useState(false)
+  const creatingEver = useRef(false)
+  const joiningEver = useRef(false)
+  if (creating) creatingEver.current = true
+  if (joining) joiningEver.current = true
 
   useEffect(() => {
     if (!data || liveMod) return
@@ -248,10 +255,11 @@ export function GroupsScreen() {
   )
 
   const LiveList = data && liveMod ? liveMod.GroupsLiveList : null
-  const popClass = returning ? 'animate-screen-pop' : undefined
+  const popClass = returning && !fromVT ? 'animate-screen-pop' : undefined
 
   return (
     <main className="mx-auto min-h-dvh w-full max-w-2xl pb-tabbar">
+      <PullToSync />
       <NavBar
         title="Groups"
         titleClassName={popClass}
@@ -294,8 +302,8 @@ export function GroupsScreen() {
         </>
       )}
       <Suspense fallback={null}>
-        {creating && <NewGroupSheet open onClose={() => setCreating(false)} />}
-        {joining && <JoinLinkSheet open onClose={() => setJoining(false)} />}
+        {creatingEver.current && <NewGroupSheet open={creating} onClose={() => setCreating(false)} />}
+        {joiningEver.current && <JoinLinkSheet open={joining} onClose={() => setJoining(false)} />}
       </Suspense>
     </main>
   )

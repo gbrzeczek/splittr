@@ -1,0 +1,164 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { isInViewTransition, routeTransitionKind, runRouteViewTransition } from '../../lib/viewTransition'
+import { ContextMenuTrigger } from './ContextMenu'
+import { PullToSync } from './PullToSync'
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  delete document.documentElement.dataset.vt
+  delete (document as unknown as Record<string, unknown>).startViewTransition
+})
+
+function touchEvent(type: 'touchstart' | 'touchmove' | 'touchend', x: number, y: number) {
+  const e = new Event(type, { bubbles: true, cancelable: true })
+  const touch = { clientX: x, clientY: y }
+  Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [touch] })
+  return e
+}
+
+describe('View Transitions (Groups <-> Group / Account)', () => {
+  it('detects push and pop directions cleanly and skips tab-to-tab transitions', () => {
+    expect(routeTransitionKind('/', '/groups/g-1/expenses')).toBe('push')
+    expect(routeTransitionKind('/', '/account')).toBe('push')
+    expect(routeTransitionKind('/groups/g-1/balances', '/')).toBe('pop')
+    expect(routeTransitionKind('/account', '/')).toBe('pop')
+    expect(routeTransitionKind('/groups/g-1/expenses', '/groups/g-1/balances')).toBeNull()
+  })
+
+  it('sets data-vt and isInViewTransition() during commit so screens skip duplicate CSS mount animations', async () => {
+    let resolveFinished!: () => void
+    const finished = new Promise<void>((r) => {
+      resolveFinished = r
+    })
+    const startVT = vi.fn((cb: () => void) => {
+      cb()
+      return { finished, ready: Promise.resolve() }
+    })
+    ;(document as unknown as Record<string, unknown>).startViewTransition = startVT
+
+    let activeDuringCommit = false
+    const started = runRouteViewTransition('/', '/groups/g-1/expenses', () => {
+      activeDuringCommit = isInViewTransition()
+    })
+    expect(started).toBe(true)
+    expect(activeDuringCommit).toBe(true)
+    expect(isInViewTransition()).toBe(false)
+    expect(document.documentElement.dataset.vt).toBe('push')
+
+    resolveFinished()
+    await finished
+    await Promise.resolve()
+    expect(document.documentElement.dataset.vt).toBeUndefined()
+  })
+})
+
+describe('ContextMenuTrigger', () => {
+  it('opens on touch hold, suppresses trailing click, and runs the chosen action', () => {
+    vi.useFakeTimers()
+    const onRowClick = vi.fn()
+    const onEdit = vi.fn()
+    const onDelete = vi.fn()
+
+    render(
+      <ContextMenuTrigger
+        label="Dinner"
+        subtitle="Alice paid €20.00"
+        items={[
+          { id: 'edit', label: 'Edit', onSelect: onEdit },
+          { id: 'delete', label: 'Delete', destructive: true, onSelect: onDelete },
+        ]}
+      >
+        <button type="button" onClick={onRowClick}>
+          Dinner row
+        </button>
+      </ContextMenuTrigger>,
+    )
+
+    const row = screen.getByRole('button', { name: 'Dinner row' })
+    fireEvent.pointerDown(row, { pointerId: 1, pointerType: 'touch', clientX: 100, clientY: 100 })
+    act(() => {
+      vi.advanceTimersByTime(400)
+    })
+
+    expect(screen.getByRole('menu', { name: 'Dinner' })).toBeTruthy()
+    fireEvent.pointerUp(window)
+    // Touch open must not focus the first menu item (no spurious focus ring on mobile).
+    expect(document.activeElement).not.toBe(screen.getByRole('menuitem', { name: 'Edit' }))
+    // Trailing click after hold must not navigate/open the underlying row.
+    fireEvent.click(row)
+    expect(onRowClick).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }))
+    expect(onEdit).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('cancels touch hold if the finger moves past 10px before holding completes', () => {
+    vi.useFakeTimers()
+    render(
+      <ContextMenuTrigger label="Dinner" items={[{ id: 'edit', label: 'Edit', onSelect: vi.fn() }]}>
+        <div>Row</div>
+      </ContextMenuTrigger>,
+    )
+    const row = screen.getByText('Row')
+    fireEvent.pointerDown(row, { pointerId: 1, pointerType: 'touch', clientX: 100, clientY: 100 })
+    fireEvent.pointerMove(row, { pointerId: 1, pointerType: 'touch', clientX: 120, clientY: 100 })
+    act(() => {
+      vi.advanceTimersByTime(500)
+    })
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('opens on right-click and closes on Escape', () => {
+    render(
+      <ContextMenuTrigger label="Lisbon Trip" items={[{ id: 'add', label: 'Add expense', onSelect: vi.fn() }]}>
+        <div>Lisbon row</div>
+      </ContextMenuTrigger>,
+    )
+    fireEvent.contextMenu(screen.getByText('Lisbon row'))
+    expect(screen.getByRole('menu', { name: 'Lisbon Trip' })).toBeTruthy()
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+})
+
+describe('PullToSync', () => {
+  it('triggers onRefresh when pulled past threshold at scrollY === 0 and shows Up to date', async () => {
+    vi.useFakeTimers()
+    Object.defineProperty(window, 'scrollY', { value: 0, configurable: true })
+    const onRefresh = vi.fn(async () => {})
+
+    render(<PullToSync onRefresh={onRefresh} />)
+
+    window.dispatchEvent(touchEvent('touchstart', 150, 100))
+    window.dispatchEvent(touchEvent('touchmove', 150, 140))
+    window.dispatchEvent(touchEvent('touchmove', 150, 220))
+    act(() => {
+      window.dispatchEvent(touchEvent('touchend', 150, 220))
+    })
+
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Syncing…')).toBeTruthy()
+
+    await act(async () => {
+      vi.advanceTimersByTime(450)
+      await Promise.resolve()
+    })
+    expect(screen.getByText('Up to date')).toBeTruthy()
+  })
+
+  it('ignores pulls when the page is scrolled down', () => {
+    Object.defineProperty(window, 'scrollY', { value: 120, configurable: true })
+    const onRefresh = vi.fn()
+    render(<PullToSync onRefresh={onRefresh} />)
+
+    window.dispatchEvent(touchEvent('touchstart', 150, 100))
+    window.dispatchEvent(touchEvent('touchmove', 150, 260))
+    window.dispatchEvent(touchEvent('touchend', 150, 260))
+
+    expect(onRefresh).not.toHaveBeenCalled()
+  })
+})

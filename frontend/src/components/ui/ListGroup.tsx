@@ -69,6 +69,7 @@ export function ListRow({ leading, leadingWidth = 0, title, subtitle, trailing, 
     return (
       <Link
         to={to}
+        draggable={false}
         className={cls}
         style={style}
         onPointerDown={onPrefetch}
