@@ -185,7 +185,7 @@ The tab bar is a floating capsule with five slots: **Expenses · Balances · [ +
 - **Position:** `left/right: max(12px, safe-area + 12px)`, `bottom: var(--bottom-edge)` (§4.4).
 - **Size:** height 62px, inner padding 5px.
 - **Grid:** `1fr 1fr 56px 1fr 1fr`. Tabs are icon (20px) over label (`tab` style).
-- **Active tab:** a sliding capsule pill behind the tab, filled with `--accent` at 14% opacity, gliding across slots with spring easing (no slide under reduced motion). The icon and label turn `--accent`, weight 600. Switching tabs animates content directionally (left/right matching tab order).
+- **Active tab:** a sliding liquid-glass capsule pill behind the tab (`glass-pill`: an `--accent` tint from 10% to 20% top-to-bottom under a soft top glow, a light `backdrop-filter: blur(6px) saturate(2) brightness(1.06)`, a `--glass-edge` rim, a `--glass-hi` top highlight, an accent-tinted lift shadow, and the same 115° specular sheen; it falls back to a flat `--accent` 14% fill under the fallbacks below), gliding across slots with spring easing (no slide under reduced motion). The icon and label turn `--accent`, weight 600. Switching tabs animates content directionally (left/right matching tab order).
 - **Inactive tabs:** `--text-muted`.
 - **Glass recipe:**
   ```css

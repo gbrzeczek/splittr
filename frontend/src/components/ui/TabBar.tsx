@@ -85,7 +85,7 @@ export function TabBar({ tabs, onAdd, onAddPrefetch }: { tabs: Tab[]; onAdd?: ()
         ref={pillRef}
         aria-hidden
         style={{ opacity: 0 }}
-        className="pointer-events-none absolute top-[5px] bottom-[5px] left-0 z-0 rounded-full bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] will-change-transform"
+        className="pointer-events-none absolute top-[5px] bottom-[5px] left-0 z-0 glass-pill rounded-full will-change-transform"
       />
       {left.map((t) => (
         <TabLink key={t.to} tab={t} />
