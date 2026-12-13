@@ -479,7 +479,7 @@ export function CategoryPicker({
             <div
               ref={scrimRef}
               aria-hidden
-              className="fixed inset-0 bg-scrim will-change-[opacity]"
+              className="backdrop-soft fixed inset-0 bg-scrim will-change-[opacity]"
               onClick={() => !pickedKey && closePopover(false)}
             />
 

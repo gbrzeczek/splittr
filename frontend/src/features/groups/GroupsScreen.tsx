@@ -106,7 +106,7 @@ function GroupsActionMenu({
         aria-hidden
         onClick={() => setOpen(false)}
         className={cx(
-          'fixed inset-0 z-40 bg-scrim transition-opacity duration-200 ease-out motion-reduce:duration-150',
+          'backdrop-soft fixed inset-0 z-40 bg-scrim transition-opacity duration-200 ease-out motion-reduce:duration-150',
           open ? 'pointer-events-auto touch-none opacity-100' : 'pointer-events-none opacity-0',
         )}
       />
