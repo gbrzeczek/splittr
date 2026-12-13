@@ -692,6 +692,15 @@ html[data-receded] #root {
   will-change: transform;
 }
 
+/* A frozen layer (lib/freeze.ts) is a transformed, scrolled box, so fixed
+   chrome inside it (nav bar, tab bar, toasts) would scroll with its content.
+   Shift it back by the layer's scroll offset; margins move a box whether it
+   is anchored by top, bottom or both. */
+[data-frozen-layer] .fixed {
+  margin-top: var(--frozen-y, 0px);
+  margin-bottom: calc(-1 * var(--frozen-y, 0px));
+}
+
 /* Interactive back swipe (lib/swipeBack.ts): the screen underneath. */
 [data-layer='under'] {
   pointer-events: none;

@@ -271,8 +271,13 @@ export function CategoryPicker({
       }
     }
 
+    // Capture phase on window, ahead of the sheet body's own pull-to-dismiss
+    // and scroll handling: while sliding from the held tile onto a
+    // subcategory, neither the sheet nor the page behind may move.
     const onTouchMove = (e: TouchEvent) => {
-      if (draggingRef.current) e.preventDefault()
+      if (!draggingRef.current) return
+      if (e.cancelable) e.preventDefault()
+      e.stopPropagation()
     }
 
     const finishDrag = () => {
@@ -299,13 +304,13 @@ export function CategoryPicker({
     window.addEventListener('pointermove', onPointerMove)
     window.addEventListener('pointerup', finishDrag)
     window.addEventListener('pointercancel', finishDrag)
-    window.addEventListener('touchmove', onTouchMove, { passive: false })
+    window.addEventListener('touchmove', onTouchMove, { passive: false, capture: true })
     window.addEventListener('keydown', onKeyDown, true)
     return () => {
       window.removeEventListener('pointermove', onPointerMove)
       window.removeEventListener('pointerup', finishDrag)
       window.removeEventListener('pointercancel', finishDrag)
-      window.removeEventListener('touchmove', onTouchMove)
+      window.removeEventListener('touchmove', onTouchMove, { capture: true })
       window.removeEventListener('keydown', onKeyDown, true)
     }
   }, [popover, commitOption, closePopover])

@@ -366,6 +366,15 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
     }
   }, [open])
 
+  // Dismiss the software keyboard as soon as the sheet starts closing, not
+  // when the panel unmounts after its exit animation, so it is gone by the
+  // time the receded screen behind is unfrozen.
+  useLayoutEffect(() => {
+    if (open) return
+    const active = document.activeElement
+    if (active instanceof HTMLElement && panel.current?.contains(active)) active.blur()
+  }, [open])
+
   useEffect(() => {
     if (open) {
       dragRef.current = 0

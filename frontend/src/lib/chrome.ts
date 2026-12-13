@@ -73,6 +73,8 @@ function startRecede() {
     window.clearTimeout(recedeTimer)
     recedeTimer = null
   }
+  cancelKeyboardWait?.()
+  cancelKeyboardWait = null
   if (!recedeLayer) {
     recedeLayer = freezeLayer(root)
     document.documentElement.dataset.receded = ''
@@ -86,6 +88,46 @@ function startRecede() {
   }
 }
 
+/** True while the iOS software keyboard shrinks the visual viewport. */
+function keyboardUp(): boolean {
+  const vv = window.visualViewport
+  return !!vv && vv.scale < 1.01 && document.documentElement.clientHeight - vv.height > 120
+}
+
+/**
+ * Runs `cb` once the software keyboard has finished closing (or right away if
+ * none is up). Unfreezing the page while the keyboard is still animating away
+ * re-anchors the fixed tab bar to the shrunken viewport and snaps the nav bar.
+ */
+function afterKeyboard(cb: () => void): () => void {
+  const vv = window.visualViewport
+  if (!vv || !keyboardUp()) {
+    cb()
+    return () => {}
+  }
+  let done = false
+  const finish = () => {
+    if (done) return
+    done = true
+    vv.removeEventListener('resize', onResize)
+    window.clearTimeout(cap)
+    // One more frame so iOS lays the fixed chrome out at the full height.
+    requestAnimationFrame(cb)
+  }
+  const onResize = () => {
+    if (!keyboardUp()) finish()
+  }
+  vv.addEventListener('resize', onResize)
+  const cap = window.setTimeout(finish, 800)
+  return () => {
+    done = true
+    vv.removeEventListener('resize', onResize)
+    window.clearTimeout(cap)
+  }
+}
+
+let cancelKeyboardWait: (() => void) | null = null
+
 function endRecede() {
   if (!recedeLayer) return
   applyRecede(0, true)
@@ -94,10 +136,14 @@ function endRecede() {
     () => {
       recedeTimer = null
       if (recedeRequests.size > 0 || !recedeLayer) return
-      const layer = recedeLayer
-      recedeLayer = null
-      delete document.documentElement.dataset.receded
-      layer.release()
+      cancelKeyboardWait = afterKeyboard(() => {
+        cancelKeyboardWait = null
+        if (recedeRequests.size > 0 || !recedeLayer) return
+        const layer = recedeLayer
+        recedeLayer = null
+        delete document.documentElement.dataset.receded
+        layer.release()
+      })
     },
     prefersReducedMotion() ? 0 : RECEDE_MS + 20,
   )
