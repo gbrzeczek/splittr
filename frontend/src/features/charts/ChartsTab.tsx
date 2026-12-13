@@ -1,4 +1,4 @@
-import { ChartColumn, Check, ChevronDown, Users } from 'lucide-react'
+import { ChartColumn, Check, ChevronLeft, ChevronRight, Users } from 'lucide-react'
 import { memo, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   Area,
@@ -469,8 +469,10 @@ interface ValueRow {
   sub?: string
   value: ReactNode
   active?: boolean
-  expanded?: boolean
-  indent?: boolean
+  /** Trailing iOS disclosure chevron for drilldown rows (only when clickable). */
+  chevron?: boolean
+  /** Optional swatch dot color matching a donut slice in subcategory drilldown. */
+  swatch?: string
   onClick?: () => void
 }
 
@@ -484,55 +486,62 @@ function ValueRows({ rows }: { rows: ValueRow[] }) {
             {r.leading}
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="flex items-center gap-1.5">
-                <span className={cx('truncate', r.indent ? 'text-subhead' : 'text-body', r.active && 'font-semibold')}>{r.label}</span>
+                {r.swatch && (
+                  <span
+                    aria-hidden
+                    className="size-2 shrink-0 rounded-full"
+                    style={{ background: r.swatch }}
+                  />
+                )}
+                <span className={cx('truncate text-body', r.active && 'font-semibold')}>{r.label}</span>
                 {r.active && <Check size={15} strokeWidth={2.25} className="shrink-0 text-on-accent-soft" aria-hidden />}
               </span>
               {r.sub && <span className="text-caption text-muted">{r.sub}</span>}
             </span>
-            <span className={cx('shrink-0', r.indent ? 'text-subhead font-semibold' : 'text-body-strong')}>{r.value}</span>
-            {r.expanded !== undefined && (
-              <ChevronDown
-                size={16}
-                strokeWidth={1.75}
-                aria-hidden
-                className={cx(
-                  'shrink-0 text-muted transition-transform duration-150 motion-reduce:transition-none',
-                  r.expanded && 'rotate-180',
-                )}
-              />
-            )}
+            <span className="shrink-0 text-body-strong">{r.value}</span>
+            {r.chevron && <ChevronRight size={16} strokeWidth={1.75} aria-hidden className="shrink-0 text-muted" />}
           </>
         )
         return (
           <li
             key={r.key}
-            className={cx(
-              "relative not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:h-px not-first:before:bg-border not-first:before:content-['']",
-              r.indent ? 'bg-surface-2/40 not-first:before:left-12' : 'not-first:before:left-4',
-            )}
+            className="relative not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:left-4 not-first:before:h-px not-first:before:bg-border not-first:before:content-['']"
           >
             {r.onClick ? (
               <button
                 type="button"
                 onClick={r.onClick}
-                aria-pressed={r.expanded === undefined ? r.active : undefined}
-                aria-expanded={r.expanded}
+                aria-pressed={r.chevron ? undefined : r.active}
                 className={cx(
                   'press touch-manipulation flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left transition-colors',
-                  r.indent && 'pl-10',
                   r.active && 'bg-accent-soft',
                 )}
               >
                 {inner}
               </button>
             ) : (
-              <div className={cx('flex min-h-11 items-center gap-3 px-4 py-2', r.indent && 'pl-10')}>{inner}</div>
+              <div className="flex min-h-11 items-center gap-3 px-4 py-2">{inner}</div>
             )}
           </li>
         )
       })}
     </ul>
   )
+}
+
+/** Tonal shade ramp for subcategory slices that share the same base category color. */
+const SUB_SHADE_PCTS = [100, 74, 54, 38, 26] as const
+
+function subcategorySliceColors(subs: ReadonlyArray<{ cat: CategoryView }>): string[] {
+  const seenByColor = new Map<string, number>()
+  return subs.map((s) => {
+    const idx = seenByColor.get(s.cat.color) ?? 0
+    seenByColor.set(s.cat.color, idx + 1)
+    const pct = SUB_SHADE_PCTS[idx % SUB_SHADE_PCTS.length]
+    return pct === 100
+      ? `var(--cat-${s.cat.color})`
+      : `color-mix(in srgb, var(--cat-${s.cat.color}) ${pct}%, var(--surface))`
+  })
 }
 
 const CategoryChart = memo(function CategoryChart({
@@ -553,17 +562,12 @@ const CategoryChart = memo(function CategoryChart({
   const title = person ? `By category · ${personName}` : 'By category'
   const activeTotal = person ? person.spent : s.total
   const activeCats = person ? person.byCategory : s.byCategory
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
+  const [drillId, setDrillId] = useState<string | null>(null)
   const rolled = useMemo(() => rollupCategories(activeCats, categories), [activeCats, categories])
-
-  const toggleParent = useCallback((id: string) => {
-    setExpanded((cur) => {
-      const next = new Set(cur)
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      return next
-    })
-  }, [])
+  const drilled = useMemo(
+    () => (drillId ? (rolled.find((d) => d.parent.id === drillId && d.subcategories.length > 0) ?? null) : null),
+    [drillId, rolled],
+  )
 
   if (activeCats.length === 0 || activeTotal === 0) {
     return (
@@ -582,36 +586,107 @@ const CategoryChart = memo(function CategoryChart({
     )
   }
 
-  const rows: ValueRow[] = []
-  for (const d of rolled) {
+  const locale = userLocale()
+  const totalClassFor = (minor: number) => {
+    const len = formatAmount(minor, s.currency, { locale }).text.length
+    return len > 11 ? 'text-headline font-extrabold' : len > 8 ? 'text-title font-extrabold' : 'text-amount-chart'
+  }
+
+  if (drilled) {
+    const sliceColors = subcategorySliceColors(drilled.subcategories)
+    const showSwatches = drilled.subcategories.length > 1
+    const subRows: ValueRow[] = drilled.subcategories.map((sub, idx) => {
+      const ofParent = percentOf(sub.total, drilled.total)
+      const ofTotal = percentOf(sub.total, activeTotal)
+      return {
+        key: `${drilled.parent.id}::${sub.isDirect ? '__direct__' : sub.cat.id}`,
+        leading: <CategoryTile category={sub.cat} size={32} />,
+        label: sub.isDirect ? `General ${drilled.parent.name}` : sub.cat.name,
+        swatch: showSwatches ? sliceColors[idx] : undefined,
+        sub:
+          drilled.total < activeTotal
+            ? `${ofParent}% of ${drilled.parent.name} · ${ofTotal}% of ${person ? personName : 'total'}`
+            : `${ofParent}%`,
+        value: <Amount minor={sub.total} currency={s.currency} />,
+      }
+    })
+    const header = (
+      <div className="flex items-center justify-between gap-3 border-b border-border pr-4 pl-2">
+        <button
+          type="button"
+          onClick={() => setDrillId(null)}
+          className="press flex min-h-11 items-center gap-0.5 px-2 text-body text-link"
+        >
+          <ChevronLeft size={20} strokeWidth={1.75} aria-hidden />
+          All categories
+        </button>
+        <span className="flex min-w-0 items-center gap-2">
+          <CategoryTile category={drilled.parent} size={28} />
+          <span className="truncate text-body-strong">{drilled.parent.name}</span>
+        </span>
+      </div>
+    )
+    const pieData = drilled.subcategories.map((sub, idx) => ({
+      key: sub.isDirect ? '__direct__' : sub.cat.id,
+      name: sub.isDirect ? `General ${drilled.parent.name}` : sub.cat.name,
+      total: sub.total,
+      fill: sliceColors[idx],
+    }))
+    return (
+      <ChartCard
+        title={title}
+        table={
+          <div className="animate-screen-in">
+            {header}
+            <ValueRows rows={subRows} />
+          </div>
+        }
+        chart={
+          <div className="animate-screen-in">
+            {header}
+            <div className="relative h-64 w-full py-2" aria-hidden>
+              {plotsReady && (
+                <div className="size-full motion-safe:animate-fade-in">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie data={pieData} dataKey="total" nameKey="name" innerRadius="74%" outerRadius="92%" stroke="var(--surface)" strokeWidth={2} isAnimationActive={false} startAngle={90} endAngle={-270}>
+                        {pieData.map((d) => (
+                          <Cell key={d.key} fill={d.fill} style={{ fill: d.fill }} />
+                        ))}
+                      </Pie>
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5 px-8 text-center">
+                <span className="max-w-full truncate text-label text-muted">{drilled.parent.name}</span>
+                <Amount minor={drilled.total} currency={s.currency} className={totalClassFor(drilled.total)} />
+                {drilled.total < activeTotal && (
+                  <span className="text-caption text-muted">{percentOf(drilled.total, activeTotal)}% of {person ? personName : 'total'}</span>
+                )}
+              </div>
+            </div>
+            <ValueRows rows={subRows} />
+          </div>
+        }
+      />
+    )
+  }
+
+  const rows: ValueRow[] = rolled.map((d) => {
     const hasSubs = d.subcategories.length > 0
-    const isOpen = hasSubs && expanded.has(d.parent.id)
     const subCount = d.subcategories.filter((x) => !x.isDirect).length
-    rows.push({
+    return {
       key: d.parent.id,
       leading: <CategoryTile category={d.parent} size={32} />,
       label: d.parent.name,
       sub: hasSubs ? `${percentOf(d.total, activeTotal)}% · ${subCount} ${subCount === 1 ? 'subcategory' : 'subcategories'}` : `${percentOf(d.total, activeTotal)}%`,
       value: <Amount minor={d.total} currency={s.currency} />,
-      expanded: hasSubs ? isOpen : undefined,
-      onClick: hasSubs ? () => toggleParent(d.parent.id) : undefined,
-    })
-    if (isOpen) {
-      for (const sub of d.subcategories) {
-        rows.push({
-          key: `${d.parent.id}::${sub.isDirect ? '__direct__' : sub.cat.id}`,
-          leading: <CategoryTile category={sub.cat} size={28} />,
-          label: sub.isDirect ? `General ${d.parent.name}` : sub.cat.name,
-          sub: `${percentOf(sub.total, activeTotal)}%`,
-          value: <Amount minor={sub.total} currency={s.currency} />,
-          indent: true,
-        })
-      }
+      chevron: hasSubs,
+      onClick: hasSubs ? () => setDrillId(d.parent.id) : undefined,
     }
-  }
+  })
 
-  const totalLen = formatAmount(activeTotal, s.currency, { locale: userLocale() }).text.length
-  const totalClass = totalLen > 11 ? 'text-headline font-extrabold' : totalLen > 8 ? 'text-title font-extrabold' : 'text-amount-chart'
   return (
     <ChartCard
       title={title}
@@ -623,9 +698,31 @@ const CategoryChart = memo(function CategoryChart({
               <div className="size-full motion-safe:animate-fade-in">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
-                    <Pie data={rolled} dataKey="total" nameKey="parent.name" innerRadius="74%" outerRadius="92%" stroke="var(--surface)" strokeWidth={2} isAnimationActive={false} startAngle={90} endAngle={-270}>
+                    <Pie
+                      data={rolled}
+                      dataKey="total"
+                      nameKey="parent.name"
+                      innerRadius="74%"
+                      outerRadius="92%"
+                      stroke="var(--surface)"
+                      strokeWidth={2}
+                      isAnimationActive={false}
+                      startAngle={90}
+                      endAngle={-270}
+                      onClick={(_, idx) => {
+                        const target = rolled[idx]
+                        if (target && target.subcategories.length > 0) setDrillId(target.parent.id)
+                      }}
+                    >
                       {rolled.map((d) => (
-                        <Cell key={d.parent.id} fill={`var(--cat-${d.parent.color})`} style={{ fill: `var(--cat-${d.parent.color})` }} />
+                        <Cell
+                          key={d.parent.id}
+                          fill={`var(--cat-${d.parent.color})`}
+                          style={{
+                            fill: `var(--cat-${d.parent.color})`,
+                            cursor: d.subcategories.length > 0 ? 'pointer' : 'default',
+                          }}
+                        />
                       ))}
                     </Pie>
                   </PieChart>
@@ -634,7 +731,7 @@ const CategoryChart = memo(function CategoryChart({
             )}
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-0.5 px-8 text-center">
               <span className="max-w-full truncate text-label text-muted">{person ? personName : 'Total'}</span>
-              <Amount minor={activeTotal} currency={s.currency} className={totalClass} />
+              <Amount minor={activeTotal} currency={s.currency} className={totalClassFor(activeTotal)} />
             </div>
           </div>
           <ValueRows rows={rows} />

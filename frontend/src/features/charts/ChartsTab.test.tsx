@@ -281,7 +281,7 @@ describe('ChartsTab per-person breakdown', () => {
     expect(scrollTo).toHaveBeenCalledWith({ left: 76, behavior: 'smooth' })
   })
 
-  it('rolls subcategories up into their parent and expands their breakdown on tap', () => {
+  it('rolls subcategories up into their parent and opens a subcategory drilldown on tap', () => {
     const xs = [
       expense({ date: '2026-06-12', base: 5000, cat: 'transport:flights', payers: { a: 5000 }, shares: { a: 5000 } }),
       expense({ date: '2026-06-13', base: 2000, cat: 'transport:train', payers: { a: 2000 }, shares: { a: 2000 } }),
@@ -299,14 +299,24 @@ describe('ChartsTab per-person breakdown', () => {
     render(<ChartsTab summaries={summaries} categories={categories} people={new Map([['a', people.get('a')!]])} me="a" />)
 
     const byCat = screen.getByRole('region', { name: 'By category' })
+    // Transport has subcategory spend -> clickable drilldown button.
     const transportBtn = within(byCat).getByRole('button', { name: /Transport.*80%.*2 subcategories/i })
-    expect(transportBtn.getAttribute('aria-expanded')).toBe('false')
+    // Food has no subcategory spend -> plain non-clickable row (no button / arrow).
+    expect(within(byCat).queryByRole('button', { name: /Food/i })).toBeNull()
+    expect(within(byCat).getByText('Food')).toBeTruthy()
     expect(within(byCat).queryByText('Flights')).toBeNull()
 
+    // Tap Transport -> switches the card into the Transport subcategory drilldown.
     fireEvent.click(transportBtn)
-    expect(transportBtn.getAttribute('aria-expanded')).toBe('true')
+    expect(within(byCat).getByRole('button', { name: /All categories/i })).toBeTruthy()
     expect(within(byCat).getByText('Flights')).toBeTruthy()
     expect(within(byCat).getByText('Train')).toBeTruthy()
     expect(within(byCat).getByText('General Transport')).toBeTruthy()
+    expect(within(byCat).queryByText('Food')).toBeNull()
+
+    // Tap "All categories" -> returns to the top-level category breakdown.
+    fireEvent.click(within(byCat).getByRole('button', { name: /All categories/i }))
+    expect(within(byCat).getByText('Food')).toBeTruthy()
+    expect(within(byCat).queryByText('Flights')).toBeNull()
   })
 })
