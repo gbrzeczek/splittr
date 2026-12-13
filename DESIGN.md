@@ -187,7 +187,7 @@ The tab bar is a floating capsule with five slots: **Expenses · Balances · [ +
 - **Position:** `left/right: max(12px, safe-area + 12px)`, `bottom: var(--bottom-edge)` (§4.4).
 - **Size:** height 62px, inner padding 5px.
 - **Grid:** `1fr 1fr 56px 1fr 1fr`. Tabs are icon (20px) over label (`tab` style).
-- **Active tab:** a sliding liquid-glass capsule pill behind the tab (`glass-pill`: an `--accent` tint from 10% to 20% top-to-bottom under a soft top glow, a light `backdrop-filter: blur(6px) saturate(2) brightness(1.06)`, a `--glass-edge` rim, a `--glass-hi` top highlight, an accent-tinted lift shadow, and the same 115° specular sheen; it falls back to a flat `--accent` 14% fill under the fallbacks below), gliding across slots with spring easing (no slide under reduced motion). The icon and label turn `--accent`, weight 600. Switching tabs animates content directionally (left/right matching tab order).
+- **Active tab:** a sliding liquid-glass capsule pill behind the tab (`glass-pill`: an `--accent` tint from 12% to 22% top-to-bottom under a soft top glow, a `--glass-edge` rim, a `--glass-hi` top highlight, an accent-tinted lift shadow, and the same 115° specular sheen, relying on the parent tab bar's backdrop blur rather than a nested `backdrop-filter`; it falls back to a flat `--accent` 14% fill under the fallbacks below), gliding across slots with spring easing (no slide under reduced motion). The icon and label turn `--accent`, weight 600. Switching tabs animates content directionally (left/right matching tab order).
 - **Inactive tabs:** `--text-muted`.
 - **Tab state:** each tab stays alive once visited (React `<Activity>`), so its scroll position, Charts filters and open sections survive switching. Tapping the tab you're on scrolls it smoothly to the top.
 - **Glass recipe:**
@@ -203,7 +203,7 @@ The tab bar is a floating capsule with five slots: **Expenses · Balances · [ +
     0 2px 6px -2px var(--glass-shadow);
   ```
   Add a faint specular sheen as a `::before` (`linear-gradient(115deg, --glass-hi 0%, transparent 26% 72%, --glass-hi/45% 100%)` at 55% opacity, `pointer-events: none`).
-- **Fallbacks:** under `@supports not (backdrop-filter: blur(1px))` or `@media (prefers-reduced-transparency: reduce)`, use a solid `--surface` with a 1px `--border` outline and keep the shadow.
+- **Fallbacks:** under `@supports not (backdrop-filter: blur(1px))` or `@media (prefers-reduced-transparency: reduce)`, use a solid `--surface` with a 1px `--border` outline and keep the shadow. While a route View Transition (`html[data-vt]`) is running, `.glass` and `.glass-bar` temporarily render a higher-opacity frosted tint with `backdrop-filter: none` so the root transition snapshot never shows an unblurred transparent bar before the live DOM takes over.
 - The bar stays visible while scrolling (no hide-on-scroll), so the add button is always reachable.
 
 ### 6.2 Add button
@@ -312,7 +312,7 @@ Used for mutually exclusive modes: **Evenly / Exact / Percent / Shares / Items**
 - **Settlement rows** sit in the same feed: an `arrow-left-right` icon on a `--surface-2` tile, "Ola paid you", the note (or "Payment") as the secondary line (plus "· settles €3.00" when paid in another currency), and the paid amount in `body-strong` without a sign (payments are never spending).
 - **Feed grouping:** rows are grouped under date section headers, newest first. Inside a trip's dates the header reads "Day 3 · Fri, Dec 4", otherwise "Fri, Dec 4"; the day's expense total sits right-aligned in `label` muted with amount anatomy (several currencies are joined with " + "; payments don't count). The guest view uses the same headers.
 - **Detail:** tapping a row opens a sheet with the amount, category and date, the rate line for foreign currencies ("1 USD = 0.921042 EUR · €88.42 locked on this expense"), *Paid by* and *Split* lists, items, notes, photos (3-column square thumbnails with a remove button, *Add photo*), then *History* (ghost), *Delete expense* (destructive) and *Edit* (primary).
-- **Swipe gestures:** swipe left on expenses or payments to reveal Delete (destructive), then tap Delete for soft-delete with smooth height collapse and Undo toast (no full-swipe delete; dragging past the reveal width rubber-bands). Swipe right on expenses to **Duplicate** (dated today, with Undo toast), and on settlement suggestions in Balances to **Record** the payment. Row swipes ignore touches starting within 40px of either viewport edge (and yield to the interactive back swipe) so system and PWA back gestures never trigger row actions. Only one swipe row stays open at a time, and scrolling closes it automatically.
+- **Swipe gestures:** swipe left on expenses or payments to reveal Delete (destructive), then tap Delete for soft-delete with smooth height collapse and Undo toast. Swipe right on expenses to reveal **Duplicate** (dated today, with Undo toast), and on settlement suggestions in Balances to reveal **Record**, then tap to run. Both directions rubber-band past the reveal width with no full-swipe auto-trigger. Row swipes ignore touches starting within 40px of either viewport edge (and yield to the interactive back swipe) so system and PWA back gestures never trigger row actions. Only one swipe row stays open at a time, and scrolling closes it automatically.
 
 ### 7.7 *Spent by me* hero card
 

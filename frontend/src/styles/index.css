@@ -240,6 +240,18 @@
     opacity: 0.55;
     pointer-events: none;
   }
+  /* View Transitions capture the root into a snapshot where WebKit/Blink drop
+     backdrop-filter, leaving .glass nearly transparent until vt.finished.
+     Paint a matching frosted surface while a route transition is in flight. */
+  :where(html[data-vt]) & {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--surface) 86%, transparent),
+      color-mix(in srgb, var(--surface) 94%, transparent)
+    );
+  }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     background: var(--surface);
     box-shadow:
@@ -265,17 +277,17 @@
 }
 
 /* Liquid-glass lens for the tab bar's sliding active pill (DESIGN.md §6.1):
-   an accent-tinted droplet with a bright rim, top specular and soft lift. */
+   an accent-tinted droplet with a bright rim, top specular and soft lift.
+   The parent .glass tab bar already establishes the backdrop blur root;
+   avoiding a nested backdrop-filter prevents WebKit/Blink layer dropouts. */
 @utility glass-pill {
   background:
-    radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--glass-hi) 55%, transparent) 0%, transparent 60%),
+    radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--glass-hi) 60%, transparent) 0%, transparent 60%),
     linear-gradient(
       180deg,
-      color-mix(in srgb, var(--accent) 10%, transparent),
-      color-mix(in srgb, var(--accent) 20%, transparent)
+      color-mix(in srgb, var(--accent) 12%, transparent),
+      color-mix(in srgb, var(--accent) 22%, transparent)
     );
-  -webkit-backdrop-filter: blur(6px) saturate(2) brightness(1.06);
-  backdrop-filter: blur(6px) saturate(2) brightness(1.06);
   box-shadow:
     inset 0 0 0 1px color-mix(in srgb, var(--glass-edge) 85%, transparent),
     inset 0 1.5px 0 var(--glass-hi),
@@ -305,8 +317,6 @@
   }
   @media (prefers-reduced-transparency: reduce) {
     background: color-mix(in srgb, var(--accent) 14%, transparent);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
     box-shadow: none;
     &::before {
       display: none;
@@ -320,6 +330,11 @@
   -webkit-backdrop-filter: blur(16px) saturate(1.8);
   backdrop-filter: blur(16px) saturate(1.8);
   box-shadow: inset 0 -1px 0 var(--border);
+  :where(html[data-vt]) & {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: color-mix(in srgb, var(--bg) 92%, transparent);
+  }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     background: var(--bg);
   }

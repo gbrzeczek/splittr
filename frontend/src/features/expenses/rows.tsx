@@ -96,11 +96,12 @@ function isNearViewportEdge(clientX: number): boolean {
   return clientX < EDGE_GUARD_PX || (vw > 0 && clientX > vw - EDGE_GUARD_PX)
 }
 
-/** Rubber-band resistance when pulling left past the Delete reveal width. */
-function rubberBandDelete(raw: number): number {
-  if (raw >= -REVEAL_W) return raw
-  const over = -raw - REVEAL_W
-  return -(REVEAL_W + (over * OVERPULL_CAP) / (over + OVERPULL_CAP))
+/** Rubber-band resistance when pulling past the reveal width in either direction. */
+function rubberBand(raw: number): number {
+  const abs = Math.abs(raw)
+  if (abs <= REVEAL_W) return raw
+  const over = abs - REVEAL_W
+  return Math.sign(raw) * (REVEAL_W + (over * OVERPULL_CAP) / (over + OVERPULL_CAP))
 }
 
 // Coordinate open swipe rows so only one row stays open at a time.
@@ -108,9 +109,9 @@ let activeSwipeClose: (() => void) | null = null
 
 /**
  * Native-feeling two-sided swipe row (DESIGN.md §7.6):
- * - Swipe left to reveal Delete (tap to delete; rubber-bands past the reveal
- *   width with no full-swipe delete so back gestures never delete by accident).
- * - Optional swipe right for a quick leading action (e.g. Duplicate, Record).
+ * - Swipe left to reveal Delete; optional swipe right to reveal a leading
+ *   action (e.g. Duplicate, Record). Both directions rubber-band past the
+ *   reveal width with no full-swipe auto-trigger, requiring a deliberate tap.
  * - Ignores drags starting near the viewport edges or while interactive
  *   swipe-back is active so system and PWA back swipes never collide with rows.
  * - Updates GPU `translate3d` directly on DOM refs (zero React re-renders per
@@ -134,10 +135,8 @@ export function SwipeRow({
   const contentRef = useRef<HTMLDivElement>(null)
   const deleteBgRef = useRef<HTMLButtonElement>(null)
   const leadBgRef = useRef<HTMLButtonElement>(null)
-  const leadContentRef = useRef<HTMLSpanElement>(null)
 
   const dxRef = useRef(0)
-  const armedRef = useRef<'lead' | null>(null)
   const committedRef = useRef(false)
   const suppressClickRef = useRef(false)
   const collapseTimerRef = useRef<number | null>(null)
@@ -146,7 +145,6 @@ export function SwipeRow({
     startX: number
     startY: number
     base: number
-    width: number
     lock: 'pending' | 'horizontal' | 'vertical'
   } | null>(null)
 
@@ -155,7 +153,7 @@ export function SwipeRow({
   const leadingRef = useRef(leadingAction)
   leadingRef.current = leadingAction
 
-  const paintOffset = useCallback((x: number, armed: 'lead' | null, animate: boolean) => {
+  const paintOffset = useCallback((x: number, animate: boolean) => {
     dxRef.current = x
     const el = contentRef.current
     if (el) {
@@ -175,17 +173,11 @@ export function SwipeRow({
       const show = x > 0.5
       leadBg.style.opacity = show ? '1' : '0'
       leadBg.style.pointerEvents = show ? 'auto' : 'none'
-      leadBg.dataset.armed = armed === 'lead' ? 'true' : 'false'
-    }
-    const leadInner = leadContentRef.current
-    if (leadInner) {
-      leadInner.style.transform = armed === 'lead' ? 'scale(1.08)' : ''
     }
   }, [])
 
   const snapClosed = useCallback(() => {
-    armedRef.current = null
-    paintOffset(0, null, true)
+    paintOffset(0, true)
     setOpenSide(null)
     if (activeSwipeClose === snapClosed) activeSwipeClose = null
   }, [paintOffset])
@@ -251,10 +243,7 @@ export function SwipeRow({
   }
 
   const leadTone = leadingAction?.tone ?? 'accent'
-  const leadClasses =
-    leadTone === 'positive'
-      ? 'bg-positive-soft text-positive data-[armed=true]:bg-positive data-[armed=true]:text-on-accent'
-      : 'bg-accent-soft text-on-accent-soft data-[armed=true]:bg-accent data-[armed=true]:text-on-accent'
+  const leadClasses = leadTone === 'positive' ? 'bg-positive-soft text-positive' : 'bg-accent-soft text-on-accent-soft'
 
   return (
     <div ref={outerRef} className="relative overflow-hidden">
@@ -265,18 +254,11 @@ export function SwipeRow({
           tabIndex={-1}
           aria-hidden={openSide !== 'lead'}
           aria-label={`${leadingAction.label} ${label}`}
-          data-armed="false"
           style={{ opacity: 0, pointerEvents: 'none' }}
-          className={cx(
-            'absolute inset-0 flex items-center justify-start transition-colors duration-150',
-            leadClasses,
-          )}
+          className={cx('absolute inset-0 flex items-center justify-start transition-colors duration-150', leadClasses)}
           onClick={commitLead}
         >
-          <span
-            ref={leadContentRef}
-            className="flex w-[88px] flex-col items-center justify-center gap-0.5 text-caption font-semibold transition-transform duration-150 ease-spring"
-          >
+          <span className="flex w-[88px] flex-col items-center justify-center gap-0.5 text-caption font-semibold">
             {leadingAction.icon}
             <span>{leadingAction.label}</span>
           </span>
@@ -311,7 +293,6 @@ export function SwipeRow({
             startX: e.clientX,
             startY: e.clientY,
             base: dxRef.current,
-            width: Math.max(240, outerRef.current?.offsetWidth || 360),
             lock: 'pending',
           }
           suppressClickRef.current = false
@@ -345,17 +326,7 @@ export function SwipeRow({
           let raw = g.base + mx
           if (!onDelete && raw < 0) raw = 0
           if (!leadingAction && raw > 0) raw = 0
-          const offset = raw < 0 ? rubberBandDelete(raw) : Math.min(g.width, raw)
-
-          const leadFull = Math.max(135, Math.min(200, g.width * 0.42))
-          const nextArmed: 'lead' | null = leadingAction && offset >= leadFull ? 'lead' : null
-
-          if (nextArmed !== armedRef.current) {
-            if (nextArmed !== null) haptic.snap()
-            else haptic.tick()
-            armedRef.current = nextArmed
-          }
-          paintOffset(offset, nextArmed, false)
+          paintOffset(rubberBand(raw), false)
         }}
         onPointerUp={(e) => {
           const g = gestureRef.current
@@ -364,19 +335,14 @@ export function SwipeRow({
           if (g.lock !== 'horizontal') return
 
           const x = dxRef.current
-          const armed = armedRef.current
-          if (armed === 'lead') {
-            commitLead()
-            return
-          }
           if (onDelete && x <= -OPEN_THRESHOLD) {
-            paintOffset(-REVEAL_W, null, true)
+            paintOffset(-REVEAL_W, true)
             setOpenSide('delete')
             activeSwipeClose = snapClosed
             return
           }
           if (leadingAction && x >= OPEN_THRESHOLD) {
-            paintOffset(REVEAL_W, null, true)
+            paintOffset(REVEAL_W, true)
             setOpenSide('lead')
             activeSwipeClose = snapClosed
             return

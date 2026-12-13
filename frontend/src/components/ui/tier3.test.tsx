@@ -1,8 +1,10 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from '../../lib/router'
 import { isInViewTransition, routeTransitionKind, runRouteViewTransition } from '../../lib/viewTransition'
 import { ContextMenuTrigger } from './ContextMenu'
 import { PullToSync } from './PullToSync'
+import { TabBar, groupTabs } from './TabBar'
 
 afterEach(() => {
   cleanup()
@@ -160,5 +162,40 @@ describe('PullToSync', () => {
     window.dispatchEvent(touchEvent('touchend', 150, 260))
 
     expect(onRefresh).not.toHaveBeenCalled()
+  })
+})
+
+describe('TabBar', () => {
+  it('positions the active pill immediately via data-pill=ready without inline opacity fighting re-renders', () => {
+    const origWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')
+    const origLeft = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetLeft')
+    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 84 })
+    Object.defineProperty(HTMLElement.prototype, 'offsetLeft', { configurable: true, get: () => 5 })
+    try {
+      const { container, rerender } = render(
+        <MemoryRouter initialEntries={['/groups/g1/expenses']}>
+          <TabBar tabs={groupTabs('/groups/g1')} onAdd={() => {}} />
+        </MemoryRouter>,
+      )
+      const nav = screen.getByRole('navigation', { name: 'Group' })
+      const pill = container.querySelector('.glass-pill') as HTMLElement | null
+      expect(pill).toBeTruthy()
+      expect(nav.dataset.pill).toBe('ready')
+      expect(nav.style.transform).toMatch(/^translate3d\(0(px)?, 0(px)?, 0(px)?\)$/)
+      expect(pill!.style.opacity).toBe('')
+      expect(pill!.style.width).toBe('84px')
+      expect(pill!.style.transform).toMatch(/^translate3d\(5px, 0(px)?, 0(px)?\)$/)
+
+      rerender(
+        <MemoryRouter initialEntries={['/groups/g1/expenses']}>
+          <TabBar tabs={groupTabs('/groups/g1')} onAdd={() => {}} />
+        </MemoryRouter>,
+      )
+      expect(nav.dataset.pill).toBe('ready')
+      expect(pill!.style.opacity).toBe('')
+    } finally {
+      if (origWidth) Object.defineProperty(HTMLElement.prototype, 'offsetWidth', origWidth)
+      if (origLeft) Object.defineProperty(HTMLElement.prototype, 'offsetLeft', origLeft)
+    }
   })
 })

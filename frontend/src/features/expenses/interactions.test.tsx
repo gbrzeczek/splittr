@@ -90,7 +90,7 @@ describe('SwipeRow', () => {
     }
   })
 
-  it('triggers leadingAction on full-swipe right', () => {
+  it('only reveals leadingAction on a long swipe right and invokes it on tap', () => {
     const onDuplicate = vi.fn()
     render(
       <SwipeRow
@@ -106,6 +106,11 @@ describe('SwipeRow', () => {
     fireEvent.pointerMove(row, { pointerId: 1, pointerType: 'touch', clientX: 280, clientY: 20 })
     fireEvent.pointerUp(row, { pointerId: 1, pointerType: 'touch', clientX: 280, clientY: 20 })
 
+    expect(onDuplicate).not.toHaveBeenCalled()
+    const dupBtn = screen.getByRole('button', { name: 'Duplicate Lunch' })
+    expect(dupBtn.getAttribute('aria-hidden')).toBe('false')
+
+    fireEvent.click(dupBtn)
     expect(onDuplicate).toHaveBeenCalledTimes(1)
   })
 

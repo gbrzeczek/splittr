@@ -147,7 +147,7 @@ export function InviteScreen() {
     try {
       const r = await api<{ group_id: string }>('POST', `/api/invites/${encodeURIComponent(token)}/accept`, claim === NEW ? {} : { claim_member_id: claim })
       await data?.engine.syncNow()
-      navigate(`/groups/${r.group_id}`, { replace: true })
+      navigate(`/groups/${r.group_id}/expenses`, { replace: true })
     } catch (e) {
       setJoinError(e instanceof Error ? e.message : 'Something went wrong.')
       setBusy(false)
@@ -180,7 +180,7 @@ export function InviteScreen() {
         ) : preview.already_member && preview.group_id ? (
           <>
             <p className="text-body">You're already in this group.</p>
-            <Button size="lg" onClick={() => navigate(`/groups/${preview.group_id}`, { replace: true })}>
+            <Button size="lg" onClick={() => navigate(`/groups/${preview.group_id}/expenses`, { replace: true })}>
               Open group
             </Button>
           </>

@@ -43,15 +43,14 @@ export function TabBar({ tabs, onAdd, onAddPrefetch }: { tabs: Tab[]; onAdd?: ()
     if (!nav || !pill) return
     const active = nav.querySelector<HTMLElement>('[aria-current="page"]')
     if (!active || active.offsetWidth === 0) {
-      pill.style.opacity = '0'
+      delete nav.dataset.pill
       return
     }
-    nav.dataset.pill = 'ready'
     const shouldAnimate = animate && positionedRef.current && !prefersReducedMotion()
-    pill.style.transition = shouldAnimate ? 'transform 280ms var(--ease-spring), opacity 150ms ease-out' : 'none'
+    pill.style.transition = shouldAnimate ? 'transform 280ms var(--ease-spring)' : 'none'
     pill.style.width = `${active.offsetWidth}px`
     pill.style.transform = `translate3d(${active.offsetLeft}px, 0, 0)`
-    pill.style.opacity = '1'
+    nav.dataset.pill = 'ready'
     positionedRef.current = true
   }
 
@@ -80,13 +79,13 @@ export function TabBar({ tabs, onAdd, onAddPrefetch }: { tabs: Tab[]; onAdd?: ()
         right: 'max(12px, calc(env(safe-area-inset-right) + 12px))',
         bottom: 'var(--tabbar-bottom)',
         gridTemplateColumns: onAdd ? '1fr 1fr 56px 1fr 1fr' : '1fr 1fr 1fr 1fr',
+        transform: 'translate3d(0, 0, 0)',
       }}
     >
       <span
         ref={pillRef}
         aria-hidden
-        style={{ opacity: 0 }}
-        className="pointer-events-none absolute top-[5px] bottom-[5px] left-0 z-0 glass-pill rounded-full will-change-transform"
+        className="pointer-events-none absolute top-[5px] bottom-[5px] left-0 z-0 glass-pill rounded-full opacity-0 group-data-[pill=ready]:opacity-100 will-change-transform"
       />
       {left.map((t) => (
         <TabLink key={t.to} tab={t} />
