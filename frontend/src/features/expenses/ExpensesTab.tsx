@@ -1,4 +1,4 @@
-import { Copy, History, ImagePlus, Pencil, ReceiptText, ScanLine, Trash2, X } from 'lucide-react'
+import { Coins, Copy, History, ImagePlus, Pencil, ReceiptText, ScanLine, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from '../../lib/router'
 import { Amount, Button, ContextMenuTrigger, EmptyState, Sheet, useToast } from '../../components/ui'
@@ -78,7 +78,7 @@ export function ExpensesTab({
   detail: GroupDetail
   /** True while the expense editor sheet is open over this tab. */
   editorOpen?: boolean
-  onEdit: (x: Expense, scan?: ScannedReceipt, onSaved?: () => void) => void
+  onEdit: (x: Expense, scan?: ScannedReceipt, onSaved?: () => void, focus?: 'currency') => void
 }) {
   const { db } = useData()
   const toast = useToast()
@@ -189,6 +189,12 @@ export function ExpensesTab({
                           label: 'Edit',
                           icon: <Pencil size={18} strokeWidth={1.75} aria-hidden />,
                           onSelect: () => onEdit(i.x),
+                        },
+                        {
+                          id: 'currency',
+                          label: 'Change currency',
+                          icon: <Coins size={18} strokeWidth={1.75} aria-hidden />,
+                          onSelect: () => onEdit(i.x, undefined, undefined, 'currency'),
                         },
                         {
                           id: 'duplicate',

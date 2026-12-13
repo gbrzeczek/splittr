@@ -243,3 +243,50 @@ describe('Editing an expense: Cancel keeps the expense detail open', () => {
     expect(screen.queryByRole('dialog', { name: 'Dinner' })).toBeNull()
   })
 })
+
+function FocusHarness() {
+  const [sheet, setSheet] = useState<{ editing: Expense | null; focus?: 'currency' } | null>(null)
+  return (
+    <MemoryRouter>
+      <ToastProvider>
+        <ExpensesTab detail={detail} editorOpen={sheet !== null} onEdit={(x, _scan, _saved, focus) => setSheet({ editing: x, focus })} />
+        <ExpenseSheet open={sheet !== null} onClose={() => setSheet(null)} detail={detail} editing={sheet?.editing ?? null} focus={sheet?.focus ?? null} />
+      </ToastProvider>
+    </MemoryRouter>
+  )
+}
+
+describe('Change currency from the context menu', () => {
+  it('opens the currency picker and saves the new currency with its rate', async () => {
+    render(<FocusHarness />)
+    fireEvent.contextMenu(screen.getByRole('button', { name: /Dinner/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Change currency' }))
+
+    const sheet = screen.getByRole('dialog', { name: 'Currency' })
+    expect(sheet).toBeTruthy()
+    fireEvent.click(screen.getByRole('radio', { name: /USD/ }))
+
+    // No cached rate: saving from the picker shows the full editor with the error.
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(updateExpenseMock).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog', { name: 'Edit expense' })).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText(/Exchange rate: 1 USD in EUR/), { target: { value: '0.9' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(updateExpenseMock).toHaveBeenCalledTimes(1))
+    const patch = (updateExpenseMock.mock.calls[0] as unknown[])[2] as Record<string, unknown>
+    expect(patch.original_currency).toBe('USD')
+    expect(patch.fx_rate_micros).toBe(900_000)
+  })
+
+  it('saves straight from the picker when the rate is known', async () => {
+    render(<FocusHarness />)
+    fireEvent.contextMenu(screen.getByRole('button', { name: /Dinner/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Change currency' }))
+    fireEvent.click(screen.getByRole('radio', { name: /USD/ }))
+    fireEvent.change(screen.getByLabelText(/Exchange rate: 1 USD in EUR/), { target: { value: '0.92' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(updateExpenseMock).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})

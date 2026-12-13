@@ -51,7 +51,7 @@ function dateChip(d: string): string {
  * expenses start on the keypad; "More options" (or editing) shows the full
  * form. Saving writes to Dexie and the outbox at once and closes.
  */
-export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialScan, sharedPhoto }: {
+export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialScan, sharedPhoto, focus }: {
   open: boolean
   onClose: () => void
   /** Called right before onClose when an expense is created or saved (not on cancel/discard). */
@@ -62,6 +62,8 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
   initialScan?: ScannedReceipt | null
   /** A receipt photo shared from another app: attached, and scanned when possible. */
   sharedPhoto?: Blob | null
+  /** Open an edit straight on one picker (e.g. "Change currency" from the context menu), saving from there. */
+  focus?: 'currency' | null
 }) {
   const { db } = useData()
   const { me: account } = useAuth()
@@ -130,6 +132,7 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
     setPanel('main')
     setNewCatParent(null)
     setFull(resumed ? resumed.full : !!editing || !!initialScan)
+    if (!resumed && editing && focus === 'currency') setPanel('currency')
     setTried(false)
     setPhotos([])
     setScanning(false)
@@ -141,7 +144,7 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
         : null,
     )
     if (sharedPhoto) void onScanFile([sharedPhoto])
-  }, [open, editing?.id, initialScan, sharedPhoto]) // fresh() reads the current props
+  }, [open, editing?.id, initialScan, sharedPhoto, focus]) // fresh() reads the current props
 
   // Auto-fill the exchange rate from the cached ECB table until edited.
   useEffect(() => {
@@ -388,7 +391,21 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
             fxDate={fx?.date}
             known={fx ? Object.keys(fx.rates) : []}
             onChange={(patch) => set(patch)}
-            onDone={() => setPanel('main')}
+            doneLabel={focus === 'currency' && editing ? 'Save' : 'Done'}
+            onDone={() => {
+              if (!(focus === 'currency' && editing)) {
+                setPanel('main')
+                return
+              }
+              // Saving straight from the picker; anything the new currency made
+              // invalid (an amount with too many decimals, a missing rate) is
+              // shown in the full editor.
+              if (template) void save()
+              else {
+                setTried(true)
+                setPanel('main')
+              }
+            }}
             rateError={shown.rate}
             template={template}
           />
@@ -871,13 +888,14 @@ function RateField({ d, base, fxDate, onChange, error, template }: {
   )
 }
 
-function CurrencyPanel({ d, base, fxDate, known, onChange, onDone, rateError, template }: {
+function CurrencyPanel({ d, base, fxDate, known, onChange, onDone, doneLabel = 'Done', rateError, template }: {
   d: Draft
   base: string
   fxDate?: string
   known: string[]
   onChange: (p: Partial<Draft>) => void
   onDone: () => void
+  doneLabel?: string
   rateError?: string
   template?: ExpenseTemplate
 }) {
@@ -886,7 +904,7 @@ function CurrencyPanel({ d, base, fxDate, known, onChange, onDone, rateError, te
     <div className="flex flex-col gap-3">
       {d.currency !== base && <RateField d={d} base={base} fxDate={fxDate} onChange={onChange} error={rateError} template={template} />}
       <Button size="lg" onClick={onDone}>
-        Done
+        {doneLabel}
       </Button>
       <div role="radiogroup" aria-label="Currency" className="overflow-hidden rounded-lg bg-surface-2">
         {list.map((c) => (

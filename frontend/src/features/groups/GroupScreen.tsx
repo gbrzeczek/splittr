@@ -74,6 +74,8 @@ interface SheetState {
   onSaved?: () => void
   /** A photo shared into the app from another app's share sheet. */
   shared?: Blob | null
+  /** Open the editor on one picker (context menu "Change currency"). */
+  focus?: 'currency'
 }
 
 function GroupView({ detail }: { detail: GroupDetail }) {
@@ -204,7 +206,7 @@ function GroupView({ detail }: { detail: GroupDetail }) {
   const renderTab = (t: TabKey): ReactNode => {
     switch (t) {
       case 'expenses':
-        return <ExpensesTab detail={detail} editorOpen={sheet !== null} onEdit={(x, scan, onSaved) => setSheet({ editing: x, scan, onSaved })} />
+        return <ExpensesTab detail={detail} editorOpen={sheet !== null} onEdit={(x, scan, onSaved, focus) => setSheet({ editing: x, scan, onSaved, focus })} />
       case 'balances':
         return <BalancesTab detail={detail} />
       case 'charts':
@@ -273,6 +275,7 @@ function GroupView({ detail }: { detail: GroupDetail }) {
             editing={(sheet ?? lastSheetRef.current).editing}
             initialScan={(sheet ?? lastSheetRef.current).scan ?? null}
             sharedPhoto={(sheet ?? lastSheetRef.current).shared ?? null}
+            focus={(sheet ?? lastSheetRef.current).focus ?? null}
           />
         </Suspense>
       )}
