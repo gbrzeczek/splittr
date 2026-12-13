@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, Chip, ChipRow, SegmentedControl, Sheet, TextField, cx, useToast } from '../../components/ui'
 import { useData } from '../../db/DataProvider'
 import { computeAmounts, templateOf } from '../../db/expense'
-import { addAttachment, createExpense, createRecurring, updateExpense } from '../../db/mutations'
+import { addAttachment, createCategory, createExpense, createRecurring, updateExpense } from '../../db/mutations'
 import type { Cadence, Expense, ExpenseTemplate } from '../../db/types'
 import { uuidv7 } from '../../db/uuid'
 import { minorUnits } from '../../ledger'
@@ -15,7 +15,10 @@ import { useAuth } from '../auth/AuthProvider'
 import type { GroupDetail } from '../groups/queries'
 import { applyScannedReceipt, scanReceiptBlob, useOcrEnabled, type ScannedReceipt } from '../receipts/scan'
 import { suggestCategory, useCategoryHistory } from './autocategorize'
-import { CategoryTile, findCategory, useCategories } from './categories'
+import { CategoryTile, categoryDisplayName, findCategory, topLevelCategories, useCategories } from './categories'
+import { CategoryForm } from './CategoryForm'
+import { CategoryPicker } from './CategoryPicker'
+import { useReusableCategories } from './recentCategories'
 import { buildTemplate, draftFromExpense, evenHint, fxRate, keypadInput, newDraft, newItem, type Draft, type DraftErrors } from './draft'
 import { Keypad } from './Keypad'
 import { compressImage } from './photos'
@@ -25,7 +28,7 @@ import type { Person } from './rows'
 import { SplitSection } from './SplitSection'
 import { avatarSeed } from '../../lib/avatar'
 
-type Panel = 'main' | 'payer' | 'people' | 'currency' | 'date' | 'category'
+type Panel = 'main' | 'payer' | 'people' | 'currency' | 'date' | 'category' | 'new-category'
 
 const SPLIT_KEYS = ['original_amount_minor', 'original_currency', 'fx_rate_micros', 'payer_split_mode', 'payers', 'expense_split_mode', 'shares', 'items'] as const
 
@@ -62,6 +65,7 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
   const fx = useFx()
   const ocrEnabled = useOcrEnabled()
   const categories = useCategories(detail.group.id)
+  const reusableCategories = useReusableCategories(detail.group.id)
   const categoryHistory = useCategoryHistory(detail.group.id, open)
   const { group, me, active, members } = detail
   // New expenses count in the group's currency; an edited one keeps its own.
@@ -98,6 +102,7 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
   }
   const [d, setD] = useState<Draft>(fresh)
   const [panel, setPanel] = useState<Panel>('main')
+  const [newCatParent, setNewCatParent] = useState<string | null>(null)
   const [full, setFull] = useState(!!editing || !!initialScan)
   const [tried, setTried] = useState(false)
   const [photos, setPhotos] = useState<Blob[]>([])
@@ -114,6 +119,7 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
     setD(nextDraft)
     setInitial(JSON.stringify(baseDraft))
     setPanel('main')
+    setNewCatParent(null)
     setFull(!!editing || !!initialScan)
     setTried(false)
     setPhotos([])
@@ -294,7 +300,7 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
   let body: ReactNode
   if (panel !== 'main') {
     body = (
-      <PanelFrame onBack={() => setPanel('main')}>
+      <PanelFrame onBack={() => setPanel(panel === 'new-category' ? 'category' : 'main')}>
         {panel === 'payer' && (
           <ChoiceList
             label="Who paid?"
@@ -386,10 +392,39 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
           </div>
         )}
         {panel === 'category' && (
-          <CategoryGrid
-            categories={categories.filter((c) => !c.deleted || c.id === d.categoryId)}
+          <CategoryPicker
+            categories={categories}
+            reusable={reusableCategories}
             value={d.categoryId}
             onChange={(id) => {
+              set({ categoryId: id, categoryEdited: true })
+              setPanel('main')
+            }}
+            onNewCategory={(parentId) => {
+              setNewCatParent(parentId)
+              setPanel('new-category')
+            }}
+            onReuseCategory={async (item) => {
+              const id = await createCategory(db, group.id, {
+                name: item.name,
+                icon: item.icon,
+                color: item.color,
+                parent_id: item.parent_id,
+              })
+              set({ categoryId: id, categoryEdited: true })
+              toast({ message: `Added ${item.name} to this group` })
+              setPanel('main')
+            }}
+          />
+        )}
+        {panel === 'new-category' && (
+          <CategoryForm
+            key={newCatParent ?? 'top'}
+            defaultParentId={newCatParent}
+            parents={topLevelCategories(categories)}
+            submitLabel="Add category"
+            onDone={async (v) => {
+              const id = await createCategory(db, group.id, v)
               set({ categoryId: id, categoryEdited: true })
               setPanel('main')
             }}
@@ -498,7 +533,7 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
             <span className="text-subhead font-semibold">Category</span>
             <button type="button" className="flex min-h-11 items-center gap-2 rounded-md bg-surface-2 px-2 text-left text-input" onClick={() => setPanel('category')}>
               <CategoryTile category={cat} size={32} />
-              <span className="truncate">{d.categoryId ? cat.name : 'None'}</span>
+              <span className="truncate">{d.categoryId ? categoryDisplayName(categories, d.categoryId) : 'None'}</span>
             </button>
           </div>
         </div>
@@ -656,7 +691,18 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
     <Sheet
       open={open}
       onClose={onClose}
-      title={panel === 'main' ? title : { payer: 'Paid by', people: 'Split between', currency: 'Currency', date: 'Date', category: 'Category' }[panel]}
+      title={
+        panel === 'main'
+          ? title
+          : {
+              payer: 'Paid by',
+              people: 'Split between',
+              currency: 'Currency',
+              date: 'Date',
+              category: 'Category',
+              'new-category': newCatParent ? 'New subcategory' : 'New category',
+            }[panel]
+      }
       headerAction={headerAction}
       detent="large"
       confirmDiscard={dirty ? (editing ? 'Discard changes?' : 'Discard expense?') : false}
@@ -780,26 +826,6 @@ function CurrencyPanel({ d, base, fxDate, known, onChange, onDone, rateError, te
           </button>
         ))}
       </div>
-    </div>
-  )
-}
-
-function CategoryGrid({ categories, value, onChange }: { categories: ReturnType<typeof useCategories>; value: string | null; onChange: (id: string | null) => void }) {
-  return (
-    <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Category">
-      {categories.map((c) => (
-        <button
-          key={c.id}
-          type="button"
-          role="radio"
-          aria-checked={c.id === value}
-          onClick={() => onChange(c.id === value ? null : c.id)}
-          className={cx('flex flex-col items-center gap-1 rounded-lg p-2 text-caption', c.id === value ? 'bg-accent-soft text-on-accent-soft' : 'bg-surface-2')}
-        >
-          <CategoryTile category={c} />
-          <span className="w-full truncate text-center">{c.name}</span>
-        </button>
-      ))}
     </div>
   )
 }

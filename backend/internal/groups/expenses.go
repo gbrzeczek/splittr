@@ -302,6 +302,15 @@ func (r expenseRules) validate(ctx context.Context, q *dbq.Queries, id string, t
 		if c.DeletedAt.Valid && !unchanged {
 			return computed{}, fieldErr("category_id", "deleted", "This category was deleted.")
 		}
+		if c.ParentID.Valid && !unchanged {
+			p, err := q.GetCategory(ctx, c.ParentID.String)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return computed{}, err
+			}
+			if err == nil && p.DeletedAt.Valid {
+				return computed{}, fieldErr("category_id", "deleted", "This category was deleted.")
+			}
+		}
 	}
 	if t.OriginalAmountMinor <= 0 || t.OriginalAmountMinor > ledger.MaxSafe {
 		return computed{}, fieldErr("original_amount_minor", "invalid", "Enter an amount above zero.")

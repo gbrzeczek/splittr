@@ -136,6 +136,8 @@ export interface Settlement {
 export interface Category {
   id: string
   group_id: string
+  /** Optional top-level parent category id (built-in or same-group custom); null/undefined = top-level. */
+  parent_id?: string | null
   name: string
   icon: string
   color: string

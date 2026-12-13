@@ -6,7 +6,7 @@
 
 import type { Expense, Member, Settlement } from '../../db/types'
 import { scaledToString, toDecimalString } from '../../lib/money'
-import { findCategory, type CategoryView } from '../expenses/categories'
+import { categoryDisplayName, type CategoryView } from '../expenses/categories'
 
 export interface CsvInput {
   members: readonly Pick<Member, 'id' | 'display_name' | 'deleted_at'>[]
@@ -61,7 +61,7 @@ export function buildCsv({ members, expenses, settlements, categories }: CsvInpu
       row([
         x.expense_date,
         cell(x.title),
-        cell(findCategory(categories, x.category_id).name),
+        cell(categoryDisplayName(categories, x.category_id, ' / ')),
         money(x.original_amount_minor, x.original_currency),
         x.original_currency,
         rate(x.fx_rate_micros),

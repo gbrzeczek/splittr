@@ -1,4 +1,4 @@
-import { ChartColumn, Check, Users } from 'lucide-react'
+import { ChartColumn, Check, ChevronDown, Users } from 'lucide-react'
 import { memo, startTransition, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import {
   Area,
@@ -20,7 +20,7 @@ import { avatarChartColor } from '../../lib/avatar'
 import { useIsDark } from '../../lib/theme'
 import { userLocale } from '../../lib/locale'
 import { formatAmount, toDecimalString } from '../../lib/money'
-import { CategoryTile, findCategory, type CategoryView } from '../expenses/categories'
+import { CategoryTile, rollupCategories, type CategoryView } from '../expenses/categories'
 import type { Person } from '../expenses/rows'
 import { percentOf, type CurrencySummary, type MemberSpend } from '../summaries/summary'
 
@@ -469,6 +469,8 @@ interface ValueRow {
   sub?: string
   value: ReactNode
   active?: boolean
+  expanded?: boolean
+  indent?: boolean
   onClick?: () => void
 }
 
@@ -482,30 +484,49 @@ function ValueRows({ rows }: { rows: ValueRow[] }) {
             {r.leading}
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="flex items-center gap-1.5">
-                <span className={cx('truncate text-body', r.active && 'font-semibold')}>{r.label}</span>
+                <span className={cx('truncate', r.indent ? 'text-subhead' : 'text-body', r.active && 'font-semibold')}>{r.label}</span>
                 {r.active && <Check size={15} strokeWidth={2.25} className="shrink-0 text-on-accent-soft" aria-hidden />}
               </span>
               {r.sub && <span className="text-caption text-muted">{r.sub}</span>}
             </span>
-            <span className="shrink-0 text-body-strong">{r.value}</span>
+            <span className={cx('shrink-0', r.indent ? 'text-subhead font-semibold' : 'text-body-strong')}>{r.value}</span>
+            {r.expanded !== undefined && (
+              <ChevronDown
+                size={16}
+                strokeWidth={1.75}
+                aria-hidden
+                className={cx(
+                  'shrink-0 text-muted transition-transform duration-150 motion-reduce:transition-none',
+                  r.expanded && 'rotate-180',
+                )}
+              />
+            )}
           </>
         )
         return (
-          <li key={r.key} className="relative not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:left-4 not-first:before:h-px not-first:before:bg-border not-first:before:content-['']">
+          <li
+            key={r.key}
+            className={cx(
+              "relative not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:h-px not-first:before:bg-border not-first:before:content-['']",
+              r.indent ? 'bg-surface-2/40 not-first:before:left-12' : 'not-first:before:left-4',
+            )}
+          >
             {r.onClick ? (
               <button
                 type="button"
                 onClick={r.onClick}
-                aria-pressed={r.active}
+                aria-pressed={r.expanded === undefined ? r.active : undefined}
+                aria-expanded={r.expanded}
                 className={cx(
                   'press touch-manipulation flex min-h-11 w-full items-center gap-3 px-4 py-2 text-left transition-colors',
+                  r.indent && 'pl-10',
                   r.active && 'bg-accent-soft',
                 )}
               >
                 {inner}
               </button>
             ) : (
-              <div className="flex min-h-11 items-center gap-3 px-4 py-2">{inner}</div>
+              <div className={cx('flex min-h-11 items-center gap-3 px-4 py-2', r.indent && 'pl-10')}>{inner}</div>
             )}
           </li>
         )
@@ -532,7 +553,17 @@ const CategoryChart = memo(function CategoryChart({
   const title = person ? `By category · ${personName}` : 'By category'
   const activeTotal = person ? person.spent : s.total
   const activeCats = person ? person.byCategory : s.byCategory
-  const data = useMemo(() => activeCats.map((b) => ({ ...b, cat: findCategory(categories, b.id) })), [activeCats, categories])
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
+  const rolled = useMemo(() => rollupCategories(activeCats, categories), [activeCats, categories])
+
+  const toggleParent = useCallback((id: string) => {
+    setExpanded((cur) => {
+      const next = new Set(cur)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }, [])
 
   if (activeCats.length === 0 || activeTotal === 0) {
     return (
@@ -550,13 +581,35 @@ const CategoryChart = memo(function CategoryChart({
       />
     )
   }
-  const rows: ValueRow[] = data.map((d) => ({
-    key: String(d.id),
-    leading: <CategoryTile category={d.cat} size={32} />,
-    label: d.cat.name,
-    sub: `${percentOf(d.total, activeTotal)}%`,
-    value: <Amount minor={d.total} currency={s.currency} />,
-  }))
+
+  const rows: ValueRow[] = []
+  for (const d of rolled) {
+    const hasSubs = d.subcategories.length > 0
+    const isOpen = hasSubs && expanded.has(d.parent.id)
+    const subCount = d.subcategories.filter((x) => !x.isDirect).length
+    rows.push({
+      key: d.parent.id,
+      leading: <CategoryTile category={d.parent} size={32} />,
+      label: d.parent.name,
+      sub: hasSubs ? `${percentOf(d.total, activeTotal)}% · ${subCount} ${subCount === 1 ? 'subcategory' : 'subcategories'}` : `${percentOf(d.total, activeTotal)}%`,
+      value: <Amount minor={d.total} currency={s.currency} />,
+      expanded: hasSubs ? isOpen : undefined,
+      onClick: hasSubs ? () => toggleParent(d.parent.id) : undefined,
+    })
+    if (isOpen) {
+      for (const sub of d.subcategories) {
+        rows.push({
+          key: `${d.parent.id}::${sub.isDirect ? '__direct__' : sub.cat.id}`,
+          leading: <CategoryTile category={sub.cat} size={28} />,
+          label: sub.isDirect ? `General ${d.parent.name}` : sub.cat.name,
+          sub: `${percentOf(sub.total, activeTotal)}%`,
+          value: <Amount minor={sub.total} currency={s.currency} />,
+          indent: true,
+        })
+      }
+    }
+  }
+
   const totalLen = formatAmount(activeTotal, s.currency, { locale: userLocale() }).text.length
   const totalClass = totalLen > 11 ? 'text-headline font-extrabold' : totalLen > 8 ? 'text-title font-extrabold' : 'text-amount-chart'
   return (
@@ -570,9 +623,9 @@ const CategoryChart = memo(function CategoryChart({
               <div className="size-full motion-safe:animate-fade-in">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
-                    <Pie data={data} dataKey="total" nameKey="cat.name" innerRadius="74%" outerRadius="92%" stroke="var(--surface)" strokeWidth={2} isAnimationActive={false} startAngle={90} endAngle={-270}>
-                      {data.map((d) => (
-                        <Cell key={String(d.id)} fill={`var(--cat-${d.cat.color})`} style={{ fill: `var(--cat-${d.cat.color})` }} />
+                    <Pie data={rolled} dataKey="total" nameKey="parent.name" innerRadius="74%" outerRadius="92%" stroke="var(--surface)" strokeWidth={2} isAnimationActive={false} startAngle={90} endAngle={-270}>
+                      {rolled.map((d) => (
+                        <Cell key={d.parent.id} fill={`var(--cat-${d.parent.color})`} style={{ fill: `var(--cat-${d.parent.color})` }} />
                       ))}
                     </Pie>
                   </PieChart>

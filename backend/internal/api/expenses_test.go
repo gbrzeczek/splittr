@@ -664,3 +664,119 @@ func findIn(list []any, id string) map[string]any {
 	}
 	return nil
 }
+
+func TestSubcategories(t *testing.T) {
+	e := newEnv(t, opts{})
+	alice := e.client()
+	alice.signup("alice")
+	g1 := alice.createGroup("Alps")
+	g2 := alice.createGroup("Other")
+
+	// Built-in subcategory works directly on an expense.
+	em, _ := expenseMut(g1.id, map[string]any{
+		"title":       "LOT to Zurich",
+		"category_id": "transport:flights",
+		"payers":      entries(g1.ownerMember, 0),
+		"shares":      entries(g1.ownerMember, 0),
+	})
+	alice.pushOK(em)
+
+	// Custom subcategory under a built-in parent.
+	sub1 := id7()
+	alice.pushOK(mut{MutationID: id7(), EntityType: "category", EntityID: sub1, Op: "create", Payload: map[string]any{
+		"group_id": g1.id, "parent_id": "transport", "name": "Parking", "icon": "square-parking", "color": "transport",
+	}})
+
+	// Custom top-level category + custom subcategory under it.
+	top := id7()
+	alice.pushOK(mut{MutationID: id7(), EntityType: "category", EntityID: top, Op: "create", Payload: map[string]any{
+		"group_id": g1.id, "name": "Skiing", "icon": "ticket", "color": "activities",
+	}})
+	sub2 := id7()
+	alice.pushOK(mut{MutationID: id7(), EntityType: "category", EntityID: sub2, Op: "create", Payload: map[string]any{
+		"group_id": g1.id, "parent_id": top, "name": "Lift pass", "icon": "ticket", "color": "activities",
+	}})
+
+	// Assigning the custom subcategory to an expense succeeds.
+	em2, exp2 := expenseMut(g1.id, map[string]any{
+		"title":       "3-day pass",
+		"category_id": sub2,
+		"payers":      entries(g1.ownerMember, 0),
+		"shares":      entries(g1.ownerMember, 0),
+	})
+	alice.pushOK(em2)
+
+	// Pull includes parent_id on custom categories.
+	p := alice.pullAll("since=0")
+	findCat := func(id string) map[string]any {
+		for _, c := range p.Categories {
+			if c["id"] == id {
+				return c
+			}
+		}
+		return nil
+	}
+	gotSub1 := findCat(sub1)
+	if gotSub1 == nil || gotSub1["parent_id"] != "transport" {
+		t.Fatalf("pull sub1: %+v", gotSub1)
+	}
+	gotTop := findCat(top)
+	if gotTop == nil || gotTop["parent_id"] != nil {
+		t.Fatalf("pull top: %+v", gotTop)
+	}
+
+	// Reject 2-level nesting (under built-in sub or custom sub).
+	for _, parent := range []string{"transport:flights", sub1, sub2} {
+		r := alice.push(mut{MutationID: id7(), EntityType: "category", EntityID: id7(), Op: "create", Payload: map[string]any{
+			"group_id": g1.id, "parent_id": parent, "name": "Too deep", "icon": "car", "color": "transport",
+		}})[0]
+		if r["status"] != "rejected" {
+			t.Errorf("expected 2-level nesting under %s to be rejected, got %v", parent, r)
+		}
+	}
+
+	// Reject cross-group parent.
+	r := alice.push(mut{MutationID: id7(), EntityType: "category", EntityID: id7(), Op: "create", Payload: map[string]any{
+		"group_id": g2.id, "parent_id": top, "name": "Cross", "icon": "car", "color": "transport",
+	}})[0]
+	if r["status"] != "rejected" {
+		t.Errorf("expected cross-group parent to be rejected, got %v", r)
+	}
+
+	// Reject nesting a top-level category that already has live subcategories.
+	r = alice.push(mut{MutationID: id7(), EntityType: "category", EntityID: top, Op: "update", Payload: map[string]any{
+		"parent_id": "activities",
+	}})[0]
+	if r["status"] != "rejected" {
+		t.Errorf("expected nesting category with children to be rejected, got %v", r)
+	}
+
+	// Reject self-parent.
+	r = alice.push(mut{MutationID: id7(), EntityType: "category", EntityID: sub1, Op: "update", Payload: map[string]any{
+		"parent_id": sub1,
+	}})[0]
+	if r["status"] != "rejected" {
+		t.Errorf("expected self-parent to be rejected, got %v", r)
+	}
+
+	// Promoting a subcategory back to top-level (parent_id: null) works.
+	alice.pushOK(mut{MutationID: id7(), EntityType: "category", EntityID: sub1, Op: "update", Payload: map[string]any{
+		"parent_id": nil,
+	}})
+
+	// Deleting custom parent blocks new expenses using its subcategory,
+	// while editing the existing expense with its unchanged category still works.
+	alice.pushOK(mut{MutationID: id7(), EntityType: "category", EntityID: top, Op: "delete"})
+	em3, _ := expenseMut(g1.id, map[string]any{
+		"title":       "New pass",
+		"category_id": sub2,
+		"payers":      entries(g1.ownerMember, 0),
+		"shares":      entries(g1.ownerMember, 0),
+	})
+	if res := alice.push(em3)[0]; res["status"] != "rejected" {
+		t.Errorf("expected expense with subcategory of deleted parent to be rejected, got %v", res)
+	}
+	alice.pushOK(mut{MutationID: id7(), EntityType: "expense", EntityID: exp2, Op: "update", Payload: map[string]any{
+		"title": "3-day pass (edited)",
+	}})
+}

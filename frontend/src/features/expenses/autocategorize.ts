@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useData } from '../../db/DataProvider'
 import type { Category, Expense, GroupKind } from '../../db/types'
-import type { CategoryView } from './categories'
+import { BUILTIN_CATEGORIES, type CategoryView } from './categories'
 
 // Offline-first 3-tier expense autocategorization:
 //   1. Personal & group history from local Dexie expenses (learns custom
@@ -131,7 +131,7 @@ export interface HistoryIndex {
   recentTitles: RecentTitleEntry[]
 }
 
-const BUILTIN_SET = new Set<string>(['food', 'groceries', 'transport', 'lodging', 'activities', 'utilities', 'shopping', 'other'])
+const BUILTIN_SET = new Set<string>(BUILTIN_CATEGORIES.map((c) => c.id))
 const MAX_FUZZY_TITLES = 500
 const NINETY_DAYS_MS = 90 * 86_400_000
 

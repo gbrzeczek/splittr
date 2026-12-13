@@ -75,7 +75,15 @@ function created(e: OutboxEntry): Entity | undefined {
         ...meta,
       } satisfies Settlement)
     case 'category':
-      return { id: e.entity_id, group_id: p.group_id as string, name: p.name as string, icon: p.icon as string, color: p.color as string, ...meta } satisfies Category
+      return {
+        id: e.entity_id,
+        group_id: p.group_id as string,
+        parent_id: (p.parent_id as string | null | undefined) ?? null,
+        name: p.name as string,
+        icon: p.icon as string,
+        color: p.color as string,
+        ...meta,
+      } satisfies Category
     case 'recurring_rule':
       return {
         id: e.entity_id,
@@ -407,15 +415,17 @@ export function setSettlementDeleted(db: SplittrDB, s: Pick<Settlement, 'id' | '
 
 // --- Categories ---------------------------------------------------------------
 
-export function createCategory(db: SplittrDB, groupId: string, input: { name: string; icon: string; color: string }): Promise<string> {
+export function createCategory(db: SplittrDB, groupId: string, input: { name: string; icon: string; color: string; parent_id?: string | null }): Promise<string> {
   const id = uuidv7()
+  const payload: Record<string, unknown> = { name: input.name, icon: input.icon, color: input.color, group_id: groupId }
+  if (input.parent_id) payload.parent_id = input.parent_id
   return write(db, async () => {
-    await queue(db, { entity_type: 'category', entity_id: id, group_id: groupId, op: 'create', payload: { ...input, group_id: groupId } })
+    await queue(db, { entity_type: 'category', entity_id: id, group_id: groupId, op: 'create', payload })
     return id
   })
 }
 
-export function updateCategory(db: SplittrDB, c: Category, patch: Partial<Pick<Category, 'name' | 'icon' | 'color'>>): Promise<void> {
+export function updateCategory(db: SplittrDB, c: Category, patch: Partial<Pick<Category, 'name' | 'icon' | 'color' | 'parent_id'>>): Promise<void> {
   return write(db, () => queue(db, { entity_type: 'category', entity_id: c.id, group_id: c.group_id, op: 'update', payload: patch }))
 }
 

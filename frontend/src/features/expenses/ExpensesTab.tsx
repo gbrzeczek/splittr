@@ -10,7 +10,7 @@ import { formatAmount, rateInput } from '../../lib/money'
 import type { GroupDetail } from '../groups/queries'
 import { scanReceiptAttachment, scanReceiptBlob, useOcrEnabled, type ScannedReceipt } from '../receipts/scan'
 import { ActivityFeed } from './ActivityTab'
-import { CategoryTile, findCategory, useCategories, type CategoryView } from './categories'
+import { CategoryTile, categoryDisplayName, findCategory, useCategories, type CategoryView } from './categories'
 import { compressImage } from './photos'
 import { useAttachmentUrl, useGroupLedger } from './queries'
 import { HeroCard, useSummaries } from '../summaries/HeroCard'
@@ -279,7 +279,7 @@ function ExpenseDetailSheet({ x, open = true, detail, people, categories, attach
           <div className="flex min-w-0 flex-1 flex-col">
             <Amount minor={x.original_amount_minor} currency={x.original_currency} className="text-title" />
             <span className="text-subhead text-muted">
-              {cat.name} · {dayLabel(x.expense_date)}
+              {categoryDisplayName(categories, x.category_id)} · {dayLabel(x.expense_date)}
             </span>
           </div>
         </div>

@@ -58,6 +58,7 @@ type Category struct {
 	Version   int64
 	UpdatedAt int64
 	DeletedAt sql.NullInt64
+	ParentID  sql.NullString
 }
 
 type Expense struct {

@@ -7,7 +7,7 @@ import '@fontsource-variable/inter'
 import { formatAmount } from '../../lib/money'
 import { avatarQuilt } from '../../lib/avatar'
 import { drawQuilt, drawQuiltSpec } from '../../lib/quilt'
-import type { CategoryView } from '../expenses/categories'
+import { rollupCategories, type CategoryView } from '../expenses/categories'
 import type { CurrencySummary } from '../summaries/summary'
 
 export const CARD_W = 1080
@@ -302,9 +302,10 @@ export async function drawCard(canvas: HTMLCanvasElement, input: CardInput): Pro
     ctx.font = font(26, 600)
     spaced(ctx, `BY CATEGORY${input.summaries.length > 1 ? ` · ${main.currency}` : ''}`, PAD + 8, y, 0.06)
     y += 28
-    const top = main.byCategory.slice(0, 4).map((b) => ({ ...b, cat: input.categories.find((c) => c.id === b.id) ?? input.categories.find((c) => c.id === 'other')! }))
-    const rest = main.byCategory.slice(4).reduce((a, b) => a + b.total, 0)
-    const segs = [...top.map((b) => ({ name: b.cat.name, color: t.cat(b.cat.color), total: b.total }))]
+    const rolled = rollupCategories(main.byCategory, input.categories)
+    const top = rolled.slice(0, 4)
+    const rest = rolled.slice(4).reduce((a, b) => a + b.total, 0)
+    const segs = [...top.map((b) => ({ name: b.parent.name, color: t.cat(b.parent.color), total: b.total }))]
     if (rest > 0) segs.push({ name: 'Other', color: t.cat('other'), total: rest })
     const bw = CARD_W - PAD * 2
     ctx.save()

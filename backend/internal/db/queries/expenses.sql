@@ -7,11 +7,14 @@ SELECT * FROM categories WHERE id = ?;
 SELECT * FROM categories WHERE group_id = ? ORDER BY id;
 
 -- name: CreateCategory :exec
-INSERT INTO categories (id, group_id, name, icon, color, created_by, version, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, 1, ?);
+INSERT INTO categories (id, group_id, parent_id, name, icon, color, created_by, version, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?);
 
 -- name: UpdateCategory :exec
-UPDATE categories SET name = ?, icon = ?, color = ?, version = version + 1, updated_at = ? WHERE id = ?;
+UPDATE categories SET parent_id = ?, name = ?, icon = ?, color = ?, version = version + 1, updated_at = ? WHERE id = ?;
+
+-- name: CategoryHasChildren :one
+SELECT EXISTS (SELECT 1 FROM categories WHERE parent_id = ? AND deleted_at IS NULL);
 
 -- name: SetCategoryDeleted :exec
 UPDATE categories SET deleted_at = ?, version = version + 1, updated_at = ? WHERE id = ?;

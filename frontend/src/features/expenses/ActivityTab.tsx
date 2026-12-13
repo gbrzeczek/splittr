@@ -10,7 +10,7 @@ import { ApiError, api } from '../../lib/api'
 import { userLocale } from '../../lib/locale'
 import { formatAmount, rateInput } from '../../lib/money'
 import type { GroupDetail } from '../groups/queries'
-import { BUILTIN_CATEGORIES } from './categories'
+import { categoryDisplayName, categoryViews } from './categories'
 import { cadenceLabel } from './recurring'
 
 export interface ActivityEntry {
@@ -150,7 +150,11 @@ export function ActivityFeed({ detail, entity = null }: {
   const list = entries ?? ((cached?.value as Page | undefined)?.entries ?? null)
   const byId = new Map(members.map((m) => [m.id, m.display_name]))
   const nameOf = (id: string) => byId.get(id) ?? 'someone'
-  const categoryName = (id: string | null) => (id ? ([...BUILTIN_CATEGORIES, ...custom].find((c) => c.id === id)?.name ?? 'Deleted category') : 'None')
+  const allCategories = categoryViews(custom)
+  const categoryName = (id: string | null) => {
+    if (!id) return 'None'
+    return allCategories.some((c) => c.id === id) ? categoryDisplayName(allCategories, id) : 'Deleted category'
+  }
 
   const restore = async (e: ActivityEntry) => {
     const id = e.entity_id

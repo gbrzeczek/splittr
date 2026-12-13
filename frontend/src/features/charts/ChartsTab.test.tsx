@@ -280,4 +280,33 @@ describe('ChartsTab per-person breakdown', () => {
     expect(scrollTo).toHaveBeenCalledTimes(1)
     expect(scrollTo).toHaveBeenCalledWith({ left: 76, behavior: 'smooth' })
   })
+
+  it('rolls subcategories up into their parent and expands their breakdown on tap', () => {
+    const xs = [
+      expense({ date: '2026-06-12', base: 5000, cat: 'transport:flights', payers: { a: 5000 }, shares: { a: 5000 } }),
+      expense({ date: '2026-06-13', base: 2000, cat: 'transport:train', payers: { a: 2000 }, shares: { a: 2000 } }),
+      expense({ date: '2026-06-14', base: 1000, cat: 'transport', payers: { a: 1000 }, shares: { a: 1000 } }),
+      expense({ date: '2026-06-14', base: 2000, cat: 'food', payers: { a: 2000 }, shares: { a: 2000 } }),
+    ]
+    const summaries = summarize({
+      expenses: xs,
+      settlements: [],
+      memberIds: ['a'],
+      me: 'a',
+      group: { kind: 'trip', trip_start_date: '2026-06-12', trip_end_date: '2026-06-14', default_currency: 'EUR' },
+      today: '2026-06-14',
+    })
+    render(<ChartsTab summaries={summaries} categories={categories} people={new Map([['a', people.get('a')!]])} me="a" />)
+
+    const byCat = screen.getByRole('region', { name: 'By category' })
+    const transportBtn = within(byCat).getByRole('button', { name: /Transport.*80%.*2 subcategories/i })
+    expect(transportBtn.getAttribute('aria-expanded')).toBe('false')
+    expect(within(byCat).queryByText('Flights')).toBeNull()
+
+    fireEvent.click(transportBtn)
+    expect(transportBtn.getAttribute('aria-expanded')).toBe('true')
+    expect(within(byCat).getByText('Flights')).toBeTruthy()
+    expect(within(byCat).getByText('Train')).toBeTruthy()
+    expect(within(byCat).getByText('General Transport')).toBeTruthy()
+  })
 })

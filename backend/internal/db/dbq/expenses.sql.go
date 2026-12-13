@@ -10,6 +10,17 @@ import (
 	"database/sql"
 )
 
+const categoryHasChildren = `-- name: CategoryHasChildren :one
+SELECT EXISTS (SELECT 1 FROM categories WHERE parent_id = ? AND deleted_at IS NULL)
+`
+
+func (q *Queries) CategoryHasChildren(ctx context.Context, parentID sql.NullString) (bool, error) {
+	row := q.db.QueryRowContext(ctx, categoryHasChildren, parentID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const countExpenseAttachments = `-- name: CountExpenseAttachments :one
 SELECT COUNT(*) FROM attachments WHERE expense_id = ? AND deleted_at IS NULL
 `
@@ -55,13 +66,14 @@ func (q *Queries) CreateAttachment(ctx context.Context, arg CreateAttachmentPara
 }
 
 const createCategory = `-- name: CreateCategory :exec
-INSERT INTO categories (id, group_id, name, icon, color, created_by, version, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, 1, ?)
+INSERT INTO categories (id, group_id, parent_id, name, icon, color, created_by, version, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
 `
 
 type CreateCategoryParams struct {
 	ID        string
 	GroupID   sql.NullString
+	ParentID  sql.NullString
 	Name      string
 	Icon      string
 	Color     string
@@ -73,6 +85,7 @@ func (q *Queries) CreateCategory(ctx context.Context, arg CreateCategoryParams) 
 	_, err := q.db.ExecContext(ctx, createCategory,
 		arg.ID,
 		arg.GroupID,
+		arg.ParentID,
 		arg.Name,
 		arg.Icon,
 		arg.Color,
@@ -277,7 +290,7 @@ func (q *Queries) GetAttachment(ctx context.Context, id string) (Attachment, err
 
 const getCategory = `-- name: GetCategory :one
 
-SELECT id, group_id, name, icon, color, created_by, version, updated_at, deleted_at FROM categories WHERE id = ?
+SELECT id, group_id, name, icon, color, created_by, version, updated_at, deleted_at, parent_id FROM categories WHERE id = ?
 `
 
 // Categories ----------------------------------------------------------------
@@ -294,6 +307,7 @@ func (q *Queries) GetCategory(ctx context.Context, id string) (Category, error) 
 		&i.Version,
 		&i.UpdatedAt,
 		&i.DeletedAt,
+		&i.ParentID,
 	)
 	return i, err
 }
@@ -766,7 +780,7 @@ func (q *Queries) ListGroupAudit(ctx context.Context, arg ListGroupAuditParams) 
 }
 
 const listGroupCategories = `-- name: ListGroupCategories :many
-SELECT id, group_id, name, icon, color, created_by, version, updated_at, deleted_at FROM categories WHERE group_id = ? ORDER BY id
+SELECT id, group_id, name, icon, color, created_by, version, updated_at, deleted_at, parent_id FROM categories WHERE group_id = ? ORDER BY id
 `
 
 func (q *Queries) ListGroupCategories(ctx context.Context, groupID sql.NullString) ([]Category, error) {
@@ -788,6 +802,7 @@ func (q *Queries) ListGroupCategories(ctx context.Context, groupID sql.NullStrin
 			&i.Version,
 			&i.UpdatedAt,
 			&i.DeletedAt,
+			&i.ParentID,
 		); err != nil {
 			return nil, err
 		}
@@ -1166,10 +1181,11 @@ func (q *Queries) SetSettlementDeleted(ctx context.Context, arg SetSettlementDel
 }
 
 const updateCategory = `-- name: UpdateCategory :exec
-UPDATE categories SET name = ?, icon = ?, color = ?, version = version + 1, updated_at = ? WHERE id = ?
+UPDATE categories SET parent_id = ?, name = ?, icon = ?, color = ?, version = version + 1, updated_at = ? WHERE id = ?
 `
 
 type UpdateCategoryParams struct {
+	ParentID  sql.NullString
 	Name      string
 	Icon      string
 	Color     string
@@ -1179,6 +1195,7 @@ type UpdateCategoryParams struct {
 
 func (q *Queries) UpdateCategory(ctx context.Context, arg UpdateCategoryParams) error {
 	_, err := q.db.ExecContext(ctx, updateCategory,
+		arg.ParentID,
 		arg.Name,
 		arg.Icon,
 		arg.Color,

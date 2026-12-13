@@ -54,4 +54,15 @@ describe('csv', () => {
     expect(lines[4]).toBe('Payments')
     expect(lines[6]).toBe('2026-06-14,Ola,Ana,6.00,USD,0.500000,3.00,EUR,"cash, thanks"')
   })
+
+  it('exports subcategories as "Parent / Subcategory"', () => {
+    const csv = buildCsv({
+      members,
+      categories: BUILTIN_CATEGORIES,
+      expenses: [x({ title: 'LOT', category_id: 'transport:flights' })],
+      settlements: [],
+    })
+    const lines = csv.slice(1).split('\r\n')
+    expect(lines[1]).toContain(',LOT,Transport / Flights,')
+  })
 })
