@@ -19,6 +19,13 @@ const COMMIT_VELOCITY = 0.35 // px/ms
 const PARALLAX = 0.3
 const MAX_DIM = 0.1
 
+let swipeBackActive = false
+
+/** True while the interactive edge swipe-back gesture is tracking or animating (used by SwipeRow). */
+export function isSwipeBackActive(): boolean {
+  return swipeBackActive
+}
+
 export interface SwipeBackOptions {
   /** Whether the current screen can be swiped back to Groups. */
   enabled: boolean
@@ -66,6 +73,7 @@ export function useSwipeBack(opts: SwipeBackOptions): { finishCommit: () => void
   const pendingRef = useRef<{ underScroll: number } | null>(null)
 
   const releaseAll = (a: Active) => {
+    swipeBackActive = false
     a.dim.remove()
     a.under.release()
     a.top.release()
@@ -115,6 +123,7 @@ export function useSwipeBack(opts: SwipeBackOptions): { finishCommit: () => void
       if (isAnySheetOpen() || o.blocked?.()) return
       // Claim the touch: stops the system's screenshot swipe.
       e.preventDefault()
+      swipeBackActive = true
       tracking = { id: t.identifier, x: t.clientX, y: t.clientY, lastX: t.clientX, lastT: performance.now(), vx: 0, t0: performance.now(), started: false }
     }
 
@@ -131,12 +140,14 @@ export function useSwipeBack(opts: SwipeBackOptions): { finishCommit: () => void
       if (!tracking.started) {
         if (Math.abs(dy) > START_PX && Math.abs(dy) > Math.abs(dx)) {
           tracking = null
+          swipeBackActive = false
           return
         }
         if (dx < START_PX) return
         const a = begin()
         if (!a) {
           tracking = null
+          swipeBackActive = false
           return
         }
         activeRef.current = a
@@ -153,6 +164,7 @@ export function useSwipeBack(opts: SwipeBackOptions): { finishCommit: () => void
       tracking = null
       if (!tr) return
       if (!tr.started) {
+        swipeBackActive = false
         // A tap at the very edge: the default was prevented, so click for it.
         const moved = Math.hypot(tr.lastX - tr.x, 0)
         if (e.type === 'touchend' && moved < START_PX && performance.now() - tr.t0 < 500) {
@@ -165,7 +177,10 @@ export function useSwipeBack(opts: SwipeBackOptions): { finishCommit: () => void
         return
       }
       const a = activeRef.current
-      if (!a) return
+      if (!a) {
+        swipeBackActive = false
+        return
+      }
       const dx = tr.lastX - tr.x
       const commit = e.type === 'touchend' && (dx / a.width > COMMIT_FRACTION || (tr.vx > COMMIT_VELOCITY && dx > 24))
       const ms = prefersReducedMotion() ? 0 : Math.round(Math.max(160, Math.min(320, ((commit ? a.width - dx : dx) / Math.max(0.6, Math.abs(tr.vx))) * 1.1)))
@@ -189,6 +204,7 @@ export function useSwipeBack(opts: SwipeBackOptions): { finishCommit: () => void
     document.addEventListener('touchend', onEnd, { passive: true })
     document.addEventListener('touchcancel', onEnd, { passive: true })
     return () => {
+      if (tracking && !activeRef.current) swipeBackActive = false
       document.removeEventListener('touchstart', onStart)
       document.removeEventListener('touchmove', onMove)
       document.removeEventListener('touchend', onEnd)

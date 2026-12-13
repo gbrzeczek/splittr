@@ -7,6 +7,7 @@ import { todayISO } from '../../lib/dates'
 import { formatAmount } from '../../lib/money'
 import { userLocale } from '../../lib/locale'
 import { haptic, prefersReducedMotion } from '../../lib/platform'
+import { isSwipeBackActive } from '../../lib/swipeBack'
 import { CategoryTile, findCategory, type CategoryView } from './categories'
 
 export interface Person {
@@ -86,15 +87,32 @@ function Effect({ net, currency, soloAmount }: { net: number | null; currency: s
 const REVEAL_W = 88
 const OPEN_THRESHOLD = 46
 const COLLAPSE_MS = 210
+/** Ignore swipes starting this close to either viewport edge so OS/PWA back gestures win. */
+const EDGE_GUARD_PX = 40
+const OVERPULL_CAP = 40
+
+function isNearViewportEdge(clientX: number): boolean {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 0
+  return clientX < EDGE_GUARD_PX || (vw > 0 && clientX > vw - EDGE_GUARD_PX)
+}
+
+/** Rubber-band resistance when pulling left past the Delete reveal width. */
+function rubberBandDelete(raw: number): number {
+  if (raw >= -REVEAL_W) return raw
+  const over = -raw - REVEAL_W
+  return -(REVEAL_W + (over * OVERPULL_CAP) / (over + OVERPULL_CAP))
+}
 
 // Coordinate open swipe rows so only one row stays open at a time.
 let activeSwipeClose: (() => void) | null = null
 
 /**
  * Native-feeling two-sided swipe row (DESIGN.md §7.6):
- * - Swipe left to reveal Delete, or full-swipe past ~45% width for immediate
- *   delete with haptic detent and smooth height collapse.
+ * - Swipe left to reveal Delete (tap to delete; rubber-bands past the reveal
+ *   width with no full-swipe delete so back gestures never delete by accident).
  * - Optional swipe right for a quick leading action (e.g. Duplicate, Record).
+ * - Ignores drags starting near the viewport edges or while interactive
+ *   swipe-back is active so system and PWA back swipes never collide with rows.
  * - Updates GPU `translate3d` directly on DOM refs (zero React re-renders per
  *   touch frame) so swipes run at full display refresh rate (60–120Hz).
  * - Auto-closes when another row is swiped or the page scrolls.
@@ -115,12 +133,11 @@ export function SwipeRow({
   const outerRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const deleteBgRef = useRef<HTMLButtonElement>(null)
-  const deleteContentRef = useRef<HTMLSpanElement>(null)
   const leadBgRef = useRef<HTMLButtonElement>(null)
   const leadContentRef = useRef<HTMLSpanElement>(null)
 
   const dxRef = useRef(0)
-  const armedRef = useRef<'delete' | 'lead' | null>(null)
+  const armedRef = useRef<'lead' | null>(null)
   const committedRef = useRef(false)
   const suppressClickRef = useRef(false)
   const collapseTimerRef = useRef<number | null>(null)
@@ -138,7 +155,7 @@ export function SwipeRow({
   const leadingRef = useRef(leadingAction)
   leadingRef.current = leadingAction
 
-  const paintOffset = useCallback((x: number, armed: 'delete' | 'lead' | null, animate: boolean) => {
+  const paintOffset = useCallback((x: number, armed: 'lead' | null, animate: boolean) => {
     dxRef.current = x
     const el = contentRef.current
     if (el) {
@@ -151,11 +168,7 @@ export function SwipeRow({
       const show = x < -0.5
       delBg.style.opacity = show ? '1' : '0'
       delBg.style.pointerEvents = show ? 'auto' : 'none'
-      delBg.dataset.armed = armed === 'delete' ? 'true' : 'false'
-    }
-    const delInner = deleteContentRef.current
-    if (delInner) {
-      delInner.style.transform = armed === 'delete' ? 'scale(1.08)' : ''
+      delBg.dataset.armed = 'false'
     }
     const leadBg = leadBgRef.current
     if (leadBg) {
@@ -198,6 +211,7 @@ export function SwipeRow({
     const fn = onDeleteRef.current
     if (!fn || committedRef.current) return
     committedRef.current = true
+    haptic.warning()
     if (activeSwipeClose === snapClosed) activeSwipeClose = null
     setOpenSide(null)
 
@@ -280,10 +294,7 @@ export function SwipeRow({
           className="absolute inset-0 flex items-center justify-end bg-negative-soft text-negative transition-colors duration-150 data-[armed=true]:bg-negative data-[armed=true]:text-on-accent"
           onClick={commitDelete}
         >
-          <span
-            ref={deleteContentRef}
-            className="flex w-[88px] flex-col items-center justify-center gap-0.5 text-caption font-semibold transition-transform duration-150 ease-spring"
-          >
+          <span className="flex w-[88px] flex-col items-center justify-center gap-0.5 text-caption font-semibold">
             <Trash2 size={18} strokeWidth={1.75} aria-hidden />
             <span>Delete</span>
           </span>
@@ -294,6 +305,7 @@ export function SwipeRow({
         className="relative bg-surface touch-pan-y"
         onPointerDown={(e) => {
           if (e.pointerType === 'mouse' || committedRef.current) return
+          if (isSwipeBackActive() || isNearViewportEdge(e.clientX)) return
           gestureRef.current = {
             id: e.pointerId,
             startX: e.clientX,
@@ -307,7 +319,8 @@ export function SwipeRow({
         onPointerMove={(e) => {
           const g = gestureRef.current
           if (!g || g.id !== e.pointerId || g.lock === 'vertical') return
-          if (isContextMenuOpen()) {
+          if (isContextMenuOpen() || isSwipeBackActive()) {
+            if (g.lock === 'horizontal') snapClosed()
             gestureRef.current = null
             return
           }
@@ -319,7 +332,7 @@ export function SwipeRow({
               g.lock = 'vertical'
               return
             }
-            if (Math.abs(mx) > 8 && Math.abs(mx) > Math.abs(my) * 1.1) {
+            if (Math.abs(mx) > 10 && Math.abs(mx) > Math.abs(my) * 1.4) {
               g.lock = 'horizontal'
               suppressClickRef.current = true
               if (activeSwipeClose && activeSwipeClose !== snapClosed) activeSwipeClose()
@@ -332,19 +345,17 @@ export function SwipeRow({
           let raw = g.base + mx
           if (!onDelete && raw < 0) raw = 0
           if (!leadingAction && raw > 0) raw = 0
-          raw = Math.max(-g.width, Math.min(g.width, raw))
+          const offset = raw < 0 ? rubberBandDelete(raw) : Math.min(g.width, raw)
 
-          const deleteFull = Math.max(150, Math.min(220, g.width * 0.45))
           const leadFull = Math.max(135, Math.min(200, g.width * 0.42))
-          const nextArmed: 'delete' | 'lead' | null =
-            onDelete && raw <= -deleteFull ? 'delete' : leadingAction && raw >= leadFull ? 'lead' : null
+          const nextArmed: 'lead' | null = leadingAction && offset >= leadFull ? 'lead' : null
 
           if (nextArmed !== armedRef.current) {
             if (nextArmed !== null) haptic.snap()
             else haptic.tick()
             armedRef.current = nextArmed
           }
-          paintOffset(raw, nextArmed, false)
+          paintOffset(offset, nextArmed, false)
         }}
         onPointerUp={(e) => {
           const g = gestureRef.current
@@ -354,11 +365,6 @@ export function SwipeRow({
 
           const x = dxRef.current
           const armed = armedRef.current
-          if (armed === 'delete') {
-            haptic.warning()
-            commitDelete()
-            return
-          }
           if (armed === 'lead') {
             commitLead()
             return

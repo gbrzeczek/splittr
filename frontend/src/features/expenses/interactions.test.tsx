@@ -32,7 +32,7 @@ describe('SwipeRow', () => {
     expect(onDelete).toHaveBeenCalledTimes(1)
   })
 
-  it('commits Delete immediately on full-swipe left past threshold', () => {
+  it('only reveals Delete on a long swipe left (never auto-deletes on release)', () => {
     vi.useFakeTimers()
     const onDelete = vi.fn()
     render(
@@ -45,8 +45,49 @@ describe('SwipeRow', () => {
     fireEvent.pointerMove(row, { pointerId: 1, pointerType: 'touch', clientX: 60, clientY: 20 })
     fireEvent.pointerUp(row, { pointerId: 1, pointerType: 'touch', clientX: 60, clientY: 20 })
 
+    vi.advanceTimersByTime(300)
+    expect(onDelete).not.toHaveBeenCalled()
+    const delBtn = screen.getByRole('button', { name: 'Delete Taxi' })
+    expect(delBtn.getAttribute('aria-hidden')).toBe('false')
+
+    fireEvent.click(delBtn)
     vi.advanceTimersByTime(250)
     expect(onDelete).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores swipes starting near either viewport edge so back gestures never trigger row actions', () => {
+    const onDelete = vi.fn()
+    const onDuplicate = vi.fn()
+    const origWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { value: 390, configurable: true })
+    try {
+      render(
+        <SwipeRow
+          label="Dinner"
+          onDelete={onDelete}
+          leadingAction={{ label: 'Duplicate', icon: <Copy size={18} />, onAction: onDuplicate }}
+        >
+          <div>Dinner row</div>
+        </SwipeRow>,
+      )
+      const row = screen.getByText('Dinner row')
+
+      // Right-edge swipe left (Android back gesture).
+      fireEvent.pointerDown(row, { pointerId: 1, pointerType: 'touch', clientX: 375, clientY: 20 })
+      fireEvent.pointerMove(row, { pointerId: 1, pointerType: 'touch', clientX: 120, clientY: 20 })
+      fireEvent.pointerUp(row, { pointerId: 1, pointerType: 'touch', clientX: 120, clientY: 20 })
+      expect(screen.queryByRole('button', { name: 'Delete Dinner' })).toBeNull()
+      expect(onDelete).not.toHaveBeenCalled()
+
+      // Left-edge swipe right (iOS/Android back gesture).
+      fireEvent.pointerDown(row, { pointerId: 2, pointerType: 'touch', clientX: 20, clientY: 20 })
+      fireEvent.pointerMove(row, { pointerId: 2, pointerType: 'touch', clientX: 260, clientY: 20 })
+      fireEvent.pointerUp(row, { pointerId: 2, pointerType: 'touch', clientX: 260, clientY: 20 })
+      expect(screen.queryByRole('button', { name: 'Duplicate Dinner' })).toBeNull()
+      expect(onDuplicate).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { value: origWidth, configurable: true })
+    }
   })
 
   it('triggers leadingAction on full-swipe right', () => {
@@ -61,9 +102,9 @@ describe('SwipeRow', () => {
       </SwipeRow>,
     )
     const row = screen.getByText('Lunch row')
-    fireEvent.pointerDown(row, { pointerId: 1, pointerType: 'touch', clientX: 40, clientY: 20 })
-    fireEvent.pointerMove(row, { pointerId: 1, pointerType: 'touch', clientX: 240, clientY: 20 })
-    fireEvent.pointerUp(row, { pointerId: 1, pointerType: 'touch', clientX: 240, clientY: 20 })
+    fireEvent.pointerDown(row, { pointerId: 1, pointerType: 'touch', clientX: 80, clientY: 20 })
+    fireEvent.pointerMove(row, { pointerId: 1, pointerType: 'touch', clientX: 280, clientY: 20 })
+    fireEvent.pointerUp(row, { pointerId: 1, pointerType: 'touch', clientX: 280, clientY: 20 })
 
     expect(onDuplicate).toHaveBeenCalledTimes(1)
   })
