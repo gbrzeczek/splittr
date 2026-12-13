@@ -22,17 +22,21 @@ export function GroupImage({
   url,
   size = 40,
   onError,
+  morph,
 }: {
   id: string
   url: string | null
   size?: GroupImageSize
   onError?: () => void
+  /** Marks the miniature that morphs between the list row and the group header (lib/viewTransition.ts). */
+  morph?: 'row' | 'header'
 }) {
   const cls = cx('shrink-0 object-cover', imageSizeClass[size])
-  if (url) return <img src={url} alt="" className={cls} onError={onError} />
+  const morphAttr = morph ? { 'data-group-mini': id, 'data-mini-role': morph } : undefined
+  if (url) return <img src={url} alt="" className={cls} onError={onError} {...morphAttr} />
   const spec = quiltSpec(id)
   return (
-    <svg viewBox="0 0 64 64" aria-hidden="true" data-group-quilt={id} className={cx('shrink-0 overflow-hidden', imageSizeClass[size])}>
+    <svg viewBox="0 0 64 64" aria-hidden="true" data-group-quilt={id} {...morphAttr} className={cx('shrink-0 overflow-hidden', imageSizeClass[size])}>
       <QuiltCells spec={spec} />
     </svg>
   )

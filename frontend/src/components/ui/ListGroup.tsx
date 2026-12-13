@@ -61,7 +61,7 @@ export function ListRow({ leading, leadingWidth = 0, title, subtitle, trailing, 
     subtitle ? 'min-h-14' : 'min-h-11',
     'not-first:before:absolute not-first:before:top-0 not-first:before:right-0 not-first:before:h-px not-first:before:bg-border',
     'not-first:before:left-(--divider-inset) not-first:before:content-[""]',
-    (to || onClick) && 'active:bg-surface-2 transition-[background-color] duration-150',
+    (to || onClick) && 'pressed:bg-surface-2 transition-[background-color] duration-150',
     className,
   )
   const style = { '--divider-inset': `${inset}px` } as React.CSSProperties

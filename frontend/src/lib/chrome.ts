@@ -1,7 +1,11 @@
 import { useSyncExternalStore } from 'react'
+import { freezeLayer, type FrozenLayer } from './freeze'
+import { prefersReducedMotion } from './platform'
+import { dimChrome } from './themeColor'
 
 // Tiny store for app chrome that sibling components react to: the add
-// button hides while any sheet is open, and toasts sit above the tab bar.
+// button hides while any sheet is open, toasts sit above the tab bar, and a
+// full-height sheet makes the screen behind it recede like an iOS page sheet.
 
 let openSheets = 0
 let tabBars = 0
@@ -30,17 +34,106 @@ function unlockScroll() {
   document.body.style.overflow = prevBodyOverflow
 }
 
+// --- Receding screen (DESIGN.md §7.12) ---------------------------------------
+
+const RECEDE_MS = 360
+const recedeRequests = new Set<string>()
+let recedeLayer: FrozenLayer | null = null
+let recedeTimer: number | null = null
+
+/** Only phones get the page-sheet look; wide screens show a centred sheet. */
+function canRecede(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia?.('(max-width: 639px)').matches === true
+}
+
+function rootEl(): HTMLElement | null {
+  return typeof document === 'undefined' ? null : document.getElementById('root')
+}
+
+/** The receded transform at progress `p` (0 = resting, 1 = fully receded). */
+function recedeTransform(p: number): string {
+  const w = window.innerWidth || 390
+  const scale = 1 - (32 / w) * p
+  return `translate3d(0, calc(${p} * (env(safe-area-inset-top) + 10px)), 0) scale(${scale})`
+}
+
+function applyRecede(p: number, animate: boolean) {
+  const root = rootEl()
+  if (!root) return
+  root.style.transition = animate && !prefersReducedMotion() ? `transform ${RECEDE_MS}ms var(--ease-sheet), border-radius ${RECEDE_MS}ms var(--ease-sheet)` : 'none'
+  root.style.transformOrigin = '50% 0'
+  root.style.transform = p > 0 ? recedeTransform(p) : 'translate3d(0, 0, 0)'
+  root.style.borderRadius = `${12 * p}px`
+}
+
+function startRecede() {
+  const root = rootEl()
+  if (!root) return
+  if (recedeTimer !== null) {
+    window.clearTimeout(recedeTimer)
+    recedeTimer = null
+  }
+  if (!recedeLayer) {
+    recedeLayer = freezeLayer(root)
+    document.documentElement.dataset.receded = ''
+    applyRecede(0, false)
+    // Next frame so the transition runs from the resting position.
+    requestAnimationFrame(() => {
+      if (recedeRequests.size > 0) applyRecede(1, true)
+    })
+  } else {
+    applyRecede(1, true)
+  }
+}
+
+function endRecede() {
+  if (!recedeLayer) return
+  applyRecede(0, true)
+  if (recedeTimer !== null) window.clearTimeout(recedeTimer)
+  recedeTimer = window.setTimeout(
+    () => {
+      recedeTimer = null
+      if (recedeRequests.size > 0 || !recedeLayer) return
+      const layer = recedeLayer
+      recedeLayer = null
+      delete document.documentElement.dataset.receded
+      layer.release()
+    },
+    prefersReducedMotion() ? 0 : RECEDE_MS + 20,
+  )
+}
+
 export const chrome = {
   sheetOpened() {
-    if (openSheets === 0) lockScroll()
+    if (openSheets === 0) {
+      lockScroll()
+      dimChrome(true)
+    }
     openSheets++
     emit()
   },
   sheetClosed() {
     if (openSheets === 0) return
     openSheets--
-    if (openSheets === 0) unlockScroll()
+    if (openSheets === 0) {
+      unlockScroll()
+      dimChrome(false)
+    }
     emit()
+  },
+  /** A full-height sheet asks the screen behind it to recede (or stops asking). */
+  setRecede(id: string, on: boolean) {
+    const had = recedeRequests.size > 0
+    if (on && canRecede()) recedeRequests.add(id)
+    else recedeRequests.delete(id)
+    const has = recedeRequests.size > 0
+    if (has && !had) startRecede()
+    else if (!has && had) endRecede()
+  },
+  /** Follows a sheet drag: 1 = fully receded, 0 = back in place. */
+  recedeProgress(p: number, animate = false) {
+    if (!recedeLayer || recedeRequests.size === 0) return
+    applyRecede(Math.max(0, Math.min(1, p)), animate)
   },
   tabBarMounted() {
     tabBars++
@@ -54,6 +147,10 @@ export const chrome = {
 
 export function useAnySheetOpen(): boolean {
   return useSyncExternalStore(subscribe, () => openSheets > 0, () => false)
+}
+
+export function isAnySheetOpen(): boolean {
+  return openSheets > 0
 }
 
 export function useTabBarVisible(): boolean {

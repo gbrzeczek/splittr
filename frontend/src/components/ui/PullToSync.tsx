@@ -12,6 +12,49 @@ const DONE_HOLD_MS = 700
 
 type Phase = 'idle' | 'syncing' | 'done' | 'offline'
 
+let contentResetTimer: number | null = null
+
+/**
+ * The screen's content follows the pull (elements marked `data-ptr`, offset
+ * with `top` so fixed descendants such as the Groups "+" button stay put),
+ * and the large title (`data-ptr-title`) stretches slightly, as on iOS.
+ */
+function moveContent(offset: number, animate: boolean) {
+  if (typeof document === 'undefined') return
+  if (contentResetTimer !== null) {
+    window.clearTimeout(contentResetTimer)
+    contentResetTimer = null
+  }
+  const smooth = animate && !prefersReducedMotion()
+  document.querySelectorAll<HTMLElement>('[data-ptr]').forEach((el) => {
+    el.style.transition = smooth ? 'top 320ms var(--ease-sheet)' : 'none'
+    el.style.position = 'relative'
+    el.style.top = `${offset}px`
+  })
+  document.querySelectorAll<HTMLElement>('[data-ptr-title]').forEach((el) => {
+    el.style.transition = smooth ? 'transform 320ms var(--ease-sheet)' : 'none'
+    el.style.transform = offset > 0 ? `scale(${1 + Math.min(offset, 90) / 900})` : ''
+  })
+  if (offset === 0) {
+    // Back in place: drop the positioning so nothing else is affected.
+    contentResetTimer = window.setTimeout(
+      () => {
+        contentResetTimer = null
+        document.querySelectorAll<HTMLElement>('[data-ptr]').forEach((el) => {
+          el.style.transition = ''
+          el.style.position = ''
+          el.style.top = ''
+        })
+        document.querySelectorAll<HTMLElement>('[data-ptr-title]').forEach((el) => {
+          el.style.transition = ''
+          el.style.transform = ''
+        })
+      },
+      smooth ? 340 : 0,
+    )
+  }
+}
+
 function hasScrolledVerticalAncestor(target: EventTarget | null): boolean {
   let el = target instanceof HTMLElement ? target : target instanceof Node ? target.parentElement : null
   while (el && el !== document.body && el !== document.documentElement) {
@@ -69,6 +112,8 @@ export function PullToSync({ onRefresh }: { onRefresh?: () => Promise<unknown> |
       pill.style.opacity = '0'
       if (iconRef.current) iconRef.current.style.transform = ''
     }
+
+    const settleContent = () => moveContent(0, true)
 
     const triggerSync = async () => {
       if (resetTimerRef.current !== null) {
@@ -145,6 +190,7 @@ export function PullToSync({ onRefresh }: { onRefresh?: () => Promise<unknown> |
         pull = 0
         armed = false
         hidePill(false)
+        moveContent(0, false)
         return
       }
 
@@ -164,6 +210,7 @@ export function PullToSync({ onRefresh }: { onRefresh?: () => Promise<unknown> |
         pill.style.transform = `translate3d(-50%, ${pull - 46}px, 0)`
         pill.style.opacity = String(Math.min(1, pull / 32))
       }
+      if (!prefersReducedMotion()) moveContent(pull, false)
       const icon = iconRef.current
       if (icon && !prefersReducedMotion()) {
         const scale = armed ? 1.08 : 0.72 + 0.28 * progress
@@ -173,6 +220,7 @@ export function PullToSync({ onRefresh }: { onRefresh?: () => Promise<unknown> |
 
     const onEnd = () => {
       if (mode === 'pulling') {
+        settleContent()
         if (armed) {
           void triggerSync()
         } else {

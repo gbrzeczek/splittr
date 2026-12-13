@@ -1,3 +1,4 @@
+import { ChevronsUpDown } from 'lucide-react'
 import { useId, type InputHTMLAttributes, type ReactNode } from 'react'
 import { cx } from './cx'
 
@@ -71,17 +72,21 @@ export function SelectField({ label, labelAction, options, className, id, ...res
           {label}
         </label>
       )}
-      <select
-        id={selectId}
-        className="min-h-11 w-full appearance-none rounded-md bg-surface-2 px-3 text-input text-fg outline-none focus:ring-2 focus:ring-accent focus-visible:outline-none"
-        {...rest}
-      >
-        {options.map((o) => (
-          <option key={o.value} value={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
+      {/* The system picker is the most native choice; the chevrons say it's one. */}
+      <div className="relative">
+        <select
+          id={selectId}
+          className="min-h-11 w-full appearance-none rounded-md bg-surface-2 pr-9 pl-3 text-input text-fg outline-none focus:ring-2 focus:ring-accent focus-visible:outline-none"
+          {...rest}
+        >
+          {options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+        <ChevronsUpDown size={16} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted" />
+      </div>
     </div>
   )
 }

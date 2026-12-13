@@ -72,6 +72,7 @@ export function TabBar({ tabs, onAdd, onAddPrefetch }: { tabs: Tab[]; onAdd?: ()
   return (
     <nav
       ref={navRef}
+      data-press-instant
       aria-label="Group"
       className="group glass fixed z-40 grid h-(--tabbar-h) items-stretch rounded-full p-[5px]"
       style={{
@@ -100,17 +101,27 @@ export function TabBar({ tabs, onAdd, onAddPrefetch }: { tabs: Tab[]; onAdd?: ()
 
 function TabLink({ tab }: { tab: Tab }) {
   const Icon = tab.icon
+  const { pathname } = useLocation()
+  const current = pathname === tab.to || pathname.startsWith(`${tab.to}/`)
   return (
     <NavLink
       to={tab.to}
       replace
-      onClick={() => haptic.tick()}
+      onClick={(e) => {
+        // Tapping the tab you're on scrolls it back to the top, as on iOS.
+        if (current && !e.metaKey && !e.ctrlKey) {
+          e.preventDefault()
+          window.scrollTo({ top: 0, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+          return
+        }
+        haptic.tick()
+      }}
       onPointerDown={tab.onPrefetch}
       onMouseEnter={tab.onPrefetch}
       onFocus={tab.onPrefetch}
       className={({ isActive }) =>
         cx(
-          'relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-full text-tab transition-[color,transform] duration-200 active:scale-[0.94] motion-reduce:active:scale-100',
+          'relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-full text-tab transition-[color,transform] duration-200 pressed:scale-[0.94] motion-reduce:pressed:scale-100',
           isActive
             ? 'font-semibold text-accent group-not-data-[pill=ready]:bg-[color-mix(in_srgb,var(--accent)_14%,transparent)]'
             : 'text-muted',
@@ -142,7 +153,7 @@ export function AddButton({ onClick, onPrefetch }: { onClick: () => void; onPref
         className={cx(
           'flex size-11 items-center justify-center rounded-full bg-accent text-on-accent',
           'shadow-[inset_0_1.5px_0_rgba(255,255,255,.4),0_6px_14px_-6px_color-mix(in_srgb,var(--accent)_70%,transparent)]',
-          'transition-transform duration-[120ms] ease-out active:scale-[0.94] active:bg-accent-pressed motion-reduce:active:scale-100',
+          'transition-transform duration-[120ms] ease-out pressed:scale-[0.94] pressed:bg-accent-pressed motion-reduce:pressed:scale-100',
         )}
       >
         <Plus size={22} strokeWidth={2.25} aria-hidden />

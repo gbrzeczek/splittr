@@ -1,6 +1,6 @@
 import { Users } from 'lucide-react'
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, Navigate, Route, Routes, useParams, useSearchParams } from '../../lib/router'
+import { Activity, lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Link, Navigate, useParams, useSearchParams } from '../../lib/router'
 import { LaunchShell } from '../../components/LaunchShell'
 import { AvatarStack, EmptyState, NavBar, PullToSync, TabBar, cx, groupTabs, useToast } from '../../components/ui'
 import { prefetchGroup } from '../../db/cache'
@@ -10,6 +10,9 @@ import { groupSubtitle } from '../../lib/dates'
 import { userLocale } from '../../lib/locale'
 import { scheduleIdle } from '../../lib/preload'
 import { isInViewTransition } from '../../lib/viewTransition'
+import { animate, prefersReducedMotion } from '../../lib/platform'
+import { takeSharedReceipt } from '../../lib/sharedReceipt'
+import { clearDraft, loadDraft } from '../expenses/draftStore'
 import { BalancesTab } from '../expenses/BalancesTab'
 import { ExpensesTab } from '../expenses/ExpensesTab'
 import type { ScannedReceipt } from '../receipts/scan'
@@ -62,24 +65,71 @@ export function GroupScreen() {
 }
 
 const TAB_ORDER = ['expenses', 'balances', 'charts', 'more'] as const
+type TabKey = (typeof TAB_ORDER)[number]
+const isTab = (t: string): t is TabKey => (TAB_ORDER as readonly string[]).includes(t)
+
+interface SheetState {
+  editing: Expense | null
+  scan?: ScannedReceipt | null
+  onSaved?: () => void
+  /** A photo shared into the app from another app's share sheet. */
+  shared?: Blob | null
+}
 
 function GroupView({ detail }: { detail: GroupDetail }) {
   const { group, active } = detail
+  const { db } = useData()
   const photoUrl = useGroupPhoto(group)
   const { '*': splat = '' } = useParams()
   const rawTab = splat.split('/')[0] || 'expenses'
   const tabKey = rawTab === 'activity' ? 'more' : rawTab
   // Skip the fallback CSS mount animation when this screen arrived via a View Transition.
   const [fromVT] = useState(() => isInViewTransition())
-  const [tabAnim, setTabAnim] = useState<'none' | 'screen' | 'next' | 'prev' | 'tab'>(() => (fromVT ? 'none' : 'screen'))
-  const prevTab = useRef(tabKey)
-  if (prevTab.current !== tabKey) {
-    const fromIdx = TAB_ORDER.indexOf(prevTab.current as (typeof TAB_ORDER)[number])
-    const toIdx = TAB_ORDER.indexOf(tabKey as (typeof TAB_ORDER)[number])
-    prevTab.current = tabKey
-    const nextAnim = fromIdx >= 0 && toIdx >= 0 && fromIdx !== toIdx ? (toIdx > fromIdx ? 'next' : 'prev') : 'tab'
-    if (tabAnim !== nextAnim) setTabAnim(nextAnim)
-  }
+
+  // Tabs stay alive once visited (native tab bars keep each tab's state):
+  // <Activity> hides the others, keeping Charts filters, open sections, etc.
+  const [visited, setVisited] = useState<ReadonlySet<TabKey>>(() => new Set(isTab(tabKey) ? [tabKey] : []))
+  if (isTab(tabKey) && !visited.has(tabKey)) setVisited(new Set([...visited, tabKey]))
+
+  // Each tab remembers its own scroll position; switching restores it.
+  const tabScroll = useRef<Partial<Record<TabKey, number>>>({})
+  const tabEls = useRef<Partial<Record<TabKey, HTMLDivElement | null>>>({})
+  const shownTab = useRef(tabKey)
+  useEffect(() => {
+    let frame = 0
+    const onScroll = () => {
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        if (document.documentElement.dataset.frozen !== undefined) return
+        if (isTab(shownTab.current)) tabScroll.current[shownTab.current] = window.scrollY
+      })
+    }
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', onScroll)
+    }
+  }, [])
+  useLayoutEffect(() => {
+    const prev = shownTab.current
+    shownTab.current = tabKey
+    if (prev === tabKey || !isTab(tabKey)) return
+    window.scrollTo(0, tabScroll.current[tabKey] ?? 0)
+    const el = tabEls.current[tabKey]
+    if (!el || prefersReducedMotion()) return
+    const fromIdx = TAB_ORDER.indexOf(prev as TabKey)
+    const toIdx = TAB_ORDER.indexOf(tabKey)
+    const dx = fromIdx >= 0 ? (toIdx > fromIdx ? 14 : -14) : 0
+    animate(
+      el,
+      [
+        { opacity: 0, transform: dx ? `translate3d(${dx}px, 0, 0)` : 'translate3d(0, 4px, 0)' },
+        { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+      ],
+      { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' },
+    )
+  }, [tabKey])
 
   // Warm the editor, More and Charts chunks once the main feed has settled.
   useEffect(
@@ -96,9 +146,37 @@ function GroupView({ detail }: { detail: GroupDetail }) {
   )
 
   // The expense sheet: closed, adding (null) or editing an expense (with optional OCR result).
-  const [sheet, setSheet] = useState<{ editing: Expense | null; scan?: ScannedReceipt | null; onSaved?: () => void } | null>(null)
-  const lastSheetRef = useRef<{ editing: Expense | null; scan?: ScannedReceipt | null; onSaved?: () => void } | null>(null)
+  const [sheet, setSheet] = useState<SheetState | null>(null)
+  const lastSheetRef = useRef<SheetState | null>(null)
   if (sheet) lastSheetRef.current = sheet
+
+  // Reopen an expense left open when iOS evicted the app, or take a photo
+  // shared from another app into Quick Add.
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const shared = await takeSharedReceipt()
+      if (cancelled) return
+      if (shared) {
+        clearDraft()
+        setSheet({ editing: null, shared })
+        return
+      }
+      const stored = loadDraft(group.id)
+      if (!stored) return
+      if (!stored.editingId) {
+        setSheet((cur) => cur ?? { editing: null })
+        return
+      }
+      const x = await db.expenses.get(stored.editingId)
+      if (cancelled) return
+      if (x && x.deleted_at === null) setSheet((cur) => cur ?? { editing: x })
+      else clearDraft()
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [db, group.id])
 
   // Support deep-linking straight into Quick Add (e.g. from Groups context menu "Add expense").
   const [params, setParams] = useSearchParams()
@@ -122,6 +200,28 @@ function GroupView({ detail }: { detail: GroupDetail }) {
       ),
     [base],
   )
+
+  const renderTab = (t: TabKey): ReactNode => {
+    switch (t) {
+      case 'expenses':
+        return <ExpensesTab detail={detail} editorOpen={sheet !== null} onEdit={(x, scan, onSaved) => setSheet({ editing: x, scan, onSaved })} />
+      case 'balances':
+        return <BalancesTab detail={detail} />
+      case 'charts':
+        return (
+          <Suspense>
+            <GroupCharts detail={detail} />
+          </Suspense>
+        )
+      case 'more':
+        return (
+          <Suspense>
+            <GroupMoreTab detail={detail} openActivity={rawTab === 'activity'} />
+          </Suspense>
+        )
+    }
+  }
+
   return (
     <main className="mx-auto min-h-dvh w-full max-w-2xl pb-tabbar">
       <PullToSync />
@@ -148,38 +248,19 @@ function GroupView({ detail }: { detail: GroupDetail }) {
           </>
         }
       />
-      <div
-        key={tabKey}
-        className={
-          tabAnim === 'none'
-            ? undefined
-            : tabAnim === 'screen'
-              ? 'animate-screen-in'
-              : tabAnim === 'next'
-                ? 'animate-tab-next'
-                : tabAnim === 'prev'
-                  ? 'animate-tab-prev'
-                  : 'animate-tab-in'
-        }
-      >
-        <Routes>
-          <Route index element={<Navigate to="expenses" replace />} />
-          <Route
-            path="expenses"
-            element={
-              <ExpensesTab
-                detail={detail}
-                editorOpen={sheet !== null}
-                onEdit={(x, scan, onSaved) => setSheet({ editing: x, scan, onSaved })}
-              />
-            }
-          />
-          <Route path="balances" element={<BalancesTab detail={detail} />} />
-          <Route path="charts" element={<Suspense><GroupCharts detail={detail} /></Suspense>} />
-          <Route path="more" element={<Suspense><GroupMoreTab detail={detail} /></Suspense>} />
-          <Route path="activity" element={<Suspense><GroupMoreTab detail={detail} openActivity /></Suspense>} />
-          <Route path="*" element={<Navigate to="expenses" replace />} />
-        </Routes>
+      {splat === '' ? <Navigate to="expenses" replace /> : !isTab(tabKey) && <Navigate to="expenses" replace />}
+      <div data-ptr className={fromVT ? undefined : 'animate-screen-in'}>
+        {TAB_ORDER.filter((t) => visited.has(t)).map((t) => (
+          <Activity key={t} mode={t === tabKey ? 'visible' : 'hidden'}>
+            <div
+              ref={(el) => {
+                tabEls.current[t] = el
+              }}
+            >
+              {renderTab(t)}
+            </div>
+          </Activity>
+        ))}
       </div>
       <TabBar tabs={tabs} onAdd={() => setSheet({ editing: null })} onAddPrefetch={() => void loadExpenseSheet()} />
       {lastSheetRef.current !== null && (
@@ -191,6 +272,7 @@ function GroupView({ detail }: { detail: GroupDetail }) {
             detail={detail}
             editing={(sheet ?? lastSheetRef.current).editing}
             initialScan={(sheet ?? lastSheetRef.current).scan ?? null}
+            sharedPhoto={(sheet ?? lastSheetRef.current).shared ?? null}
           />
         </Suspense>
       )}
@@ -236,7 +318,7 @@ function GroupPhotoButton({ group, url }: { group: Group; url: string | null }) 
         }}
         className={cx('shrink-0 rounded-md transition-opacity', busy && 'opacity-50')}
       >
-        <GroupImage id={group.id} url={url} size={48} />
+        <GroupImage id={group.id} url={url} size={48} morph="header" />
       </button>
     </>
   )

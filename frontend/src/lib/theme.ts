@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { setThemeColor } from './themeColor'
 
 // Appearance override (DESIGN.md §2.5): stored per device, applied as
 // data-theme on <html>. An inline script in index.html applies it before first paint.
@@ -24,8 +25,8 @@ function apply(choice: ThemeChoice) {
   const metas = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')
   metas.forEach((m) => {
     const isDarkMeta = m.media.includes('dark')
-    if (choice === 'system') m.content = isDarkMeta ? '#000000' : '#F2F2F7'
-    else m.content = choice === 'dark' ? '#000000' : '#F2F2F7'
+    if (choice === 'system') setThemeColor(m, isDarkMeta ? '#000000' : '#F2F2F7')
+    else setThemeColor(m, choice === 'dark' ? '#000000' : '#F2F2F7')
   })
 }
 

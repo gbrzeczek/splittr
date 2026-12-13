@@ -13,3 +13,28 @@ it('detects iOS Safari only', () => {
   expect(isIOSSafari(iphoneChrome, 5)).toBe(false)
   expect(isIOSSafari(android, 5)).toBe(false)
 })
+
+it('uses the iOS switch haptic when the Vibration API is missing', async () => {
+  const { vi } = await import('vitest')
+  vi.resetModules()
+  const nav = navigator as Navigator & { vibrate?: unknown }
+  const savedVibrate = nav.vibrate
+  Object.defineProperty(navigator, 'vibrate', { value: undefined, configurable: true })
+  Object.defineProperty(navigator, 'userAgent', { value: iphoneSafari, configurable: true })
+  const savedMatch = window.matchMedia
+  window.matchMedia = ((q: string) => ({ matches: q.includes('coarse'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
+  const clicks: string[] = []
+  const spy = vi.spyOn(HTMLLabelElement.prototype, 'click').mockImplementation(function (this: HTMLLabelElement) {
+    clicks.push(this.querySelector('input')?.getAttribute('switch') ?? 'none')
+  })
+  try {
+    const { haptic } = await import('./platform')
+    haptic.tap()
+    expect(clicks).toEqual([''])
+    expect(document.head.querySelector('label')).toBeNull()
+  } finally {
+    spy.mockRestore()
+    window.matchMedia = savedMatch
+    Object.defineProperty(navigator, 'vibrate', { value: savedVibrate, configurable: true })
+  }
+})

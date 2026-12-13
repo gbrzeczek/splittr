@@ -10,7 +10,9 @@ import {
   type ReactNode,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { useCloseWatcher } from '../../lib/closeWatcher'
 import { haptic, prefersReducedMotion } from '../../lib/platform'
+import { dimChrome } from '../../lib/themeColor'
 import { cx } from './cx'
 
 const PRESS_HINT_MS = 90
@@ -68,6 +70,7 @@ export function ContextMenuTrigger({
   const wrapperRef = useRef<HTMLDivElement>(null)
   const scrimRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const previewRef = useRef<HTMLDivElement>(null)
   const itemElsRef = useRef<Map<string, HTMLButtonElement>>(new Map())
 
   const [menu, setMenu] = useState<MenuState | null>(null)
@@ -128,9 +131,11 @@ export function ContextMenuTrigger({
     if (!menu) return
     activeMenus++
     armSelectGuard()
+    dimChrome(true)
     return () => {
       activeMenus = Math.max(0, activeMenus - 1)
       releaseSelectGuard()
+      dimChrome(false)
     }
   }, [menu, armSelectGuard, releaseSelectGuard])
 
@@ -185,6 +190,9 @@ export function ContextMenuTrigger({
     [closeMenu],
   )
 
+  // Android Back closes the menu.
+  useCloseWatcher(menu !== null, () => closeMenu(true))
+
   // Position on Frame 0 while invisible (allowing WebKit to upload the GPU
   // texture), then run a clean 2-stop compositor transition on Frame 1.
   const menuAnchor = menu?.anchor ?? null
@@ -220,6 +228,28 @@ export function ContextMenuTrigger({
     if (scrim) {
       scrim.style.transition = 'none'
       scrim.style.opacity = '0'
+    }
+
+    // The pressed row lifts above the blurred screen as a live-looking copy
+    // (UIContextMenu's preview); skipped for rows too tall or off screen.
+    const preview = previewRef.current
+    const source = wrapperRef.current
+    if (preview && source) {
+      const show = menuAnchor.height > 0 && menuAnchor.height < vh * 0.4 && menuAnchor.top >= 0 && menuAnchor.bottom <= vh
+      preview.style.display = show ? '' : 'none'
+      if (show) {
+        const copy = source.cloneNode(true) as HTMLElement
+        copy.className = 'no-callout'
+        copy.removeAttribute('style')
+        copy.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'))
+        copy.querySelectorAll('[data-pressed]').forEach((n) => n.removeAttribute('data-pressed'))
+        copy.setAttribute('inert', '')
+        preview.replaceChildren(copy)
+        preview.style.left = `${menuAnchor.left}px`
+        preview.style.top = `${menuAnchor.top}px`
+        preview.style.width = `${menuAnchor.width}px`
+        preview.style.height = `${menuAnchor.height}px`
+      }
     }
 
     const raf = window.requestAnimationFrame(() => {
@@ -387,8 +417,8 @@ export function ContextMenuTrigger({
       className={cx(
         'flex min-h-11 w-full items-center gap-3 px-4 py-2.5 text-left text-body-strong transition-colors duration-100 disabled:opacity-40',
         item.destructive
-          ? 'text-negative active:bg-negative-soft data-[hovered=true]:bg-negative-soft'
-          : 'text-fg active:bg-surface-2 data-[hovered=true]:bg-surface-2',
+          ? 'text-negative pressed:bg-negative-soft data-[hovered=true]:bg-negative-soft'
+          : 'text-fg pressed:bg-surface-2 data-[hovered=true]:bg-surface-2',
       )}
     >
       {item.icon && <span className={cx('shrink-0', item.destructive ? 'text-negative' : 'text-muted')}>{item.icon}</span>}
@@ -425,7 +455,13 @@ export function ContextMenuTrigger({
               ref={scrimRef}
               aria-hidden
               onClick={() => closeMenu(false)}
-              className="fixed inset-0 bg-scrim will-change-[opacity]"
+              className="backdrop-soft fixed inset-0 bg-scrim will-change-[opacity]"
+            />
+            <div
+              ref={previewRef}
+              aria-hidden
+              onClick={() => closeMenu(false)}
+              className="animate-preview-lift fixed overflow-hidden rounded-lg bg-surface shadow-popover"
             />
             <div
               ref={menuRef}

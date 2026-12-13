@@ -54,6 +54,10 @@
   --bottom-edge: max(12px, calc(env(safe-area-inset-bottom) - 12px));
   --tabbar-bottom: var(--bottom-edge);
   --sheet-bottom: max(16px, var(--bottom-edge));
+  /* Gap above a full-height sheet: room for the receded screen on phones. */
+  --sheet-top: 12px;
+  /* One design pixel of type; follows Dynamic Type on iOS (index.css). */
+  --u: 0.0625rem;
 
   color-scheme: light;
 }
@@ -128,4 +132,10 @@
   --cat-shopping: #da77f2;
   --cat-other: #adb5bd;
   color-scheme: dark;
+}
+
+@media (max-width: 639px) {
+  :root {
+    --sheet-top: calc(env(safe-area-inset-top) + 22px);
+  }
 }

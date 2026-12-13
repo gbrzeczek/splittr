@@ -72,11 +72,14 @@ All of these are computed on the device from the local ledger (`frontend/src/fea
   - Supported on Android and installed iOS 16.4+ PWAs via VAPID Web Push (iOS Safari tabs have no push; Account explains to add Splittr to the Home Screen).
   - Enabled by default (opt-out): after signing in, Groups shows a card offering notifications (only where push works, the server has keys and the browser hasn't been asked). The browser's permission prompt appears only after its **Turn on** (inside that tap, as iOS/Chrome require), so people know what they're allowing; **Not now** hides the card on that device. Whenever permission is granted the device subscribes and re-registers on every start, unless notifications were turned off on that device (**Account → Notifications**, stored per device). **More → Notifications** mutes one group for the account (`push_muted` in `member_prefs`, synced offline, private).
   - Alerts other active members (never the author, nor muted members) to new and edited expenses (including recurring occurrences, from "Splittr") and recorded payments. The encrypted payload carries data (group, actor, title, amount and the recipient's own share), which the service worker words and formats in the device's locale; tapping opens the group.
+  - The app icon badge (Badging API) counts delivered notifications; opening the app clears the badge and the delivered notifications. Android shows a monochrome badge glyph (`icons/badge-96.png`).
   - Subscriptions are stored per session (`push_subscriptions`), so signing out, session rotation or expiry stops a device's pushes. Only `https` endpoints of known push services are accepted (`*.googleapis.com`, `*.push.apple.com`, `*.push.services.mozilla.com`, `*.notify.windows.com`), so the server can't be steered to other hosts. Endpoints that answer `404`/`410` are deleted.
   - Delivery runs in one background goroutine fed by a 64-event queue (dropped when full; the data still syncs). Cleanly disabled when `VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY` are not set: `GET /api/push/config` answers `{ "enabled": false }` and the app shows notifications as unavailable.
 - **Installable PWA polish:**
   - Manifest, icons, offline app shell, safe-area inset handling for notched mobile screens.
   - Dismissible **iOS Safari "Add to Home Screen"** install helper banner (since iOS does not fire `beforeinstallprompt`).
+  - **Resume where you left off:** iOS evicts backgrounded home-screen apps, and a relaunch opens `start_url`. The last app screen (group, tab, scroll) is remembered per device (`splittr.lastRoute`) and a standalone launch at `/` within 6 hours resumes it; the open expense editor is saved on every change (`splittr.expenseDraft`, form only, not photos) and reopens. Deep links, auth, invite and guest screens are never resumed.
+  - **Manifest integration:** an *Add expense* shortcut (`/?quick-add=1`, Quick Add in the last group), `launch_handler: navigate-existing`, and an Android **share target**: sharing a photo to Splittr POSTs it to `/share-target`, which the service worker parks in Cache Storage and hands to Quick Add (attached, and scanned when OCR is on) in the last group, or in the next group opened. Nothing reaches the server until the expense is saved.
 
 ### 1.6 Receipt Scanning (Extra — Zero Python/FastAPI)
 - Separate flow: snap or select a receipt photo via **Scan receipt** (in the Quick Add header or Items split mode) → OCR extracts merchant title, date, currency, line items + prices + quantities + tax/tip/discount → interactive checklist (`frontend/src/features/expenses/SplitSection.tsx`) where each line item shows member **avatar chips** (tap to toggle participation, hold / right-click / Shift+Enter to open the quantity stepper for `2× Beer`, plus an *All* toggle and live per-person preview).
@@ -133,7 +136,7 @@ splittr/
 │   │   ├── components/            # ui/ design-system components, iOS install helper
 │   │   ├── lib/                   # API client, money formatting, theme, locale helpers
 │   │   ├── styles/                # tokens.css (DESIGN.md tokens) + Tailwind theme
-│   │   └── sw.ts                  # Workbox service worker + Push event handler
+│   │   └── sw.ts                  # Workbox service worker, Push handler, app badge, share target
 │   └── package.json
 ├── shared/
 │   └── ledger_vectors.json        # Golden test vectors run by both `go test` and `vitest`

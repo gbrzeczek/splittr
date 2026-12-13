@@ -20,7 +20,8 @@ describe('NavBar', () => {
 
     const header = container.querySelector('header')!
     expect(header.className).toContain('fixed')
-    expect(header.className).toContain('opacity-0')
+    expect(header.className).toContain('pointer-events-none')
+    expect(header.getAttribute('aria-hidden')).toBe('true')
   })
 
   it('uses a fixed safe-padded top bar when a back link is present', () => {

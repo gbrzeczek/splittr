@@ -2,7 +2,9 @@
 
 BIN := backend/bin/splittr
 
-.PHONY: help install dev-api dev-web test test-go test-web typecheck build sqlc vet clean
+TAILNET_HOST = $(shell tailscale status --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null)
+
+.PHONY: help install dev-api dev-web dev-phone test test-go test-web typecheck build sqlc vet clean
 
 help: ## Show this help
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-10s %s\n", $$1, $$2}'
@@ -16,6 +18,13 @@ dev-api: ## Run the Go API on :8080 (Vite on :5173 proxies /api to it)
 
 dev-web: ## Run the Vite dev server on :5173
 	cd frontend && npm run dev
+
+dev-phone: ## Build the PWA and serve it over HTTPS on your tailnet (open it on your phone)
+	@test -n "$(TAILNET_HOST)" || { echo "Tailscale isn't running on this machine."; exit 1; }
+	cd frontend && npm run build
+	tailscale serve --bg 8080
+	@echo "Open https://$(TAILNET_HOST) on your phone (Tailscale on), then Share > Add to Home Screen."
+	cd backend && SPLITTR_ADDR=127.0.0.1:8080 SPLITTR_BASE_URL=https://$(TAILNET_HOST) SPLITTR_WEB_DIR=../frontend/dist go run ./cmd/splittr
 
 test: test-go test-web ## Run all tests (including ledger parity vectors)
 

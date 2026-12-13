@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ChevronLeft, Repeat } from 'lucide-react'
+import { Repeat } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Amount, Button, ListGroup, ListRow, Sheet, useToast } from '../../components/ui'
 import { useData } from '../../db/DataProvider'
@@ -36,17 +36,18 @@ export function CategoriesSheet({ open, onClose, groupId }: { open: boolean; onC
   const editingHasChildren = editing && editing !== 'new' ? live.some((c) => c.parent_id === editing.id) : false
 
   return (
-    <Sheet open={open} onClose={onClose} title={editing ? (editing === 'new' ? 'New category' : 'Edit category') : 'Categories'} detent="large">
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title={editing ? (editing === 'new' ? 'New category' : 'Edit category') : 'Categories'}
+      detent="large"
+      onBack={editing ? () => setEditing(null) : undefined}
+      backLabel="Categories"
+      panelKey={editing ? 'edit' : 'list'}
+      panelDepth={editing ? 1 : 0}
+    >
       {editing ? (
         <div className="flex flex-col gap-3">
-          <button
-            type="button"
-            className="-ml-2 flex min-h-11 items-center self-start pr-2 text-body text-link"
-            onClick={() => setEditing(null)}
-          >
-            <ChevronLeft size={24} strokeWidth={1.75} aria-hidden />
-            Categories
-          </button>
           <CategoryForm
             key={editing === 'new' ? 'new' : editing.id}
             initial={editing === 'new' ? null : editing}

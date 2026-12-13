@@ -6,7 +6,7 @@ import { userLocale } from '../../lib/locale'
 import { haptic } from '../../lib/platform'
 
 const keyCls =
-  'press flex h-13 items-center justify-center rounded-md bg-surface-2 text-key text-fg select-none touch-manipulation transition-[transform,background-color] duration-[100ms] active:scale-[0.95] active:bg-[color-mix(in_srgb,var(--text)_10%,var(--surface-2))] motion-reduce:active:scale-100'
+  'press flex h-13 items-center justify-center rounded-md bg-surface-2 text-key text-fg select-none touch-manipulation transition-[transform,background-color] duration-[100ms] pressed:scale-[0.95] pressed:bg-[color-mix(in_srgb,var(--text)_10%,var(--surface-2))] motion-reduce:pressed:scale-100'
 
 /**
  * Quick Add keypad (DESIGN.md §7.13): 4×3 keys, the decimal key follows the
@@ -45,7 +45,7 @@ export function Keypad({ currency, onKey }: { currency: string; onKey: (key: str
 
   const sep = decimalSeparator(userLocale())
   return (
-    <div className="grid grid-cols-3 gap-2" role="group" aria-label="Amount keypad">
+    <div data-press-instant className="grid grid-cols-3 gap-2" role="group" aria-label="Amount keypad">
       {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (
         <button
           key={d}

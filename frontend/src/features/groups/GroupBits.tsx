@@ -8,9 +8,9 @@ import { useGroupPhoto } from './photo'
 export { GroupImage, NetBalancePill, SyncIndicator, type GroupImageSize }
 
 /** GroupImage for a synced group (photo from the local cache). */
-export function GroupAvatar({ group, size = 40 }: { group: Group; size?: GroupImageSize }) {
+export function GroupAvatar({ group, size = 40, morph }: { group: Group; size?: GroupImageSize; morph?: 'row' | 'header' }) {
   const url = useGroupPhoto(group)
-  return <GroupImage id={group.id} url={url} size={size} />
+  return <GroupImage id={group.id} url={url} size={size} morph={morph} />
 }
 
 /** A member's balances in a group (per currency), live from the local ledger. */

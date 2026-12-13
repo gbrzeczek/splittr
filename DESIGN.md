@@ -92,6 +92,7 @@ Category colors are decorative. Category names are always shown as text next to 
 - Override: **More → Appearance → System / Light / Dark** (also in Account), stored per device in `localStorage` (`splittr.theme`) and applied as `data-theme="light|dark"` on `<html>` (alongside `<meta name="theme-color">`) before first paint by a tiny inline script in `<head>`. The Content Security Policy authorizes it by exact SHA-256 hash rather than `'unsafe-inline'`, avoiding a parser-blocking external script fetch on cold open.
 - Set `<meta name="theme-color">` for both schemes (`#F2F2F7` light, `#000000` dark) and `color-scheme: light dark`.
 - iOS standalone: `apple-mobile-web-app-status-bar-style` = `default` (keeps status-bar text readable in both themes).
+- While a sheet, context menu or the Groups `+` menu dims the screen, `theme-color` dims with it (the color mixed 40% toward black: `#F2F2F7` → `#919194`; black stays black), so the status bar doesn't stay a bright strip above the scrim (`lib/themeColor.ts`).
 
 ---
 
@@ -118,7 +119,8 @@ Category colors are decorative. Category names are always shown as text next to 
 | `label` | 13 / 18 | 400 | 0, sentence case | Section headers and small field labels ("Spent by me", day headers), always `--text-muted` |
 | `tab` | 10 / 12 | 500 (600 active) | 0 | Tab bar labels |
 
-- Sizes are in `rem` (base 16px) so browser zoom and text scaling work. Layouts must survive 200% text without clipping amounts.
+- Sizes are design pixels of type (`--u`, 1/16 rem) so browser zoom and text scaling work. Layouts must survive 200% text without clipping amounts.
+- **Dynamic Type:** on iPhone and iPad (`@supports (font: -apple-system-body) and (-webkit-touch-callout: none)`), `html` takes `font: -apple-system-body`, `--u` becomes 1/17 of it (17px is the system default), and Tailwind spacing is pinned to 4px. The type scale then follows the system text size setting like native apps, while spacing stays put. Text inputs never drop below 16px.
 - **Amount anatomy:** the currency symbol, major part and minor-unit part render at full size and full opacity in tabular figures (e.g. €412.80). For 0-decimal currencies (JPY, KRW) there is no minor part.
 - Never truncate an amount. Truncate the row title instead.
 
@@ -187,6 +189,7 @@ The tab bar is a floating capsule with five slots: **Expenses · Balances · [ +
 - **Grid:** `1fr 1fr 56px 1fr 1fr`. Tabs are icon (20px) over label (`tab` style).
 - **Active tab:** a sliding liquid-glass capsule pill behind the tab (`glass-pill`: an `--accent` tint from 10% to 20% top-to-bottom under a soft top glow, a light `backdrop-filter: blur(6px) saturate(2) brightness(1.06)`, a `--glass-edge` rim, a `--glass-hi` top highlight, an accent-tinted lift shadow, and the same 115° specular sheen; it falls back to a flat `--accent` 14% fill under the fallbacks below), gliding across slots with spring easing (no slide under reduced motion). The icon and label turn `--accent`, weight 600. Switching tabs animates content directionally (left/right matching tab order).
 - **Inactive tabs:** `--text-muted`.
+- **Tab state:** each tab stays alive once visited (React `<Activity>`), so its scroll position, Charts filters and open sections survive switching. Tapping the tab you're on scrolls it smoothly to the top.
 - **Glass recipe:**
   ```css
   background: linear-gradient(180deg,
@@ -214,10 +217,14 @@ The tab bar is a floating capsule with five slots: **Expenses · Balances · [ +
 ### 6.3 Top navigation
 
 - **Large title** (`title-large`) under a fixed compact bar holding the back link ("‹ Groups", `--accent`) and trailing actions (member avatar stack, sync indicator). Tapping the member avatar stack opens the More tab scrolled to Members. Inside a group (and in Guest View), the group's miniature — either its custom photo or its deterministic geometric quilt — sits as a 48px rounded-square (`--r-md`) beside the large title and a 24px (`--r-sm`) beside the collapsed inline title. Inside a group, tapping the 48px miniature opens the photo picker to add or change the group photo (online only; removing it stays in Group settings). On root screens without a back link (Groups, Guest View), trailing actions sit inline with the large title and move into the collapsed glass bar on scroll.
-- **Collapsing:** on scroll, the large title collapses into a centred inline `headline` title in the fixed compact bar, which switches to the glass recipe, square-edged and full width with a bottom hairline.
-- **History matches the back link:** switching tabs and opening Members replace the current history entry instead of adding one. The back link steps back when the group list is the entry underneath, and otherwise replaces the current entry. Opening a group or Account directly, from the home screen or a notification, puts the group list underneath it. This way the iOS edge swipe and browser Back go to Groups and stop there. On browsers supporting the **View Transitions API** (when motion is allowed), programmatic `Groups ↔ Group / Account` navigation uses a native iOS-style horizontal push/pop transition; native edge-swipe `popstate` stays untouched.
-- **Pull-to-sync:** pulling down at the top of Groups or a Group screen reveals a floating glass sync pill with rubber-band resistance and haptic detent, triggering an immediate sync pull and briefly confirming "Up to date" (or "Offline").
-- **Long-press context menus:** touch-and-holding (or right-clicking / `Shift+F10`) a group row, expense/payment row, or member row in Balances blooms a floating popover menu (`--surface`, `shadow-popover`, spring bloom) supporting both hold → release → tap and hold → drag → release, keeping surfaces quiet at rest while exposing quick actions (Add expense, Mute/Unmute, Edit, Duplicate, Record payment, Copy payment handle, Leave/Delete).
+- **Collapsing:** scroll-linked, like UINavigationBar: as the large title slides under the bar, the bar's glass background (square-edged, full width, bottom hairline) and the centred inline `headline` title fade in proportionally, over the last 32px before the title is fully covered.
+- **History matches the back link:** switching tabs and opening Members replace the current history entry instead of adding one. The back link steps back when the group list is the entry underneath, and otherwise replaces the current entry. Opening a group or Account directly, from the home screen or a notification, puts the group list underneath it. This way the edge swipe and browser Back go to Groups and stop there. On browsers supporting the **View Transitions API** (when motion is allowed; not in iOS Safari tabs, where WebKit leaves the area behind the bottom toolbar blank during the transition, so those use the CSS slide-in), programmatic `Groups ↔ Group / Account` navigation uses a native iOS-style horizontal push/pop transition, and the group miniature morphs between its list row and the 48px header image (`view-transition-name: group-mini`).
+- **Navigation stack:** Groups stays mounted (hidden by `<Activity>`) underneath Group and Account, so going back is instant and keeps its state.
+- **Scroll memory:** a pushed screen starts at the top; going back restores where that screen was; a cold launch resumes the last position (SPEC §1.5). Scroll positions are kept per history entry.
+- **Interactive back swipe (installed iOS app):** the system's own swipe is a screenshot cross-fade, so touches starting within 20px of the left edge are claimed (taps there are re-dispatched as clicks) and drive Splittr's own swipe: the screen follows the finger with a soft left shadow, Groups slides in underneath from −30% with a 10% dim that lifts, and releasing past 40% of the width (or a flick) commits. Disabled while a sheet or context menu is open. Safari tabs and Android keep the system gesture.
+- **Android Back / Esc** closes the topmost sheet, sheet panel, context menu or `+` menu before leaving the screen (`CloseWatcher`).
+- **Pull-to-sync:** pulling down at the top of Groups or a Group screen pulls the content down with rubber-band resistance (the large title stretches up to ~10%), reveals a floating glass sync pill with a haptic detent, triggers an immediate sync pull and briefly confirms "Up to date" (or "Offline").
+- **Long-press context menus:** touch-and-holding (or right-clicking / `Shift+F10`) a group row, expense/payment row, or member row in Balances blurs the screen behind the scrim, lifts a copy of the row in place (`--surface`, `--r-lg`, popover shadow, scale 1.03 spring) and blooms a floating popover menu (`--surface`, `shadow-popover`, spring bloom) beside it, supporting both hold → release → tap and hold → drag → release, keeping surfaces quiet at rest while exposing quick actions (Add expense, Mute/Unmute, Edit, Duplicate, Record payment, Copy payment handle, Leave/Delete). Rows taller than 40% of the screen skip the lifted copy.
 - **Trip subtitle** under the large title, in `subhead` muted: "Trip · Jun 12–18 · Day 3 of 7".
 
 ### 6.4 App structure
@@ -248,6 +255,7 @@ All buttons are capsules (`--r-full`) and use the `body-strong` label style. The
 
 **States:**
 - Pressed: darker fill (`--accent-pressed`, or 8% `--text` overlay on soft fills) and scale 0.97 over 120ms.
+- **Touch press timing:** on touch screens the pressed state waits 70ms and is cancelled when the finger moves 10px or the page scrolls, so scrolling never flashes the row under the finger; a quick tap still flashes it for 110ms. Controls that never scroll (keypad, tab bar, Groups `+`) highlight instantly (`data-press-instant`). Components style it with the `pressed:` variant (`lib/press.ts` sets `data-pressed`), never `active:`.
 - Disabled: 40% opacity, not focusable.
 - Focus-visible: 2px `--accent` outline with 2px offset.
 
@@ -275,6 +283,9 @@ Used for mutually exclusive modes: **Evenly / Exact / Percent / Shares / Items**
 - **Error:** 2px `--negative` ring plus a `caption` message below in `--negative` that says what to fix.
 - **Labels:** sit above the field in `subhead` / 600. Never use placeholder-only labels except for the Quick Add title field ("What was it for?").
 - **Font size:** 16px minimum on text inputs, so iOS doesn't zoom on focus.
+- **Selects** keep the system picker (the most native choice on each platform) and show a trailing `chevrons-up-down` icon in `--text-muted` so they read as pickers.
+- **Tint:** the caret and native controls (checkboxes, date pickers) use `--accent` (`caret-color`, `accent-color`).
+- Title fields capitalize sentences and set `enterkeyhint`.
 
 ### 7.5 Cards & list groups
 
@@ -369,7 +380,9 @@ A **Payment details** group on Account lists my handles (`wallet` icon, label, v
 ### 7.12 Bottom sheets
 
 - **Shape:** `--surface` with `--r-xl` top corners, a 36×5 grabber in `--border`, and `--scrim` behind.
-- **Detents:** medium (≈ 60%) and large (full height minus 12px). Drag down from the grabber/header or pull down from the top of the sheet body (with dynamic scrim fade, gentle upward rubber-band resistance, and velocity-matched slide-out exit), or tap the scrim to dismiss; page scrolling is locked behind open sheets. If the form has unsaved input, dismissing asks inside the sheet ("Discard expense?").
+- **Detents:** medium (fits its content, up to 85%) and large (full height minus `--sheet-top`: 12px, or the top safe area + 22px on phones). A medium sheet whose content overflows can be pulled up from its grabber/header or body to large (live height tracking, commits past 56px or with a flick); from there a slower drag down steps back to medium and a hard flick dismisses. Drag down from the grabber/header or pull down from the top of the sheet body (with dynamic scrim fade, gentle upward rubber-band resistance, and velocity-matched slide-out exit); a scroll that reaches the top of the body and keeps pulling turns into the dismiss drag. Tap the scrim, press Esc, or use Android Back to dismiss; page scrolling is locked behind open sheets. If the form has unsaved input, dismissing asks inside the sheet ("Discard expense?").
+- **Receding screen (phones):** while a large sheet is open, the screen behind it shrinks to leave 16px each side, slides down to the top safe area + 10px with 12px corners on black, and peeks above the sheet like an iOS page sheet; it follows the sheet while dragged and springs back on dismiss (360ms sheet curve).
+- **Panels:** sheets with pushed panels (Quick Add pickers, Categories → form, expense → History) show a back chevron (`--link`) before the title; panels slide in from the right (28%, with a fade) and back from the left, the title follows, and the body scrolls to the top. Esc and Android Back step back a panel first.
 - **Bottom padding:** `--sheet-bottom` (§4.4). The commit button is always the last element. In long, scrolling forms (the full split editor) it is pinned: it sticks flush to the sheet's bottom edge on a `--surface` band that keeps the safe-area padding, with a 16px fade above it over the content scrolling underneath, so it stays in thumb reach.
 - **Add button:** hidden while any sheet is open.
 
@@ -389,6 +402,7 @@ Top to bottom (medium-large detent):
    - Digit and decimal keys trigger on `pointerdown` for zero release-delay responsiveness while preserving keyboard activation; each press gives haptic feedback where supported.
 7. **Commit:** an `lg` primary "Add expense", disabled until the amount is > 0. On tap, the sheet closes immediately and the new row animates into the feed.
 8. **Detent:** Quick Add opens at the large detent so the keypad and commit button are fully visible on phones.
+9. **Resumable:** the form is saved on every change and reopens after iOS evicts the app (SPEC §1.5). A photo shared into Splittr from another app opens Quick Add with it attached (and scanned when OCR is on).
 
 **Full split editor** (same sheet, large detent; also used for editing): When editing an existing expense, a ghost `sm` **Cancel** button sits in the sticky sheet header and returns to the open expense detail sheet without saving (asking "Discard changes?" if edited). Fields: Title (placeholder = category name), Amount with a secondary currency button, the exchange-rate field for foreign currencies ("Exchange rate: 1 USD in EUR", hint "€88.42, locked on the expense. ECB rate of 2026-12-03." or "Your rate."), Date and Category side by side, then **Paid by** and **Split** sections: a `label` header, the segmented control (Evenly/Exact/Percent/Shares, plus Items for Split) and a `--surface-2` group with a row per member: checkbox, 32px avatar, name (with the computed amount below it for Percent/Shares, trailing for Evenly) and an 80px right-aligned input for Exact/Percent/Shares. Below each section, a `caption` says what's left ("€3.00 left to assign", "5% too much") or, after a save attempt, the error in `--negative`. Items mode shows item cards (name, amount, receipt avatar chips per §7.11, remove) with "Add item", then Tax / Tip / Discount fields under "Distributed proportionally". Then Notes, **Repeat** (Never/Weekly/Monthly/Yearly, new expenses only, with "Next one is added on …"), photos, and the `lg` commit ("Save" when editing), pinned to the bottom of the sheet per §7.12.
 
@@ -396,7 +410,8 @@ Top to bottom (medium-large detent):
 
 - **Style:** inverse colors (`--text` background, `--bg` text), `--r-md`, 12px 16px padding, `body` text. The action sits right-aligned in `--accent` from the opposite theme (`--toast-action`: `#64A8FF` in light, `#0066CC` in dark).
 - **Position:** 12px above the tab bar (or above the safe area when there's no tab bar).
-- **Duration:** 5s by default and 8s when there's an Undo action. Only one toast shows at a time; a new toast replaces the old one.
+- **Duration:** 5s by default and 8s when there's an Undo action, paused while a finger is on it. Only one toast shows at a time; a new toast replaces the old one.
+- **Dismiss:** swipe it down or sideways (past 48px); otherwise it springs back. It leaves with a 180ms fade and slide down. Toasts render outside the app root, so a receding screen never scales them.
 - **Copy examples:** "Expense deleted · Undo", "Settlement recorded", "Copied IBAN".
 
 ### 7.15 Sync & offline indicator
@@ -492,9 +507,14 @@ The Charts tab, top to bottom: a currency SegmentedControl when the group has se
 | Sheet present/dismiss | 360ms | `cubic-bezier(.32,.72,0,1)` (iOS sheet curve) |
 | Segmented thumb, tab pill | 200ms | `cubic-bezier(.2,.8,.2,1)` |
 | New row inserted | 240ms | height expand + fade from accent-soft highlight |
+| Screen recede (behind a large sheet) | 360ms | `cubic-bezier(.32,.72,0,1)` |
+| Sheet detent change, panel push/pop | 360ms / 320ms | `cubic-bezier(.32,.72,0,1)` |
+| Back swipe settle | 160–320ms (from remaining distance and finger speed) | `cubic-bezier(.2,.8,.2,1)` |
+| Tab content switch | 180ms | `cubic-bezier(.2,.8,.2,1)`, 14px toward the tab's side |
 
 - Animate `transform` and `opacity` only.
 - Under `prefers-reduced-motion: reduce`, sheets and toasts fade only (150ms), there is no scaling on press, and pulses are static.
+- **Haptics:** the Vibration API on Android; on iOS (no Vibration API) the system selection haptic, by toggling a hidden `<input type="checkbox" switch>` (iOS 18+). iOS has one intensity, so patterns become ticks at their pauses, and it fires from taps and releases.
 
 ---
 

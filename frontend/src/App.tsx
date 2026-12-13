@@ -1,5 +1,8 @@
-import { lazy, Suspense, useLayoutEffect, type ReactNode } from 'react'
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from './lib/router'
+import { Activity, lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
+import { BrowserRouter, isNestedPath, Navigate, previousEntryScroll, Route, Routes, ScrollRestoration, useLocation, useNavigate } from './lib/router'
+import { isContextMenuOpen } from './components/ui/ContextMenu'
+import { useSwipeBack } from './lib/swipeBack'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { LaunchShell } from './components/LaunchShell'
 import { ToastProvider } from './components/ui/Toast'
@@ -53,13 +56,68 @@ function PublicOnly({ children }: { children: ReactNode }) {
   return children
 }
 
-/** Resets window scroll on route changes so each screen starts at the top. */
-function ScrollToTop() {
+/**
+ * The app's screens as a navigation stack: Groups stays mounted (hidden by
+ * <Activity>, keeping its state and scroll) underneath Group and Account, so
+ * going back is instant and the interactive edge swipe can reveal the real
+ * screen while it slides in.
+ */
+function AppScreens() {
   const { pathname } = useLocation()
+  const { me } = useAuth()
+  const navigate = useNavigate()
+  const atRoot = pathname === '/'
+  const nested = isNestedPath(pathname)
+  const keepGroups = !!me && (atRoot || nested)
+  const [underVisible, setUnderVisible] = useState(false)
+  const topRef = useRef<HTMLDivElement>(null)
+  const underRef = useRef<HTMLDivElement>(null)
+  const { finishCommit } = useSwipeBack({
+    enabled: keepGroups && nested,
+    topRef,
+    underRef,
+    setUnderVisible: (v) => flushSync(() => setUnderVisible(v)),
+    underScroll: previousEntryScroll,
+    commit: () => navigate('/', { back: true, instant: true }),
+    blocked: isContextMenuOpen,
+  })
+  // Once Groups is the current screen again, put the swiped layers back.
   useLayoutEffect(() => {
-    window.scrollTo(0, 0)
-  }, [pathname])
-  return null
+    if (!atRoot) return
+    finishCommit()
+    setUnderVisible(false)
+  }, [atRoot]) // finishCommit is stable in behavior
+
+  return (
+    <>
+      {keepGroups && (
+        <Activity mode={atRoot || underVisible ? 'visible' : 'hidden'}>
+          <div ref={underRef} data-layer={atRoot ? 'top' : 'under'}>
+            <GroupsScreen />
+          </div>
+        </Activity>
+      )}
+      <div ref={topRef} data-layer="top">
+        <Suspense fallback={<LaunchShell />}>
+          <Routes>
+            <Route path="/" element={<RequireAuth>{null}</RequireAuth>} />
+            <Route path="/groups/:groupId/*" element={<RequireAuth><RequireData><GroupScreen /></RequireData></RequireAuth>} />
+            <Route path="/account" element={<RequireAuth><RequireData><AccountScreen /></RequireData></RequireAuth>} />
+            <Route path="/invite/:token" element={<InviteScreen />} />
+            <Route path="/g/:token/*" element={<GuestScreen />} />
+            <Route path="/sign-in" element={<PublicOnly><SignInScreen /></PublicOnly>} />
+            <Route path="/sign-up" element={<PublicOnly><SignUpScreen /></PublicOnly>} />
+            <Route path="/email-link" element={<PublicOnly><EmailLinkScreen purpose="login" /></PublicOnly>} />
+            <Route path="/forgot" element={<PublicOnly><EmailLinkScreen purpose="reset" /></PublicOnly>} />
+            <Route path="/auth/magic" element={<MagicLinkScreen />} />
+            <Route path="/auth/reset" element={<ResetPasswordScreen />} />
+            {UiGallery && <Route path="/dev/ui/*" element={<UiGallery />} />}
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </Suspense>
+      </div>
+    </>
+  )
 }
 
 /** Resets the error boundary whenever the user navigates to another route. */
@@ -72,27 +130,11 @@ export function App() {
   return (
     <BrowserRouter>
       <RouteErrorBoundary>
-        <ScrollToTop />
+        <ScrollRestoration />
         <AuthProvider>
           <ToastProvider>
             <DataProvider>
-              <Suspense fallback={<LaunchShell />}>
-                <Routes>
-                  <Route path="/" element={<RequireAuth><GroupsScreen /></RequireAuth>} />
-                  <Route path="/groups/:groupId/*" element={<RequireAuth><RequireData><GroupScreen /></RequireData></RequireAuth>} />
-                  <Route path="/account" element={<RequireAuth><RequireData><AccountScreen /></RequireData></RequireAuth>} />
-                  <Route path="/invite/:token" element={<InviteScreen />} />
-                  <Route path="/g/:token/*" element={<GuestScreen />} />
-                  <Route path="/sign-in" element={<PublicOnly><SignInScreen /></PublicOnly>} />
-                  <Route path="/sign-up" element={<PublicOnly><SignUpScreen /></PublicOnly>} />
-                  <Route path="/email-link" element={<PublicOnly><EmailLinkScreen purpose="login" /></PublicOnly>} />
-                  <Route path="/forgot" element={<PublicOnly><EmailLinkScreen purpose="reset" /></PublicOnly>} />
-                  <Route path="/auth/magic" element={<MagicLinkScreen />} />
-                  <Route path="/auth/reset" element={<ResetPasswordScreen />} />
-                  {UiGallery && <Route path="/dev/ui/*" element={<UiGallery />} />}
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                </Routes>
-              </Suspense>
+              <AppScreens />
             </DataProvider>
           </ToastProvider>
         </AuthProvider>

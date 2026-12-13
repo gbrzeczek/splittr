@@ -1,4 +1,4 @@
-import { Link2, Plus, Users } from 'lucide-react'
+import { ImagePlus, Link2, Plus, Users } from 'lucide-react'
 import { lazy, Suspense, useEffect, useId, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { InstallHelper } from '../../components/InstallHelper'
 import { NotificationOffer } from '../../components/NotificationOffer'
@@ -14,6 +14,9 @@ import { useOptionalData } from '../../db/DataProvider'
 import type { SplittrDB } from '../../db/database'
 import { readPersistedGroups } from '../../db/snapshots'
 import { chrome, useAnySheetOpen } from '../../lib/chrome'
+import { useCloseWatcher } from '../../lib/closeWatcher'
+import { hasSharedReceipt } from '../../lib/sharedReceipt'
+import { dimChrome } from '../../lib/themeColor'
 import { groupSubtitle } from '../../lib/dates'
 import { userLocale } from '../../lib/locale'
 import { loadOnce, loadWithRetry, preloadAccountScreen, preloadGroupScreen, scheduleIdle } from '../../lib/preload'
@@ -65,6 +68,14 @@ function GroupsActionMenu({
     if (sheetOpen) setOpen(false)
   }, [sheetOpen])
 
+  // Android Back closes the menu; the status bar dims with the scrim.
+  useCloseWatcher(open, () => setOpen(false))
+  useEffect(() => {
+    if (!open) return
+    dimChrome(true)
+    return () => dimChrome(false)
+  }, [open])
+
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => {
@@ -100,6 +111,7 @@ function GroupsActionMenu({
         )}
       />
       <div
+        data-press-instant
         className="pointer-events-none fixed inset-x-0 z-40 flex justify-center"
         style={{ bottom: 'var(--sheet-bottom)' }}
       >
@@ -123,7 +135,7 @@ function GroupsActionMenu({
               role="menuitem"
               tabIndex={open ? 0 : -1}
               onClick={() => choose(onNew)}
-              className="flex min-h-[52px] w-full items-center gap-3 bg-accent-soft px-4 py-3 text-left text-body-strong text-on-accent-soft transition-[background-color,box-shadow] duration-150 active:shadow-[inset_0_0_0_999px_color-mix(in_srgb,var(--text)_8%,transparent)]"
+              className="flex min-h-[52px] w-full items-center gap-3 bg-accent-soft px-4 py-3 text-left text-body-strong text-on-accent-soft transition-[background-color,box-shadow] duration-150 pressed:shadow-[inset_0_0_0_999px_color-mix(in_srgb,var(--text)_8%,transparent)]"
             >
               <Plus size={20} strokeWidth={2.25} aria-hidden className="shrink-0" />
               <span>New group</span>
@@ -135,7 +147,7 @@ function GroupsActionMenu({
               role="menuitem"
               tabIndex={open ? 0 : -1}
               onClick={() => choose(onJoin)}
-              className="flex min-h-[52px] w-full items-center gap-3 px-4 py-3 text-left text-body-strong text-fg transition-colors duration-150 active:bg-surface-2"
+              className="flex min-h-[52px] w-full items-center gap-3 px-4 py-3 text-left text-body-strong text-fg transition-colors duration-150 pressed:bg-surface-2"
             >
               <Link2 size={20} strokeWidth={1.75} aria-hidden className="shrink-0 text-muted" />
               <span>Join with link</span>
@@ -154,10 +166,10 @@ function GroupsActionMenu({
             onClick={() => setOpen((v) => !v)}
             className={cx(
               'pointer-events-auto flex size-14 items-center justify-center rounded-full',
-              'transition-[transform,background-color,color,box-shadow] duration-200 ease-out active:scale-[0.94] motion-reduce:active:scale-100',
+              'transition-[transform,background-color,color,box-shadow] duration-200 ease-out pressed:scale-[0.94] motion-reduce:pressed:scale-100',
               open
-                ? 'border border-border bg-surface text-fg shadow-popover active:bg-surface-2'
-                : 'bg-accent text-on-accent shadow-[inset_0_1.5px_0_rgba(255,255,255,.4),0_8px_20px_-6px_color-mix(in_srgb,var(--accent)_70%,transparent),0_2px_6px_-2px_rgba(0,0,0,.18)] active:bg-accent-pressed',
+                ? 'border border-border bg-surface text-fg shadow-popover pressed:bg-surface-2'
+                : 'bg-accent text-on-accent shadow-[inset_0_1.5px_0_rgba(255,255,255,.4),0_8px_20px_-6px_color-mix(in_srgb,var(--accent)_70%,transparent),0_2px_6px_-2px_rgba(0,0,0,.18)] pressed:bg-accent-pressed',
             )}
           >
             <Plus
@@ -183,7 +195,7 @@ function SnapshotGroupRow({ s }: { s: GroupSummary }) {
     <ListRow
       to={`/groups/${s.group.id}/expenses`}
       onPrefetch={preloadGroupScreen}
-      leading={<GroupImage id={s.group.id} url={null} />}
+      leading={<GroupImage id={s.group.id} url={null} morph="row" />}
       leadingWidth={40}
       title={s.group.name}
       subtitle={`${groupSubtitle(s.group, userLocale())} · ${people} ${people === 1 ? 'person' : 'people'}`}
@@ -211,6 +223,18 @@ export function GroupsScreen() {
     if (!data || liveMod) return
     return loadWithRetry(liveModule.get, setLiveMod)
   }, [data, liveMod])
+
+  // A photo shared from another app waits for a group to be picked.
+  const [sharedWaiting, setSharedWaiting] = useState(false)
+  useEffect(() => {
+    let live = true
+    void hasSharedReceipt().then((has) => {
+      if (live) setSharedWaiting(has)
+    })
+    return () => {
+      live = false
+    }
+  }, [])
 
   // Warm the GroupScreen chunk once Groups has painted so tapping a group stays instant.
   useEffect(() => scheduleIdle(preloadGroupScreen, { idleTimeout: 600, fallbackDelay: 180 }), [])
@@ -279,6 +303,15 @@ export function GroupsScreen() {
           </>
         }
       />
+      <div data-ptr>
+      {sharedWaiting && (
+        <div role="status" className="mx-gutter mb-6 flex items-center gap-3 rounded-lg bg-surface p-4">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-accent-soft text-on-accent-soft">
+            <ImagePlus size={20} strokeWidth={1.75} aria-hidden />
+          </span>
+          <p className="text-body">Open a group to add the shared photo as a receipt.</p>
+        </div>
+      )}
       <InstallHelper className={cx('mb-6', popClass)} />
       <NotificationOffer className={cx('mb-6', popClass)} />
       {LiveList ? (
@@ -301,6 +334,7 @@ export function GroupsScreen() {
           {floatingBar}
         </>
       )}
+      </div>
       <Suspense fallback={null}>
         {creatingEver.current && <NewGroupSheet open={creating} onClose={() => setCreating(false)} />}
         {joiningEver.current && <JoinLinkSheet open={joining} onClose={() => setJoining(false)} />}

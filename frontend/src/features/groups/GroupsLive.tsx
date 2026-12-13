@@ -100,7 +100,7 @@ function LiveGroupRow({ s }: { s: GroupSummary }) {
           preloadGroupScreen()
           prefetchGroup(db, s.group.id)
         }}
-        leading={<GroupAvatar group={s.group} />}
+        leading={<GroupAvatar group={s.group} morph="row" />}
         leadingWidth={40}
         title={s.group.name}
         subtitle={subtitle}

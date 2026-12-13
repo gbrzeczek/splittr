@@ -1,4 +1,4 @@
-import { ChevronLeft, ImagePlus, ScanLine, X } from 'lucide-react'
+import { ImagePlus, ScanLine, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, Chip, ChipRow, SegmentedControl, Sheet, TextField, cx, useToast } from '../../components/ui'
 import { useData } from '../../db/DataProvider'
@@ -20,6 +20,7 @@ import { CategoryTile, categoryDisplayName, findCategory, topLevelCategories, us
 import { CategoryForm } from './CategoryForm'
 import { CategoryPicker } from './CategoryPicker'
 import { useReusableCategories } from './recentCategories'
+import { clearDraft, loadDraft, saveDraft } from './draftStore'
 import { buildTemplate, draftFromExpense, evenHint, fxRate, keypadInput, newDraft, newItem, type Draft, type DraftErrors } from './draft'
 import { Keypad } from './Keypad'
 import { compressImage } from './photos'
@@ -50,7 +51,7 @@ function dateChip(d: string): string {
  * expenses start on the keypad; "More options" (or editing) shows the full
  * form. Saving writes to Dexie and the outbox at once and closes.
  */
-export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialScan }: {
+export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialScan, sharedPhoto }: {
   open: boolean
   onClose: () => void
   /** Called right before onClose when an expense is created or saved (not on cancel/discard). */
@@ -59,6 +60,8 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
   editing?: Expense | null
   /** Optional OCR result (e.g. from scanning an existing expense's attached photo). */
   initialScan?: ScannedReceipt | null
+  /** A receipt photo shared from another app: attached, and scanned when possible. */
+  sharedPhoto?: Blob | null
 }) {
   const { db } = useData()
   const { me: account } = useAuth()
@@ -118,12 +121,15 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
   useEffect(() => {
     if (!open) return
     const baseDraft = fresh()
-    const nextDraft = initialScan ? applyScannedReceipt(baseDraft, initialScan, locale) : baseDraft
+    // A draft saved before iOS evicted the app picks up where it was.
+    const stored = !initialScan && !sharedPhoto ? loadDraft(group.id) : null
+    const resumed = stored && stored.editingId === (editing?.id ?? null) ? stored : null
+    const nextDraft = resumed ? resumed.draft : initialScan ? applyScannedReceipt(baseDraft, initialScan, locale) : baseDraft
     setD(nextDraft)
-    setInitial(JSON.stringify(baseDraft))
+    setInitial(resumed ? resumed.initial : JSON.stringify(baseDraft))
     setPanel('main')
     setNewCatParent(null)
-    setFull(!!editing || !!initialScan)
+    setFull(resumed ? resumed.full : !!editing || !!initialScan)
     setTried(false)
     setPhotos([])
     setScanning(false)
@@ -134,7 +140,8 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
           : "Couldn't read line items from that photo. Enter them below or switch split mode."
         : null,
     )
-  }, [open, editing?.id, initialScan]) // fresh() reads the current props
+    if (sharedPhoto) void onScanFile([sharedPhoto])
+  }, [open, editing?.id, initialScan, sharedPhoto]) // fresh() reads the current props
 
   // Auto-fill the exchange rate from the cached ECB table until edited.
   useEffect(() => {
@@ -164,6 +171,18 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
   const shown: DraftErrors = tried ? errors : {}
   const total = parseAmount(d.amount, d.currency, locale)
   const dirty = JSON.stringify(d) !== initial || photos.length > 0
+
+  // Keep the open form resumable across an iOS eviction; forget it once closed.
+  const draftJson = JSON.stringify(d)
+  useEffect(() => {
+    if (!open) {
+      clearDraft()
+      return
+    }
+    if (!initial) return
+    if (draftJson !== initial) saveDraft({ groupId: group.id, editingId: editing?.id ?? null, draft: d, initial, full })
+    else clearDraft()
+  }, [open, draftJson, initial, full, group.id, editing?.id]) // d is captured via draftJson
 
   // Per-member amounts in the original currency for the row previews.
   const preview = useMemo(() => {
@@ -222,7 +241,7 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
     }
   }
 
-  const onScanFile = async (files: FileList | null) => {
+  const onScanFile = async (files: FileList | Blob[] | null) => {
     const file = files?.[0]
     if (!file) return
     if (scanFileRef.current) scanFileRef.current.value = ''
@@ -235,6 +254,7 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
     }
     // Always keep the receipt photo attached even when offline or if OCR finds nothing.
     setPhotos((cur) => [...cur, compressed].slice(0, 10))
+    if (!ocrEnabled) return
     if (!navigator.onLine) {
       toast({ message: 'Photo attached. Save now and tap Scan items once you’re back online.' })
       return
@@ -305,7 +325,7 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
   let body: ReactNode
   if (panel !== 'main') {
     body = (
-      <PanelFrame onBack={() => setPanel(panel === 'new-category' ? 'category' : 'main')}>
+      <PanelFrame>
         {panel === 'payer' && (
           <ChoiceList
             label="Who paid?"
@@ -451,6 +471,8 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
           className="h-11 w-full rounded-md bg-surface-2 px-3 text-input text-fg outline-none placeholder:text-muted focus:ring-2 focus:ring-accent"
           placeholder="What was it for?"
           aria-label="What was it for?"
+          autoCapitalize="sentences"
+          enterKeyHint="done"
           value={d.title}
           maxLength={120}
           onChange={(e) => set({ title: e.target.value })}
@@ -572,7 +594,7 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
             {scanNote}
           </p>
         )}
-        <TextField label="Title" placeholder={cat.name} value={d.title} maxLength={120} onChange={(e) => set({ title: e.target.value })} />
+        <TextField label="Title" placeholder={cat.name} autoCapitalize="sentences" enterKeyHint="next" value={d.title} maxLength={120} onChange={(e) => set({ title: e.target.value })} />
         <div className="flex items-end gap-2">
           <TextField
             className="flex-1"
@@ -766,6 +788,9 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
       headerAction={headerAction}
       detent="large"
       confirmDiscard={dirty ? (editing ? 'Discard changes?' : 'Discard expense?') : false}
+      onBack={panel === 'main' ? undefined : () => setPanel(panel === 'new-category' ? 'category' : 'main')}
+      panelKey={panel === 'main' ? (full ? 'full' : 'quick') : panel}
+      panelDepth={panel === 'main' ? 0 : panel === 'new-category' ? 2 : 1}
     >
       <input
         ref={scanFileRef}
@@ -780,16 +805,8 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
   )
 }
 
-function PanelFrame({ onBack, children }: { onBack: () => void; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-3">
-      <button type="button" className="-ml-2 flex min-h-11 items-center self-start pr-2 text-body text-link" onClick={onBack}>
-        <ChevronLeft size={24} strokeWidth={1.75} aria-hidden />
-        Back
-      </button>
-      {children}
-    </div>
-  )
+function PanelFrame({ children }: { children: ReactNode }) {
+  return <div className="flex flex-col gap-3">{children}</div>
 }
 
 function ChoiceList({ label, options, value, onChange, footer }: {

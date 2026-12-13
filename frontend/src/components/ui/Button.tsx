@@ -6,10 +6,10 @@ type Variant = 'primary' | 'secondary' | 'ghost' | 'destructive'
 type Size = 'lg' | 'md' | 'sm'
 
 const variants: Record<Variant, string> = {
-  primary: 'bg-accent text-on-accent active:bg-accent-pressed',
-  secondary: 'bg-accent-soft text-on-accent-soft active:shadow-[inset_0_0_0_999px_color-mix(in_srgb,var(--text)_8%,transparent)]',
-  ghost: 'bg-transparent text-accent active:shadow-[inset_0_0_0_999px_color-mix(in_srgb,var(--text)_8%,transparent)]',
-  destructive: 'bg-negative-soft text-negative active:shadow-[inset_0_0_0_999px_color-mix(in_srgb,var(--text)_8%,transparent)]',
+  primary: 'bg-accent text-on-accent pressed:bg-accent-pressed',
+  secondary: 'bg-accent-soft text-on-accent-soft pressed:shadow-[inset_0_0_0_999px_color-mix(in_srgb,var(--text)_8%,transparent)]',
+  ghost: 'bg-transparent text-accent pressed:shadow-[inset_0_0_0_999px_color-mix(in_srgb,var(--text)_8%,transparent)]',
+  destructive: 'bg-negative-soft text-negative pressed:shadow-[inset_0_0_0_999px_color-mix(in_srgb,var(--text)_8%,transparent)]',
 }
 
 const sizes: Record<Size, string> = {

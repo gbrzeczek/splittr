@@ -1,4 +1,4 @@
-import { ChevronLeft, Copy, History, ImagePlus, Pencil, ReceiptText, ScanLine, Trash2, X } from 'lucide-react'
+import { Copy, History, ImagePlus, Pencil, ReceiptText, ScanLine, Trash2, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from '../../lib/router'
 import { Amount, Button, ContextMenuTrigger, EmptyState, Sheet, useToast } from '../../components/ui'
@@ -161,7 +161,7 @@ export function ExpensesTab({
       {days.map(([day, items]) => {
         const h = dayHeader(group, day, items)
         return (
-        <section key={day} className="mx-gutter">
+        <section key={day} className="mx-gutter cv-auto" style={{ containIntrinsicSize: `auto ${40 + items.length * 68}px` }}>
           <div className="mb-2 flex items-baseline justify-between gap-3 px-4">
             <h2 className="text-label text-muted">{h.title}</h2>
             {h.total && <span className="text-label text-muted">{h.total}</span>}
@@ -343,18 +343,18 @@ function ExpenseDetailSheet({ x, open = true, detail, people, categories, attach
     }
   }
   return (
-    <Sheet open={open && x !== null} onClose={onClose} title={showHistory ? 'History' : shown.title} detent="large">
+    <Sheet
+      open={open && x !== null}
+      onClose={onClose}
+      title={showHistory ? 'History' : shown.title}
+      detent="large"
+      onBack={showHistory ? () => setShowHistory(false) : undefined}
+      backLabel={`Back to ${shown.title}`}
+      panelKey={showHistory ? 'history' : 'detail'}
+      panelDepth={showHistory ? 1 : 0}
+    >
       {showHistory ? (
         <div className="flex flex-col gap-3">
-          <button
-            type="button"
-            className="-ml-2 flex min-h-11 max-w-full items-center self-start pr-2 text-body text-link"
-            aria-label={`Back to ${shown.title}`}
-            onClick={() => setShowHistory(false)}
-          >
-            <ChevronLeft size={24} strokeWidth={1.75} className="shrink-0" aria-hidden />
-            <span className="truncate">{shown.title}</span>
-          </button>
           <ActivityFeed detail={detail} entity={shown.id} />
         </div>
       ) : (

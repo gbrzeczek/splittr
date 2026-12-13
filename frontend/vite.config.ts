@@ -54,7 +54,10 @@ export default defineConfig({
         start_url: '/',
         scope: '/',
         display: 'standalone',
+        display_override: ['standalone'],
         orientation: 'portrait',
+        // Relaunching (icon, shortcut, share) reuses the open window.
+        launch_handler: { client_mode: ['navigate-existing', 'auto'] },
         background_color: '#F2F2F7',
         theme_color: '#F2F2F7',
         icons: [
@@ -62,6 +65,17 @@ export default defineConfig({
           { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
           { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
+        // Long-press the app icon (Android): straight into Quick Add in the last group.
+        shortcuts: [
+          { name: 'Add expense', short_name: 'Add', url: '/?quick-add=1', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] },
+        ],
+        // Share a receipt photo into Splittr from another app (sw.ts handles the POST).
+        share_target: {
+          action: '/share-target',
+          method: 'POST',
+          enctype: 'multipart/form-data',
+          params: { files: [{ name: 'receipt', accept: ['image/*'] }] },
+        },
       },
       injectManifest: {
         // App shell, styles, self-hosted Inter and icons are precached so the

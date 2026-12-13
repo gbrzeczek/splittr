@@ -7,6 +7,7 @@ import { clientsClaim } from 'workbox-core'
 import { cleanupOutdatedCaches, createHandlerBoundToURL, precacheAndRoute } from 'workbox-precaching'
 import { NavigationRoute, registerRoute } from 'workbox-routing'
 import { notificationText, type PushPayload } from './lib/pushText'
+import { SHARE_CACHE, SHARE_PATH } from './lib/sharedReceipt'
 
 declare const self: ServiceWorkerGlobalScope & { __WB_MANIFEST: Array<{ url: string; revision: string | null }> }
 
@@ -24,6 +25,28 @@ self.addEventListener('message', (event) => {
   }
 })
 
+// Android share sheet → Splittr (manifest share_target): park the photo and
+// open the app, which hands it to Quick Add (lib/sharedReceipt.ts).
+self.addEventListener('fetch', (event) => {
+  const url = new URL(event.request.url)
+  if (event.request.method !== 'POST' || url.origin !== self.location.origin || url.pathname !== '/share-target') return
+  event.respondWith(
+    (async () => {
+      try {
+        const form = await event.request.formData()
+        const file = form.getAll('receipt').find((f): f is File => f instanceof File && f.type.startsWith('image/'))
+        if (file) {
+          const cache = await caches.open(SHARE_CACHE)
+          await cache.put(SHARE_PATH, new Response(file, { headers: { 'content-type': file.type } }))
+        }
+      } catch {
+        // Nothing usable was shared; just open the app.
+      }
+      return Response.redirect('/?shared=receipt', 303)
+    })(),
+  )
+})
+
 registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), { denylist: [/^\/api\//] }))
 
 self.addEventListener('push', (event) => {
@@ -36,13 +59,22 @@ self.addEventListener('push', (event) => {
   // iOS requires every push to show a notification.
   const { title, body } = p ? notificationText(p) : { title: 'Splittr', body: 'Something changed in one of your groups.' }
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      tag: p?.tag,
-      icon: '/icons/icon-192.png',
-      badge: '/icons/icon-192.png',
-      data: { url: p?.url ?? '/' },
-    }),
+    (async () => {
+      await self.registration.showNotification(title, {
+        body,
+        tag: p?.tag,
+        icon: '/icons/icon-192.png',
+        // Android draws the badge as a silhouette from its alpha channel.
+        badge: '/icons/badge-96.png',
+        data: { url: p?.url ?? '/' },
+      })
+      // The app icon badge counts unread notifications (cleared when opened).
+      const nav = self.navigator as WorkerNavigator & { setAppBadge?: (n?: number) => Promise<void> }
+      if (typeof nav.setAppBadge === 'function') {
+        const shown = await self.registration.getNotifications()
+        await nav.setAppBadge(shown.length).catch(() => undefined)
+      }
+    })(),
   )
 })
 

@@ -398,7 +398,7 @@ export function SwipeRow({
 }
 
 const rowCls =
-  'relative flex w-full min-h-14 items-center gap-3 px-4 py-3 text-left active:bg-surface-2 transition-[background-color] duration-150'
+  'relative flex w-full min-h-14 items-center gap-3 px-4 py-3 text-left pressed:bg-surface-2 transition-[background-color] duration-150'
 
 /** Expense row (DESIGN.md §7.6). `me` = my member id; null in the guest view. */
 export function ExpenseRow({ x, people, me, categories, pending, attachment, onOpen, trip, solo = false }: {
