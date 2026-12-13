@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { scheduleIdle } from '../lib/preload'
 import type { NavigateFunction } from '../lib/router'
 import { clearDbCache, dbCache } from './cache'
@@ -23,8 +23,12 @@ export interface DataRuntimeProps {
 export function DataRuntime({ userId, toast, navigate, setMe, onReady, onSyncStatus }: DataRuntimeProps) {
   const nav = useRef(navigate)
   nav.current = navigate
+  const [value, setValue] = useState<DataValue | null>(null)
 
-  const value = useMemo<DataValue>(() => {
+  useEffect(() => {
+    // Create a fresh Dexie + SyncEngine per effect lifecycle so closing in
+    // cleanup (e.g. React StrictMode double-invoke) can never leave a reused
+    // instance stuck in DatabaseClosedError.
     const db = new SplittrDB(dbName(userId))
     const engine = new SyncEngine(db, {
       onConflict: (c) =>
@@ -35,20 +39,24 @@ export function DataRuntime({ userId, toast, navigate, setMe, onReady, onSyncSta
       onRejected: (message) => toast({ message: `A change wasn't saved: ${message}` }),
       onSignedOut: () => setMe(null),
     })
-    return { db, engine }
-  }, [userId, toast, setMe])
-
-  useEffect(() => {
-    onReady(value)
-    value.engine.start()
+    const next: DataValue = { db, engine }
+    setValue(next)
+    onReady(next)
+    engine.start()
     return () => {
-      value.engine.stop()
-      clearDbCache(value.db)
-      value.db.close()
+      engine.stop()
+      clearDbCache(db)
+      db.close()
+      setValue(null)
       onReady(null)
     }
-  }, [value, onReady])
+  }, [userId, toast, setMe, onReady])
 
+  if (!value) return null
+  return <DataStatusBridge value={value} onSyncStatus={onSyncStatus} />
+}
+
+function DataStatusBridge({ value, onSyncStatus }: { value: DataValue; onSyncStatus: (status: FullSyncStatus) => void }) {
   // Web Push: re-register this device when idle so startup stays fast.
   useEffect(
     () =>
