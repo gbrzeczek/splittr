@@ -89,6 +89,25 @@ function useKeyboardViewport(active: boolean): { top: number; height: number } |
   return active ? box : null
 }
 
+/** Breathing room kept between a focused field and the sheet body's edges. */
+const FOCUS_MARGIN = 16
+
+/**
+ * Scrolls `body` (and only it, never the page or the visual viewport) so the
+ * focused field inside it is fully visible. A field taller than the body keeps
+ * its top in view.
+ */
+function revealFocused(body: HTMLElement) {
+  const el = document.activeElement
+  if (!(el instanceof HTMLElement) || el === body || !body.contains(el)) return
+  const b = body.getBoundingClientRect()
+  const r = el.getBoundingClientRect()
+  let delta = 0
+  if (r.bottom > b.bottom - FOCUS_MARGIN) delta = r.bottom - (b.bottom - FOCUS_MARGIN)
+  if (r.top - delta < b.top + FOCUS_MARGIN) delta = r.top - (b.top + FOCUS_MARGIN)
+  if (Math.abs(delta) >= 1) body.scrollTop += delta
+}
+
 function hasHorizontalScrollAncestor(target: EventTarget | null, boundary: HTMLElement): boolean {
   let el = target instanceof HTMLElement ? target : target instanceof Node ? target.parentElement : null
   while (el && el !== boundary) {
@@ -365,6 +384,34 @@ export function Sheet({ open, onClose, title, headerAction, detent = 'medium', c
       prev?.focus?.()
     }
   }, [open])
+
+  // The sheet shrinks to the space above the keyboard as it opens, which can
+  // leave the field that summoned it (e.g. Notes near the bottom of a form)
+  // below the sheet's new bottom edge. Keep the focused field in view.
+  const keyboardTop = keyboardBox?.top
+  const keyboardHeight = keyboardBox?.height
+  useLayoutEffect(() => {
+    if (keyboardHeight === undefined || !bodyRef.current) return
+    revealFocused(bodyRef.current)
+  }, [keyboardTop, keyboardHeight])
+
+  // Moving focus to another field while the keyboard stays up.
+  const keyboardShown = keyboardBox !== null
+  useEffect(() => {
+    if (!keyboardShown) return
+    const body = bodyRef.current
+    if (!body) return
+    let frame = 0
+    const onFocus = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => revealFocused(body))
+    }
+    body.addEventListener('focusin', onFocus)
+    return () => {
+      cancelAnimationFrame(frame)
+      body.removeEventListener('focusin', onFocus)
+    }
+  }, [keyboardShown])
 
   // Dismiss the software keyboard as soon as the sheet starts closing, not
   // when the panel unmounts after its exit animation, so it is gone by the

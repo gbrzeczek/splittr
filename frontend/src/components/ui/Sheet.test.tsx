@@ -170,6 +170,36 @@ describe('Sheet', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  it('scrolls the focused field back into view when the keyboard shrinks the sheet', () => {
+    const vv = Object.assign(new EventTarget(), { scale: 1, height: 800, offsetTop: 0 })
+    const prevVV = Object.getOwnPropertyDescriptor(window, 'visualViewport')
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv })
+    const clientHeight = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(800)
+    try {
+      render(
+        <Sheet open onClose={() => {}} title="New expense">
+          <textarea aria-label="Notes" />
+        </Sheet>,
+      )
+      const notes = screen.getByRole('textbox', { name: 'Notes' })
+      const body = notes.closest('.overflow-y-auto') as HTMLElement
+      // Body visible from 100 to 400 once the keyboard is up; Notes sits at 600.
+      body.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 100, width: 300, height: 300 })
+      notes.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 600 - body.scrollTop, width: 300, height: 40 })
+      notes.focus()
+      vv.height = 400
+      act(() => {
+        vv.dispatchEvent(new Event('resize'))
+      })
+      // 640 bottom must end at 400 - 16.
+      expect(body.scrollTop).toBe(256)
+    } finally {
+      clientHeight.mockRestore()
+      if (prevVV) Object.defineProperty(window, 'visualViewport', prevVV)
+      else delete (window as { visualViewport?: unknown }).visualViewport
+    }
+  })
+
   it('plays an exit animation after open becomes false, removes dialog role immediately, and unmounts cleanly', () => {
     vi.useFakeTimers()
     try {
