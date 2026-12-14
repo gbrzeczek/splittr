@@ -50,7 +50,7 @@ describe('SplitSection rows', () => {
     expect(latest.lines.c.on).toBe(true)
   })
 
-  it('switches mode from the menu, starts shares at 1 and removes a member below 1', () => {
+  it('switches mode from the menu, starts shares at 1 for included members; 0 shares leaves a member out', () => {
     render(<Harness />)
     fireEvent.click(screen.getByRole('button', { name: 'Split mode: Evenly' }))
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Shares' }))
@@ -63,19 +63,28 @@ describe('SplitSection rows', () => {
     expect(latest.lines.a.text).toBe('2')
     expect(screen.getByText('3 shares')).toBeTruthy()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Ben' }))
-    expect(latest.lines.b.on).toBe(false)
-    expect(screen.getByRole('checkbox', { name: 'Ben takes part' }).getAttribute('aria-checked')).toBe('false')
+    fireEvent.click(screen.getByRole('button', { name: 'One share less for Ben' }))
+    expect(latest.lines.b).toEqual({ on: false, text: '' })
+    expect((screen.getByRole('button', { name: 'One share less for Ben' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByText('2 shares')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'One share more for Ola' }))
+    expect(latest.lines.c).toEqual({ on: true, text: '1' })
   })
 
-  it('clears carried-over values when switching to Exact and shows what is left', () => {
+  it('starts Exact at 0 and includes members by typing a non-zero value', () => {
     render(<Harness />)
     fireEvent.click(screen.getByRole('button', { name: 'Split mode: Evenly' }))
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Shares' }))
     fireEvent.click(screen.getByRole('button', { name: 'Split mode: Shares' }))
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Exact' }))
-    expect(latest.lines.a.text).toBe('')
+    expect(latest.lines.a).toEqual({ on: false, text: '' })
     fireEvent.change(screen.getByLabelText('Ana (you) amount (split)'), { target: { value: '30' } })
+    expect(latest.lines.a).toEqual({ on: true, text: '30' })
     expect(screen.getByText(/24\.00 left to assign/)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Ola amount (split)'), { target: { value: '0' } })
+    expect(latest.lines.c.on).toBe(false)
+    fireEvent.change(screen.getByLabelText('Ana (you) amount (split)'), { target: { value: '' } })
+    expect(latest.lines.a.on).toBe(false)
   })
 })

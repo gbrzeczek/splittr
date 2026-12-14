@@ -1,5 +1,5 @@
 import { Check, ChevronDown, Minus, Plus, ScanLine, X } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Amount, Avatar, Button, Chip, cx } from '../../components/ui'
 import type { ItemType, SplitMode } from '../../db/types'
 import { minorUnits } from '../../ledger'
@@ -77,6 +77,9 @@ export function SplitSection<M extends SplitMode>({
     if (!on) set(id, { on: false, text: mode === 'even' ? (lines[id]?.text ?? '') : '' })
     else set(id, { on: true, text: mode === 'shares' && !(Number(lines[id]?.text) > 0) ? '1' : (lines[id]?.text ?? '') })
   }
+  // In Exact/Percent/Shares the value is the inclusion: any non-zero digit includes the member.
+  const setValue = (id: string, text: string) => set(id, { text, on: /[1-9]/.test(text) })
+  const idBase = useId()
   const verb = title === 'Paid by' ? 'paid' : 'takes part'
   const groupLabel = `${title}: ${MODE_LABEL[mode]}`
   const onCount = people.filter((p) => lines[p.id]?.on).length
@@ -122,10 +125,10 @@ export function SplitSection<M extends SplitMode>({
               modes={modes}
               mode={mode}
               onMode={(m) => {
-                                // Amounts don't carry across modes: shares start at 1, Exact and Percent start empty.
+                                // Values don't carry across modes: shares start at 1 for everyone included; Exact and Percent start at 0 (typing includes).
                 if (m !== mode && m !== 'even' && m !== 'items') {
                   const next = { ...lines }
-                  for (const [id, l] of Object.entries(lines)) next[id] = { ...l, text: m === 'shares' && l.on ? '1' : '' }
+                  for (const [id, l] of Object.entries(lines)) next[id] = m === 'shares' && l.on ? { on: true, text: '1' } : { on: false, text: '' }
                   onLines(next)
                 }
                 onMode(m)
@@ -162,56 +165,62 @@ export function SplitSection<M extends SplitMode>({
             const amount = preview?.get(p.id)
             const cleanName = p.name.replace(/ \(you\)$/, '')
             const you = cleanName !== p.name
-            const withControl = l.on && mode !== 'even'
             const kind = mode === 'exact' ? 'amount' : mode === 'percent' ? 'percent' : 'shares'
+            const inputId = `${idBase}-${p.id}`
             const inputLabel = `${p.name} ${kind} (${title.toLowerCase()})`
+            const nameBlock = (
+              <>
+                <Avatar seed={p.seed} name={cleanName} ghost={p.ghost} size={32} />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className={cx('truncate text-body', l.on ? 'text-fg' : 'text-muted')}>
+                    {cleanName}
+                    {you && <span className="text-muted"> (you)</span>}
+                  </span>
+                  {mode !== 'even' && mode !== 'exact' && l.on && amount !== undefined && (
+                    <Amount minor={amount} currency={currency} className="text-subhead text-muted" />
+                  )}
+                </span>
+              </>
+            )
             return (
               <div key={p.id} className="relative flex min-h-13 items-center">
                 {i > 0 && <span className="pointer-events-none absolute top-0 right-0 left-[60px] h-px bg-[color-mix(in_srgb,var(--text)_10%,transparent)]" aria-hidden />}
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={l.on}
-                  aria-label={`${p.name} ${verb}`}
-                  onClick={() => toggle(p.id, !l.on)}
-                  className="press flex min-h-13 min-w-0 flex-1 items-center gap-3 self-stretch py-2 pl-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
-                >
-                  <Avatar seed={p.seed} name={cleanName} ghost={p.ghost} size={32} />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className={cx('truncate text-body', l.on ? 'text-fg' : 'text-muted')}>
-                      {cleanName}
-                      {you && <span className="text-muted"> (you)</span>}
-                    </span>
-                    {withControl && mode !== 'exact' && amount !== undefined && (
-                      <Amount minor={amount} currency={currency} className="text-subhead text-muted" />
+                {mode === 'even' ? (
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={l.on}
+                    aria-label={`${p.name} ${verb}`}
+                    onClick={() => toggle(p.id, !l.on)}
+                    className="press flex min-h-13 min-w-0 flex-1 items-center gap-3 self-stretch py-2 pl-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
+                  >
+                    {nameBlock}
+                    {l.on && amount !== undefined && <Amount minor={amount} currency={currency} className="shrink-0 text-body text-muted tabular-nums" />}
+                    <CheckMark on={l.on} />
+                  </button>
+                ) : (
+                  <>
+                    {/* Tapping the name focuses the value: a non-zero value is what includes the member. */}
+                    <label htmlFor={inputId} className="flex min-h-13 min-w-0 flex-1 cursor-text items-center gap-3 self-stretch py-2 pl-4">
+                      {nameBlock}
+                    </label>
+                    {mode === 'shares' ? (
+                      <Stepper id={inputId} label={inputLabel} name={p.name} value={l.on ? l.text : ''} onChange={(text) => setValue(p.id, text)} />
+                    ) : (
+                      <span className="mr-4 flex shrink-0 items-center gap-1">
+                        <input
+                          id={inputId}
+                          className={cx(rowInputCls, !l.on && 'text-muted')}
+                          inputMode="decimal"
+                          value={l.text}
+                          placeholder="0"
+                          aria-label={inputLabel}
+                          onChange={(e) => setValue(p.id, e.target.value)}
+                        />
+                        {mode === 'percent' && <span className="text-body text-muted">%</span>}
+                      </span>
                     )}
-                  </span>
-                  {mode === 'even' && l.on && amount !== undefined && (
-                    <Amount minor={amount} currency={currency} className="shrink-0 text-body text-muted tabular-nums" />
-                  )}
-                  {!withControl && <CheckMark on={l.on} />}
-                </button>
-                {withControl && mode === 'shares' && (
-                  <Stepper
-                    label={inputLabel}
-                    name={p.name}
-                    value={l.text}
-                    onChange={(text) => set(p.id, { text })}
-                    onRemove={() => toggle(p.id, false)}
-                  />
-                )}
-                {withControl && mode !== 'shares' && (
-                  <span className="mr-4 flex shrink-0 items-center gap-1">
-                    <input
-                      className={rowInputCls}
-                      inputMode="decimal"
-                      value={l.text}
-                      placeholder="0"
-                      aria-label={inputLabel}
-                      onChange={(e) => set(p.id, { text: e.target.value })}
-                    />
-                    {mode === 'percent' && <span className="text-body text-muted">%</span>}
-                  </span>
+                  </>
                 )}
               </div>
             )
@@ -238,33 +247,32 @@ function CheckMark({ on }: { on: boolean }) {
   )
 }
 
-/** − n + for Shares; going below 1 takes the member out. */
-function Stepper({ label, name, value, onChange, onRemove }: { label: string; name: string; value: string; onChange: (v: string) => void; onRemove: () => void }) {
+/** − n + for Shares; 0 leaves the member out. */
+function Stepper({ id, label, name, value, onChange }: { id: string; label: string; name: string; value: string; onChange: (v: string) => void }) {
   const n = Number(value) || 0
-  const btn = 'press flex size-9 shrink-0 items-center justify-center rounded-full text-accent'
+  const btn = 'press flex size-9 shrink-0 items-center justify-center rounded-full text-accent disabled:text-muted disabled:opacity-50'
   return (
-    <span className="mr-3 flex h-9 shrink-0 items-center rounded-full bg-surface">
+    <span className="mr-4 flex h-9 shrink-0 items-center rounded-full bg-surface">
       <button
         type="button"
         className={btn}
-        aria-label={n <= 1 ? `Remove ${name}` : `One share less for ${name}`}
+        aria-label={`One share less for ${name}`}
+        disabled={n <= 0}
         onClick={() => {
           haptic.tap()
-          if (n <= 1) onRemove()
-          else onChange(String(n - 1))
+          onChange(n <= 1 ? '' : String(n - 1))
         }}
       >
         <Minus size={16} strokeWidth={2.25} aria-hidden />
       </button>
       <input
-        className="w-7 bg-transparent text-center text-body-strong tabular-nums text-fg outline-none"
+        id={id}
+        className={cx('w-7 bg-transparent text-center text-body-strong tabular-nums outline-none placeholder:text-muted', n > 0 ? 'text-fg' : 'text-muted')}
         inputMode="numeric"
         value={value}
+        placeholder="0"
         aria-label={label}
         onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 3))}
-        onBlur={() => {
-          if (!(Number(value) > 0)) onRemove()
-        }}
       />
       <button
         type="button"
