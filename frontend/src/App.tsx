@@ -2,6 +2,7 @@ import { Activity, lazy, Suspense, useLayoutEffect, useRef, useState, type React
 import { flushSync } from 'react-dom'
 import { BrowserRouter, isNestedPath, Navigate, previousEntryScroll, Route, Routes, ScrollRestoration, useLocation, useNavigate } from './lib/router'
 import { isContextMenuOpen } from './components/ui/ContextMenu'
+import { useLivePush } from './lib/livePush'
 import { useSwipeBack } from './lib/swipeBack'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { LaunchShell } from './components/LaunchShell'
@@ -63,7 +64,7 @@ function PublicOnly({ children }: { children: ReactNode }) {
  * screen while it slides in.
  */
 function AppScreens() {
-  const { pathname } = useLocation()
+  const { pathname, action } = useLocation()
   const { me } = useAuth()
   const navigate = useNavigate()
   const atRoot = pathname === '/'
@@ -72,6 +73,9 @@ function AppScreens() {
   const [underVisible, setUnderVisible] = useState(false)
   const topRef = useRef<HTMLDivElement>(null)
   const underRef = useRef<HTMLDivElement>(null)
+  const pushing = useLivePush({ pathname, action, canPush: keepGroups && nested, topRef, underRef, underScroll: previousEntryScroll })
+  const pushingRef = useRef(pushing)
+  pushingRef.current = pushing
   const { finishCommit } = useSwipeBack({
     enabled: keepGroups && nested,
     topRef,
@@ -79,7 +83,7 @@ function AppScreens() {
     setUnderVisible: (v) => flushSync(() => setUnderVisible(v)),
     underScroll: previousEntryScroll,
     commit: () => navigate('/', { back: true, instant: true }),
-    blocked: isContextMenuOpen,
+    blocked: () => isContextMenuOpen() || pushingRef.current,
   })
   // Once Groups is the current screen again, put the swiped layers back.
   useLayoutEffect(() => {
@@ -91,7 +95,7 @@ function AppScreens() {
   return (
     <>
       {keepGroups && (
-        <Activity mode={atRoot || underVisible ? 'visible' : 'hidden'}>
+        <Activity mode={atRoot || underVisible || pushing ? 'visible' : 'hidden'}>
           <div ref={underRef} data-layer={atRoot ? 'top' : 'under'}>
             <GroupsScreen />
           </div>
