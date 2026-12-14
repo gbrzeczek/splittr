@@ -233,6 +233,35 @@ describe('1-person groups and 1-person expenses', () => {
     expect(template.shares).toEqual([{ member_id: 'm-me', input: 0 }])
   })
 
+  it('collapses Paid by to one row in the full editor until it is tapped', () => {
+    localStorage.clear()
+    render(
+      <ToastProvider>
+        <ExpenseSheet open onClose={vi.fn()} detail={makeDetail([meMember, bobMember])} />
+      </ToastProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'More options' }))
+    const paid = screen.getByRole('region', { name: 'Paid by' })
+    expect(within(paid).queryByRole('checkbox')).toBeNull()
+    fireEvent.click(within(paid).getByRole('button', { name: 'Paid by me, change' }))
+    const expanded = screen.getByRole('region', { name: 'Paid by' })
+    expect(within(expanded).getAllByRole('checkbox')).toHaveLength(2)
+  })
+
+  it('keeps the category when the selected tile is tapped again', () => {
+    localStorage.clear()
+    render(
+      <ToastProvider>
+        <ExpenseSheet open onClose={vi.fn()} detail={makeDetail([meMember, bobMember])} />
+      </ToastProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Category none' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Food' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Category Food' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Food' }))
+    expect(screen.getByRole('button', { name: 'Category Food' })).toBeTruthy()
+  })
+
   it('shows the amount cleanly on ExpenseRow for solo groups and solo expenses in shared groups', () => {
     const x = makeExpense({ title: 'Espresso', original_amount_minor: 450, base_amount_minor: 450 })
     const cats = categoryViews([])

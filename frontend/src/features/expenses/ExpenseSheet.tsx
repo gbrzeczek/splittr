@@ -1,6 +1,6 @@
 import { CalendarDays, ChevronDown, Coins, ImagePlus, ScanLine, Tag, Users, Wallet, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Button, Chip, SegmentedControl, Sheet, TextField, cx, useToast } from '../../components/ui'
+import { Avatar, Button, Chip, SegmentedControl, Sheet, TextField, cx, useToast } from '../../components/ui'
 import { useData } from '../../db/DataProvider'
 import { computeAmounts, templateOf } from '../../db/expense'
 import { addAttachment, createCategory, createExpense, createRecurring, updateExpense } from '../../db/mutations'
@@ -110,6 +110,7 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
   const [panel, setPanel] = useState<Panel>('main')
   const [newCatParent, setNewCatParent] = useState<string | null>(null)
   const [full, setFull] = useState(!!editing || !!initialScan)
+  const [payersOpen, setPayersOpen] = useState(false)
   const [tried, setTried] = useState(false)
   const [photos, setPhotos] = useState<Blob[]>([])
   const [scanning, setScanning] = useState(false)
@@ -132,6 +133,7 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
     setPanel('main')
     setNewCatParent(null)
     setFull(resumed ? resumed.full : !!editing || !!initialScan)
+    setPayersOpen(false)
     if (!resumed && editing && focus === 'currency') setPanel('currency')
     setTried(false)
     setPhotos([])
@@ -331,6 +333,41 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
     </>
   )
 
+  const sym = formatAmount(0, d.currency, { locale }).parts
+  const symIdx = sym.findIndex((p) => p.type === 'symbol')
+  const symFirst = symIdx === 0
+  const symbol = symIdx >= 0 ? sym[symIdx].value : d.currency
+  const prefixSep = symFirst && sym[1]?.type === 'literal' ? sym[1].value : ''
+  const suffixSep = !symFirst ? (symIdx > 0 && sym[symIdx - 1]?.type === 'literal' ? sym[symIdx - 1].value : '\u00a0') : ''
+  const categoryRow = (
+    <button
+      type="button"
+      className="press flex w-full items-center gap-3 px-4 py-3 text-left"
+      onClick={() => setPanel('category')}
+      aria-label={`Category ${d.categoryId ? cat.name : 'none'}`}
+    >
+      {d.categoryId ? (
+        <CategoryTile category={cat} size={32} />
+      ) : (
+        <span className="flex size-8 shrink-0 items-center justify-center">
+          <Tag size={22} strokeWidth={1.75} className="text-muted" aria-hidden />
+        </span>
+      )}
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="text-label text-muted">Category</span>
+        <span className="flex min-w-0 items-center gap-0.5 text-body-strong text-fg">
+          <span className="truncate">{d.categoryId ? categoryDisplayName(categories, d.categoryId) : 'None'}</span>
+          <ChevronDown size={13} strokeWidth={2.25} className="shrink-0 text-muted" aria-hidden />
+        </span>
+      </span>
+    </button>
+  )
+  const currencyField: DefaultField = { key: 'currency', icon: Coins, label: 'Currency', value: d.currency, aria: `Currency ${d.currency}`, onClick: () => setPanel('currency') }
+  const dateField: DefaultField = { key: 'date', icon: CalendarDays, label: 'Date', value: dateChip(d.date), aria: `Date ${dateChip(d.date)}`, onClick: () => setPanel('date') }
+  // Paid by collapses to one row while a single person paid the whole amount (the usual case).
+  const payersSimple = d.payerMode === 'even' && payersOn.length === 1
+  const showPayers = payersOpen || !payersSimple
+
   let body: ReactNode
   if (panel !== 'main') {
     body = (
@@ -347,7 +384,7 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
             }}
             footer={
               !isSoloGroup ? (
-                <Button variant="ghost" onClick={() => { setFull(true); setPanel('main') }}>
+                <Button variant="ghost" onClick={() => { setFull(true); setPayersOpen(true); setPanel('main') }}>
                   Several people paid
                 </Button>
               ) : undefined
@@ -481,12 +518,6 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
       </PanelFrame>
     )
   } else if (!full) {
-    const sym = formatAmount(0, d.currency, { locale }).parts
-    const symIdx = sym.findIndex((p) => p.type === 'symbol')
-    const symFirst = symIdx === 0
-    const symbol = symIdx >= 0 ? sym[symIdx].value : d.currency
-    const prefixSep = symFirst && sym[1]?.type === 'literal' ? sym[1].value : ''
-    const suffixSep = !symFirst ? (symIdx > 0 && sym[symIdx - 1]?.type === 'literal' ? sym[symIdx - 1].value : '\u00a0') : ''
     const typed = (d.amount || '0').replace('.', decimalSeparator(locale))
     body = (
       <div className="flex flex-col gap-3" onKeyDown={onKeyDown}>
@@ -575,32 +606,10 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
             ...(!isSoloGroup || d.shareMode === 'items'
               ? [{ key: 'split', icon: Users, label: 'Split', value: splitShort, aria: splitChip, onClick: () => (d.shareMode === 'even' ? setPanel('people') : setFull(true)) }]
               : []),
-            { key: 'currency', icon: Coins, label: 'Currency', value: d.currency, aria: `Currency ${d.currency}`, onClick: () => setPanel('currency') },
-            { key: 'date', icon: CalendarDays, label: 'Date', value: dateChip(d.date), aria: `Date ${dateChip(d.date)}`, onClick: () => setPanel('date') },
+            currencyField,
+            dateField,
           ]}
-          category={
-            <button
-              type="button"
-              className="press flex w-full items-center gap-3 px-4 py-3 text-left"
-              onClick={() => setPanel('category')}
-              aria-label={`Category ${d.categoryId ? cat.name : 'none'}`}
-            >
-              {d.categoryId ? (
-                <CategoryTile category={cat} size={32} />
-              ) : (
-                <span className="flex size-8 shrink-0 items-center justify-center">
-                  <Tag size={22} strokeWidth={1.75} className="text-muted" aria-hidden />
-                </span>
-              )}
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="text-label text-muted">Category</span>
-                <span className="flex min-w-0 items-center gap-0.5 text-body-strong text-fg">
-                  <span className="truncate">{d.categoryId ? categoryDisplayName(categories, d.categoryId) : 'None'}</span>
-                  <ChevronDown size={13} strokeWidth={2.25} className="shrink-0 text-muted" aria-hidden />
-                </span>
-              </span>
-            </button>
-          }
+          category={categoryRow}
         />
         <div className="flex items-center justify-between">
           <Button variant="ghost" size="sm" onClick={() => setFull(true)}>
@@ -629,31 +638,43 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
             {scanNote}
           </p>
         )}
-        <TextField label="Title" placeholder={cat.name} autoCapitalize="sentences" enterKeyHint="next" value={d.title} maxLength={120} onChange={(e) => set({ title: e.target.value })} />
-        <div className="flex items-end gap-2">
-          <TextField
-            className="flex-1"
-            label={`Amount (${d.currency})`}
-            inputMode={minorUnits(d.currency) ? 'decimal' : 'numeric'}
-            value={d.amount}
-            error={shown.amount}
-            onChange={(e) => set({ amount: e.target.value })}
-          />
-          <Button variant="secondary" className="mb-0.5" onClick={() => setPanel('currency')} aria-label={`Currency ${d.currency}, change`}>
-            {d.currency}
-          </Button>
+        <input
+          className="h-11 w-full rounded-md bg-surface-2 px-3 text-input text-fg outline-none placeholder:text-muted focus:ring-2 focus:ring-accent"
+          placeholder="What was it for?"
+          aria-label="Title"
+          autoCapitalize="sentences"
+          enterKeyHint="next"
+          value={d.title}
+          maxLength={120}
+          onChange={(e) => set({ title: e.target.value })}
+        />
+        <div className="-my-1 flex flex-col items-center">
+          <label className="flex max-w-full items-baseline justify-center text-amount-entry tabular-nums">
+            {symFirst && <span aria-hidden>{symbol + prefixSep}</span>}
+            <input
+              className={cx(
+                'min-w-[1ch] bg-transparent text-amount-entry tabular-nums text-fg caret-accent outline-none placeholder:text-muted',
+                symFirst ? 'text-left' : 'text-right',
+              )}
+              // Sized to the typed digits so the symbol sits right against them, as on the Quick Add readout.
+              style={{ width: `${Math.max(1, (d.amount || '0').length) + 0.15}ch` }}
+              inputMode={minorUnits(d.currency) ? 'decimal' : 'numeric'}
+              placeholder="0"
+              aria-label={`Amount (${d.currency})`}
+              aria-invalid={!!shown.amount}
+              value={d.amount}
+              onChange={(e) => set({ amount: e.target.value })}
+            />
+            {!symFirst && <span aria-hidden>{suffixSep + symbol}</span>}
+          </label>
+          {shown.amount && (
+            <p className="text-caption text-negative" role="alert">
+              {shown.amount}
+            </p>
+          )}
         </div>
         {d.currency !== base && <RateField d={d} base={base} fxDate={fx?.date} onChange={set} error={shown.rate} template={template} />}
-        <div className="grid grid-cols-2 gap-3">
-          <TextField label="Date" type="date" value={d.date} onChange={(e) => e.target.value && set({ date: e.target.value })} />
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <span className="text-subhead font-semibold">Category</span>
-            <button type="button" className="flex min-h-11 items-center gap-2 rounded-md bg-surface-2 px-2 text-left text-input" onClick={() => setPanel('category')}>
-              <CategoryTile category={cat} size={32} />
-              <span className="truncate">{d.categoryId ? categoryDisplayName(categories, d.categoryId) : 'None'}</span>
-            </button>
-          </div>
-        </div>
+        <DefaultsCard fields={[currencyField, dateField]} category={categoryRow} />
         {isSoloGroup ? (
           d.shareMode === 'items' ? (
             <SplitSection
@@ -701,26 +722,49 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
           )
         ) : (
           <>
-            <SplitSection
-              title="Paid by"
-              modes={['even', 'exact', 'percent', 'shares']}
-              mode={d.payerMode}
-              onMode={(payerMode) => set({ payerMode })}
-              lines={d.payers}
-              onLines={(payers) => set({ payers })}
-              people={people}
-              currency={d.currency}
-              total={total}
-              preview={preview.payers}
-              error={shown.payers}
-              quickActions={[
-                {
-                  label: 'Just me',
-                  active: justMePaid,
-                  onClick: () => set({ payerMode: 'even', payers: onlyLines([me.id]) }),
-                },
-              ]}
-            />
+            {showPayers ? (
+              <SplitSection
+                title="Paid by"
+                modes={['even', 'exact', 'percent', 'shares']}
+                mode={d.payerMode}
+                onMode={(payerMode) => set({ payerMode })}
+                lines={d.payers}
+                onLines={(payers) => set({ payers })}
+                people={people}
+                currency={d.currency}
+                total={total}
+                preview={preview.payers}
+                error={shown.payers}
+                quickActions={[
+                  {
+                    label: 'Just me',
+                    active: justMePaid,
+                    onClick: () => set({ payerMode: 'even', payers: onlyLines([me.id]) }),
+                  },
+                ]}
+              />
+            ) : (
+              <section className="flex flex-col gap-2" aria-label="Paid by">
+                <h3 className="px-1 text-label text-muted">Paid by</h3>
+                <button
+                  type="button"
+                  className="press flex min-h-13 items-center gap-3 rounded-lg bg-surface-2 px-4 py-2 text-left"
+                  aria-label={`Paid by ${payersOn[0] === me.id ? 'me' : personName(payersOn[0])}, change`}
+                  aria-expanded={false}
+                  onClick={() => setPayersOpen(true)}
+                >
+                  {(() => {
+                    const p = people.find((x) => x.id === payersOn[0])
+                    return p ? <Avatar seed={p.seed} name={p.name.replace(/ \(you\)$/, '')} ghost={p.ghost} size={32} /> : null
+                  })()}
+                  <span className="min-w-0 flex-1 truncate text-body text-fg">
+                    {payersOn[0] === me.id ? 'Me' : personName(payersOn[0])}
+                  </span>
+                  {!!total && total > 0 && <span className="shrink-0 text-body text-muted tabular-nums">{formatAmount(total, d.currency, { locale }).text}</span>}
+                  <ChevronDown size={16} strokeWidth={2.25} className="shrink-0 text-muted" aria-hidden />
+                </button>
+              </section>
+            )}
             <SplitSection
               title="Split"
               modes={['even', 'exact', 'percent', 'shares', 'items']}

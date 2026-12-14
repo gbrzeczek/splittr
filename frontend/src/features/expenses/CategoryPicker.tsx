@@ -412,7 +412,7 @@ export function CategoryPicker({
                     return
                   }
                   if (popover) return
-                  onChange(value === c.id ? null : c.id)
+                  onChange(c.id)
                 }}
                 className={cx(
                   'no-callout relative flex flex-col items-center gap-1 rounded-lg p-2 text-caption touch-manipulation',
