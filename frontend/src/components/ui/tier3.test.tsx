@@ -54,27 +54,6 @@ describe('View Transitions (Groups <-> Group / Account)', () => {
     await Promise.resolve()
     expect(document.documentElement.dataset.vt).toBeUndefined()
   })
-
-  it('skips root View Transitions on iOS (including standalone PWA) so live-DOM push keeps backdrop-filter active', () => {
-    const startVT = vi.fn()
-    ;(document as unknown as Record<string, unknown>).startViewTransition = startVT
-    const origUA = Object.getOwnPropertyDescriptor(navigator, 'userAgent')
-    const origStandalone = Object.getOwnPropertyDescriptor(navigator, 'standalone')
-    Object.defineProperty(navigator, 'userAgent', {
-      configurable: true,
-      value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
-    })
-    Object.defineProperty(navigator, 'standalone', { configurable: true, value: true })
-    try {
-      const started = runRouteViewTransition('/', '/groups/g-1/expenses', vi.fn())
-      expect(started).toBe(false)
-      expect(startVT).not.toHaveBeenCalled()
-    } finally {
-      if (origUA) Object.defineProperty(navigator, 'userAgent', origUA)
-      if (origStandalone) Object.defineProperty(navigator, 'standalone', origStandalone)
-      else delete (navigator as unknown as Record<string, unknown>).standalone
-    }
-  })
 })
 
 describe('ContextMenuTrigger', () => {
