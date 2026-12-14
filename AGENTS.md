@@ -18,6 +18,8 @@ Rules for anyone changing **Splittr**. Read [SPEC.md](SPEC.md) for behavior and 
 
 `make test` runs `go vet`, `go test`, the TypeScript typecheck and Vitest (both test suites include the ledger vectors). Run `make build` (or `npm run build`) when a change touches the build.
 
+`make e2e` builds and runs the Playwright journeys in `e2e/` against the real binary. Run it when a change touches sync, offline behaviour, the service worker or a covered flow, and keep its locators on roles and labels.
+
 ## Docs
 
 Update SPEC.md and DESIGN.md when a behavior or design decision changes. They describe the current state: replace outdated text and leave history to git.

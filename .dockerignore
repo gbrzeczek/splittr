@@ -14,3 +14,4 @@ backend/internal/web/dist
 *.db-wal
 *.db-shm
 .DS_Store
+e2e

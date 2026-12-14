@@ -4,13 +4,14 @@ BIN := backend/bin/splittr
 
 TAILNET_HOST = $(shell tailscale status --json 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))' 2>/dev/null)
 
-.PHONY: help install dev-api dev-web dev-phone test test-go test-web typecheck build sqlc vet clean
+.PHONY: help install dev-api dev-web dev-phone test test-go test-web typecheck build build-go e2e sqlc vet clean
 
 help: ## Show this help
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-10s %s\n", $$1, $$2}'
+	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "} {printf "  %-10s %s\n", $$1, $$2}'
 
-install: ## Install frontend dependencies and download Go modules
+install: ## Install frontend and e2e dependencies and download Go modules
 	cd frontend && npm ci
+	cd e2e && npm ci
 	cd backend && go mod download
 
 dev-api: ## Run the Go API on :8080 (Vite on :5173 proxies /api to it)
@@ -45,10 +46,16 @@ sqlc: ## Regenerate typed queries after editing migrations or queries
 
 build: ## Production build: PWA embedded into a static Go binary
 	cd frontend && npm run build
+	@$(MAKE) --no-print-directory build-go
+
+build-go: ## Embed an existing frontend/dist into the Go binary
 	rm -rf backend/internal/web/dist
 	cp -r frontend/dist backend/internal/web/dist
 	cd backend && CGO_ENABLED=0 go build -tags embedui -trimpath -ldflags="-s -w" -o bin/splittr ./cmd/splittr
 	@echo "built $(BIN)"
 
+e2e: build ## End-to-end tests (Playwright, emulated iPhone) against the production build
+	cd e2e && npm run typecheck && npx playwright test $(ARGS)
+
 clean:
-	rm -rf frontend/dist backend/internal/web/dist backend/bin
+	rm -rf frontend/dist backend/internal/web/dist backend/bin e2e/test-results e2e/playwright-report
