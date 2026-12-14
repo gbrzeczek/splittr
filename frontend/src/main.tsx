@@ -6,10 +6,12 @@ import { installBadgeClearing } from './lib/badge'
 import { installPressFeedback } from './lib/press'
 import { installChunkErrorRecovery } from './lib/recovery'
 import { initTheme } from './lib/theme'
+import { installZoomLock } from './lib/zoomLock'
 
 initTheme()
 installChunkErrorRecovery()
 installPressFeedback()
+installZoomLock()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

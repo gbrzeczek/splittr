@@ -122,6 +122,8 @@
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+    /* No double-tap zoom; pinch is locked in lib/zoomLock.ts. */
+    touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
     caret-color: var(--accent);
     accent-color: var(--accent);

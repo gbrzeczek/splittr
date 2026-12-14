@@ -1104,7 +1104,7 @@ function AutoGrowTextarea({ value, onChange, ...rest }: Omit<React.TextareaHTMLA
       rows={1}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="min-h-5 w-full flex-1 resize-none overflow-hidden bg-transparent text-body text-fg outline-none placeholder:text-muted"
+      className="min-h-5 w-full flex-1 resize-none overflow-hidden bg-transparent text-input text-fg outline-none placeholder:text-muted"
       {...rest}
     />
   )

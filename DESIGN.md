@@ -99,8 +99,9 @@ Used for category tiles (icon in the color on a 14% tint over `--surface`) and c
 | `label` | 13 / 18 | 400 | 0 | Section headers and small labels, always `--text-muted`, sentence case |
 | `tab` | 10 / 12 | 500 (600 active) | 0 | Tab bar labels |
 
-- Sizes scale with `--u` so browser zoom and text size work; on iOS they follow Dynamic Type while spacing stays on the 4px grid. Layouts must survive 200% text.
-- Text inputs are never below 16px (prevents iOS zoom).
+- Sizes scale with `--u` so desktop browser zoom and text size work; on iOS they follow Dynamic Type while spacing stays on the 4px grid. Layouts must survive 200% text.
+- Like a native app, the page never pinch- or double-tap-zooms (`user-scalable=no`, iOS gesture events cancelled); larger text comes from the system text size instead.
+- Text inputs are never below 16px (prevents iOS focus zoom); `e2e/tests/input-zoom.spec.ts` checks the expense form.
 - Never truncate an amount; truncate the title instead. 0-decimal currencies show no minor part.
 
 ---

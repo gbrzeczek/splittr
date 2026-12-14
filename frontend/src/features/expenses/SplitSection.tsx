@@ -15,7 +15,7 @@ const inputCls =
   'h-11 w-20 rounded-md bg-surface-2 px-3 text-right text-input tabular-nums text-fg outline-none placeholder:text-muted focus:ring-2 focus:ring-accent'
 
 const rowInputCls =
-  'h-9 w-24 rounded-full bg-surface px-3 text-right text-body-strong tabular-nums text-fg outline-none placeholder:font-normal placeholder:text-muted focus:ring-2 focus:ring-accent'
+  'h-9 w-24 rounded-full bg-surface px-3 text-right text-input font-semibold tabular-nums text-fg outline-none placeholder:font-normal placeholder:text-muted focus:ring-2 focus:ring-accent'
 
 export interface SplitQuickAction {
   label: string
@@ -267,7 +267,7 @@ function Stepper({ id, label, name, value, onChange }: { id: string; label: stri
       </button>
       <input
         id={id}
-        className={cx('w-7 bg-transparent text-center text-body-strong tabular-nums outline-none placeholder:text-muted', n > 0 ? 'text-fg' : 'text-muted')}
+        className={cx('w-8 bg-transparent text-center text-input font-semibold tabular-nums outline-none placeholder:text-muted', n > 0 ? 'text-fg' : 'text-muted')}
         inputMode="numeric"
         value={value}
         placeholder="0"
