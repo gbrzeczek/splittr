@@ -166,8 +166,8 @@ func normalizeContrast(g *image.Gray) {
 			hist[v]++
 		}
 	}
-	loTarget := total / 50        // 2%
-	hiTarget := total - total/50  // 98%
+	loTarget := total / 50       // 2%
+	hiTarget := total - total/50 // 98%
 	lo, hi := 0, 255
 	acc := 0
 	for i := 0; i < 256; i++ {

@@ -1,0 +1,52 @@
+{
+  "$schema": "./frontend/node_modules/oxlint/configuration_schema.json",
+  // Lint for bugs, not style: oxlint's "correctness" set plus the rules that
+  // match this app's failure modes. Run by `make lint` (with type info).
+  "plugins": ["typescript", "react", "unicorn", "oxc"],
+  "categories": { "correctness": "error" },
+  "rules": {
+    // Offline-first means most writes are Dexie/fetch promises: an un-awaited
+    // one drops its error (and its ordering) silently. Use `void` to say so.
+    // In e2e, a missing await on expect()/a locator action is a flaky test.
+    "typescript/no-floating-promises": "error",
+    "typescript/await-thenable": "error",
+    "react-hooks/rules-of-hooks": "error",
+
+    // Off: deliberate patterns here, so they'd only add noise.
+    // Sheets initialise their form once when opened, not on every prop change.
+    "react-hooks/exhaustive-deps": "off",
+    // React Compiler rules: the app isn't compiled and keeps latest-callback
+    // refs (ref.current = fn during render) on purpose.
+    "react/refs": "off",
+    "react/set-state-in-effect": "off",
+    "react/immutability": "off",
+    "react/purity": "off",
+    "react/globals": "off",
+    "react/use-memo": "off",
+    "react/preserve-manual-memoization": "off",
+    // Strings are spread on purpose to count code points like Go's
+    // utf8.RuneCountInString; audit snapshots are stringified on purpose.
+    "typescript/no-misused-spread": "off",
+    "typescript/no-base-to-string": "off",
+    "typescript/restrict-template-expressions": "off",
+    "typescript/unbound-method": "off",
+    // Intentional: `void el.offsetHeight` forces a reflow before a transition;
+    // split() accepts `Mode | string` because vectors and payloads are untyped;
+    // ErrorBoundary resets itself when the route changes.
+    "typescript/no-meaningless-void-operator": "off",
+    "typescript/no-redundant-type-constituents": "off",
+    "react/no-did-update-set-state": "off",
+    // Style, not bugs.
+    "unicorn/no-new-array": "off",
+    "unicorn/no-useless-spread": "off",
+    "unicorn/no-useless-length-check": "off",
+    "typescript/require-array-sort-compare": "off"
+  },
+  "overrides": [
+    {
+      // Playwright fixtures are `async ({}, use) => …`, not React hooks.
+      "files": ["**/e2e/**"],
+      "rules": { "react-hooks/rules-of-hooks": "off", "eslint/no-empty-pattern": "off" }
+    }
+  ]
+}

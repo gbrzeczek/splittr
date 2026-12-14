@@ -430,7 +430,9 @@ func TestMagicLink(t *testing.T) {
 		t.Fatalf("kind %s", kind)
 	}
 	var stored int
-	e.db.QueryRow(`SELECT COUNT(*) FROM magic_links WHERE token_hash = ?`, []byte(token)).Scan(&stored)
+	if err := e.db.QueryRow(`SELECT COUNT(*) FROM magic_links WHERE token_hash = ?`, []byte(token)).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
 	if stored != 0 {
 		t.Fatal("raw token stored in the database")
 	}
@@ -613,11 +615,15 @@ func TestSessionTokensStoredHashed(t *testing.T) {
 		t.Fatal("no session cookie")
 	}
 	var n int
-	e.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE token_hash = ?`, auth.HashToken(token)).Scan(&n)
+	if err := e.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE token_hash = ?`, auth.HashToken(token)).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
 	if n != 1 {
 		t.Fatal("session not found by hash")
 	}
-	e.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE token_hash = ?`, []byte(token)).Scan(&n)
+	if err := e.db.QueryRow(`SELECT COUNT(*) FROM sessions WHERE token_hash = ?`, []byte(token)).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
 	if n != 0 {
 		t.Fatal("raw token stored")
 	}

@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
 import { defineConfig } from 'vitest/config'
 import { VitePWA } from 'vite-plugin-pwa'
+import { bundleBudget } from './bundleBudget.ts'
 
 // The launch mark painted before any JS runs (index.html) and by <LaunchShell />
 // comes from one source — the app icon — and the launch background from the
@@ -38,6 +39,7 @@ function launchShell(): Plugin {
 export default defineConfig({
   plugins: [
     launchShell(),
+    bundleBudget(),
     react(),
     tailwindcss(),
     VitePWA({
@@ -96,5 +98,6 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     include: ['src/**/*.test.{ts,tsx}'],
+    setupFiles: ['src/test/setup.ts'],
   },
 })

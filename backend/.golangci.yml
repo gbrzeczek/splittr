@@ -1,0 +1,49 @@
+# golangci-lint v2: bug-finding linters only (run by `make lint` and CI).
+version: "2"
+
+linters:
+  default: none
+  enable:
+    - govet
+    - staticcheck
+    - unused
+    - ineffassign
+    # Unchecked errors, minus deferred cleanup. In tests too: an unchecked
+    # Row.Scan leaves a zero value, so "count == 0" assertions pass vacuously.
+    - errcheck
+    # FX, mail and push call out over HTTP; an unclosed body leaks a
+    # connection on a small host.
+    - bodyclose
+    # AGENTS.md §2: money is integer minor units and rates are
+    # fx_rate_micros. Floats are only for OCR box geometry.
+    - forbidigo
+  settings:
+    errcheck:
+      exclude-functions:
+        - (io.Closer).Close
+        - (*os.File).Close
+        - (*database/sql.DB).Close
+        - (*database/sql.Tx).Rollback
+        - os.Remove
+        # SSE writes: a gone client is noticed through the request context.
+        - fmt.Fprint
+        - fmt.Fprintf
+        - io.WriteString
+    staticcheck:
+      checks: ["all", "-ST1000", "-ST1003", "-ST1020", "-ST1021", "-ST1022", "-QF1001", "-QF1008"]
+    forbidigo:
+      forbid:
+        - pattern: ^(float32|float64|math\.Round|strconv\.ParseFloat)$
+          msg: "money is integer minor units and rates are fx_rate_micros (AGENTS.md §2); floats are only for OCR geometry"
+  exclusions:
+    rules:
+      - path: internal/ocr/
+        linters: [forbidigo]
+      # Tests read API responses as untyped JSON, where numbers are float64,
+      # and hand SSE bodies to a closer func that bodyclose can't follow.
+      - path: _test\.go
+        linters: [forbidigo, bodyclose]
+
+formatters:
+  enable:
+    - gofmt

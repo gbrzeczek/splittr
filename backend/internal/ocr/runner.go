@@ -313,7 +313,9 @@ func boxFromVertices(text string, verts [][2]float64) (Box, bool) {
 }
 
 // RapidOcrOnnx stdout parser: handles both
-//   boxPoint=[[x1, y1], [x2, y2], [x3, y3], [x4, y4]] ... text=...
+//
+//	boxPoint=[[x1, y1], [x2, y2], [x3, y3], [x4, y4]] ... text=...
+//
 // and multi-line block formats emitted by RapidOcrOnnx C++ builds.
 var (
 	reRapidPoly = regexp.MustCompile(`\[\s*\[\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]\s*,\s*\[\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]\s*,\s*\[\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]\s*,\s*\[\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\]\s*\]`)

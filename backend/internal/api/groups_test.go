@@ -245,8 +245,12 @@ func TestPushIsIdempotent(t *testing.T) {
 		}
 	}
 	var events, groups int
-	e.db.QueryRow("SELECT COUNT(*) FROM audit_events WHERE entity_id = ?", g.id).Scan(&events)
-	e.db.QueryRow("SELECT COUNT(*) FROM groups").Scan(&groups)
+	if err := e.db.QueryRow("SELECT COUNT(*) FROM audit_events WHERE entity_id = ?", g.id).Scan(&events); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.QueryRow("SELECT COUNT(*) FROM groups").Scan(&groups); err != nil {
+		t.Fatal(err)
+	}
 	if events != 2 || groups != 1 {
 		t.Fatalf("audit events %d, groups %d", events, groups)
 	}
@@ -449,7 +453,9 @@ func TestInviteJoinAndGhostClaim(t *testing.T) {
 	}
 	// The token is stored only as a hash.
 	var n int
-	e.db.QueryRow("SELECT COUNT(*) FROM group_invites WHERE token_hash = ?", []byte(tok)).Scan(&n)
+	if err := e.db.QueryRow("SELECT COUNT(*) FROM group_invites WHERE token_hash = ?", []byte(tok)).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
 	if n != 0 || strings.Contains(string(r.raw), "token_hash") {
 		t.Fatal("invite token stored in plain text")
 	}
@@ -491,7 +497,9 @@ func TestInviteJoinAndGhostClaim(t *testing.T) {
 		t.Fatalf("alice delta: %+v", d.Members)
 	}
 	var action, before string
-	e.db.QueryRow("SELECT action, before_json FROM audit_events WHERE entity_id = ? ORDER BY seq DESC LIMIT 1", ghost).Scan(&action, &before)
+	if err := e.db.QueryRow("SELECT action, before_json FROM audit_events WHERE entity_id = ? ORDER BY seq DESC LIMIT 1", ghost).Scan(&action, &before); err != nil {
+		t.Fatal(err)
+	}
 	if action != "update" || !strings.Contains(before, `"user_id":null`) {
 		t.Fatalf("claim audit: %s %s", action, before)
 	}
@@ -642,7 +650,9 @@ func TestGuestLinkRotateAndRevoke(t *testing.T) {
 		t.Fatalf("url: %s", url1)
 	}
 	var stored []byte
-	e.db.QueryRow("SELECT guest_token_hash FROM groups WHERE id = ?", g.id).Scan(&stored)
+	if err := e.db.QueryRow("SELECT guest_token_hash FROM groups WHERE id = ?", g.id).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
 	if bytes.Contains(stored, []byte(tok1)) || len(stored) != 32 {
 		t.Fatal("guest token not stored as a SHA-256 hash")
 	}

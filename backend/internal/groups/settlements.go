@@ -175,8 +175,8 @@ func settlementForWrite(ctx context.Context, q *dbq.Queries, user dbq.User, id s
 
 func (s *Service) updateSettlement(ctx context.Context, q *dbq.Queries, user dbq.User, m Mutation, n *notifications) (int64, *Conflict, error) {
 	var p struct {
-		FromMemberID opt[string] `json:"from_member_id"`
-		ToMemberID   opt[string] `json:"to_member_id"`
+		FromMemberID        opt[string] `json:"from_member_id"`
+		ToMemberID          opt[string] `json:"to_member_id"`
 		OriginalAmountMinor opt[int64]  `json:"original_amount_minor"`
 		OriginalCurrency    opt[string] `json:"original_currency"`
 		FxRateMicros        opt[int64]  `json:"fx_rate_micros"`

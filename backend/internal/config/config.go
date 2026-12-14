@@ -69,21 +69,21 @@ func Load(getenv func(string) string) (Config, error) {
 		return def
 	}
 	c := Config{
-		Addr:            get("SPLITTR_ADDR", ":8080"),
-		DBPath:          get("SPLITTR_DB_PATH", "data/db/splittr.db"),
-		MediaDir:        get("SPLITTR_MEDIA_DIR", "data/media"),
+		Addr:             get("SPLITTR_ADDR", ":8080"),
+		DBPath:           get("SPLITTR_DB_PATH", "data/db/splittr.db"),
+		MediaDir:         get("SPLITTR_MEDIA_DIR", "data/media"),
 		ClientIPHeader:   get("SPLITTR_CLIENT_IP_HEADER", ""),
 		WebDir:           get("SPLITTR_WEB_DIR", ""),
 		FXURL:            get("SPLITTR_FX_URL", "https://api.frankfurter.dev/v1"),
 		RegistrationMode: strings.ToLower(get("SPLITTR_REGISTRATION_MODE", RegistrationInviteOnly)),
 		ResendAPIKey:     get("RESEND_API_KEY", ""),
-		MailFrom:        get("MAIL_FROM", ""),
-		VAPIDPublicKey:  get("VAPID_PUBLIC_KEY", ""),
-		VAPIDPrivateKey: get("VAPID_PRIVATE_KEY", ""),
-		VAPIDSubject:    get("VAPID_SUBJECT", ""),
-		OCRBin:          get("SPLITTR_OCR_BIN", ""),
-		OCREngine:       get("SPLITTR_OCR_ENGINE", "auto"),
-		OCRModelDir:     get("SPLITTR_OCR_MODEL_DIR", ""),
+		MailFrom:         get("MAIL_FROM", ""),
+		VAPIDPublicKey:   get("VAPID_PUBLIC_KEY", ""),
+		VAPIDPrivateKey:  get("VAPID_PRIVATE_KEY", ""),
+		VAPIDSubject:     get("VAPID_SUBJECT", ""),
+		OCRBin:           get("SPLITTR_OCR_BIN", ""),
+		OCREngine:        get("SPLITTR_OCR_ENGINE", "auto"),
+		OCRModelDir:      get("SPLITTR_OCR_MODEL_DIR", ""),
 	}
 	switch c.RegistrationMode {
 	case RegistrationInviteOnly, RegistrationOpen, RegistrationClosed:

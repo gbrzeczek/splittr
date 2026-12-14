@@ -16,7 +16,11 @@ Rules for anyone changing **Splittr**. Read [SPEC.md](SPEC.md) for behavior and 
 
 ## Verification
 
-`make test` runs `go vet`, `go test`, the TypeScript typecheck and Vitest (both test suites include the ledger vectors; Vitest also scans the frontend for design-token violations). Run `make build` (or `npm run build`) when a change touches the build.
+`make test` runs `go vet`, `go test`, the TypeScript typecheck, Vitest and `make ledger-parity`. Both test suites include the ledger vectors; ledger parity also runs thousands of random cases through both ledgers and compares them (`SEED=… N=…` to explore). Vitest renders in `<StrictMode>`, like the app, and scans the frontend for design-token violations. `make lint` runs golangci-lint (with gofmt) and type-aware oxlint; `make check` runs lint, tests and the generated-code check. Run `make build` (or `npm run build`) when a change touches the build: it fails when the first-paint JS outgrows the budget in `frontend/bundleBudget.ts` or statically pulls in a lazy-only dependency.
+
+Some invariants are tests, so a new endpoint or query is checked without anyone remembering to:
+- `TestEveryRouteIsAuthorized` walks the router: every route needs a session unless it is listed in `publicRoutes` with a reason, and under `/api/groups/{groupID}` a stranger gets the same 404 as for a missing group.
+- `TestQueriesKeepHistory` refuses queries that update or delete `audit_events`/`sync_log` or hard-delete ledger rows. `TestMigrationsStayRollbackSafe` refuses drops and renames in a migration's Up (production rolls back by running the previous image on the migrated database). CI also refuses edits to migrations already on the base branch: add a new one.
 
 `make e2e` builds and runs the Playwright journeys in `e2e/` against the real binary. Run it when a change touches sync, offline behaviour, the service worker or a covered flow, and keep its locators on roles and labels.
 

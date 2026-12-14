@@ -28,11 +28,58 @@ jobs:
           go vet ./...
           go test -race ./...
 
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the migrations check diffs against the base branch
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            e2e/package-lock.json
+      - name: Go lint (and gofmt)
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: v2.16.0
+          working-directory: backend
+      - name: Install frontend and e2e dependencies (the TS linter needs their types)
+        run: |
+          (cd frontend && npm ci)
+          (cd e2e && npm ci)
+      - name: TypeScript lint (type-aware)
+        run: make lint-web
+      - uses: sqlc-dev/setup-sqlc@v4
+        with:
+          sqlc-version: "1.31.1"
+      - name: Generated queries and go.mod are up to date
+        run: make check-generated
+      - name: Migrations on the base branch are never edited
+        if: github.event_name == 'pull_request'
+        run: |
+          changed=$(git diff --name-only --diff-filter=DMR "origin/${{ github.base_ref }}...HEAD" -- backend/internal/db/migrations)
+          if [ -n "$changed" ]; then
+            echo "::error::Production databases already ran these migrations, so edits never reach them. Add a new migration instead: $changed"
+            exit 1
+          fi
+
   frontend:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -45,6 +92,10 @@ jobs:
           npm run typecheck
           npm test
           npm run build
+      # A fresh seed each run keeps finding new cases; a failure prints the
+      # seed, and `make ledger-parity SEED=<n>` reproduces it.
+      - name: Ledger parity on random cases (Go vs TypeScript)
+        run: make ledger-parity SEED=${{ github.run_number }} N=5000
       - name: Keep the PWA build for the e2e job
         uses: actions/upload-artifact@v4
         with:

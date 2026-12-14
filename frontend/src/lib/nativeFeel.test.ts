@@ -77,10 +77,11 @@ describe('expense draft store', () => {
 
 describe('close watcher (Android Back)', () => {
   it('calls onClose on a close request and re-arms while still open', () => {
-    const made: Array<{ onclose: ((e: Event) => void) | null; destroyed: boolean }> = []
+    const made: Array<{ onclose: ((e: Event) => void) | null; destroyed: boolean; closed: boolean }> = []
     class FakeWatcher {
       onclose: ((e: Event) => void) | null = null
       destroyed = false
+      closed = false
       constructor() {
         made.push(this)
       }
@@ -91,14 +92,20 @@ describe('close watcher (Android Back)', () => {
     vi.stubGlobal('CloseWatcher', FakeWatcher)
     vi.useFakeTimers()
     const onClose = vi.fn()
+    // StrictMode mounts effects twice; only the watchers still armed count.
+    const live = () => made.filter((w) => !w.destroyed && !w.closed)
+    const closeRequest = (w: FakeWatcher) => {
+      w.closed = true
+      w.onclose?.(new Event('close'))
+    }
     const { rerender, unmount } = renderHook(({ active }) => useCloseWatcher(active, onClose), { initialProps: { active: true } })
-    expect(made).toHaveLength(1)
-    made[0].onclose?.(new Event('close'))
+    expect(live()).toHaveLength(1)
+    closeRequest(live()[0] as FakeWatcher)
     expect(onClose).toHaveBeenCalledTimes(1)
     vi.runAllTimers()
-    expect(made).toHaveLength(2) // re-armed: the sheet asked "Discard?" and stayed open
+    expect(live()).toHaveLength(1) // re-armed: the sheet asked "Discard?" and stayed open
     rerender({ active: false })
-    expect(made[1].destroyed).toBe(true)
+    expect(live()).toHaveLength(0)
     unmount()
     vi.useRealTimers()
   })
