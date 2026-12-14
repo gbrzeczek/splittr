@@ -1,6 +1,6 @@
-import { CalendarDays, ChevronDown, Coins, ImagePlus, ScanLine, Tag, Users, Wallet, X } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Avatar, Button, Chip, SegmentedControl, Sheet, TextField, cx, useToast } from '../../components/ui'
+import { CalendarDays, ChevronDown, Coins, Image as ImageIcon, ImagePlus, NotebookPen, Plus, Repeat as RepeatIcon, ScanLine, Tag, Users, Wallet, X } from 'lucide-react'
+import { Children, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Avatar, Button, Chip, MenuSelect, Sheet, TextField, cx, useToast } from '../../components/ui'
 import { useData } from '../../db/DataProvider'
 import { computeAmounts, templateOf } from '../../db/expense'
 import { addAttachment, createCategory, createExpense, createRecurring, updateExpense } from '../../db/mutations'
@@ -797,32 +797,69 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
             />
           </>
         )}
-        <TextField label="Notes" value={d.notes} maxLength={1000} onChange={(e) => set({ notes: e.target.value })} />
-        {!editing && (
-          <div className="flex flex-col gap-2">
-            <span className="text-subhead font-semibold">Repeat</span>
-            <SegmentedControl<Cadence | 'never'>
-              label="Repeat"
-              value={d.repeat}
-              onChange={(repeat) => set({ repeat })}
-              options={[
-                { value: 'never', label: 'Never' },
-                { value: 'weekly', label: 'Weekly' },
-                { value: 'monthly', label: 'Monthly' },
-                { value: 'yearly', label: 'Yearly' },
-              ]}
+        <ExtrasCard>
+          <label className="flex min-h-13 items-start gap-3 px-4 py-3.5">
+            <NotebookPen size={20} strokeWidth={1.75} className="mt-px shrink-0 text-muted" aria-hidden />
+            <AutoGrowTextarea
+              aria-label="Notes"
+              placeholder="Add a note"
+              value={d.notes}
+              maxLength={1000}
+              onChange={(notes) => set({ notes })}
             />
-            {d.repeat !== 'never' && <p className="text-caption text-muted">Next one is added on {dateChip(occurrence(d.date, d.repeat, 1))}.</p>}
-          </div>
-        )}
-        <div className="flex items-center gap-2">
-          {photoButton}
-          {photos.length > 0 && (
-            <Button variant="ghost" size="sm" icon={<X size={16} strokeWidth={1.75} aria-hidden />} onClick={() => setPhotos([])}>
-              Remove
-            </Button>
+          </label>
+          {!editing && (
+            <div className="flex min-h-13 items-center gap-3 px-4 py-2">
+              <RepeatIcon size={20} strokeWidth={1.75} className="shrink-0 text-muted" aria-hidden />
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-body text-fg">Repeat</span>
+                {d.repeat !== 'never' && <span className="text-subhead text-muted">Next one on {dateChip(occurrence(d.date, d.repeat, 1))}</span>}
+              </span>
+              <MenuSelect<Cadence | 'never'>
+                label="Repeat"
+                align="right"
+                value={d.repeat}
+                onChange={(repeat) => set({ repeat })}
+                options={[
+                  { value: 'never', label: 'Never' },
+                  { value: 'weekly', label: 'Weekly' },
+                  { value: 'monthly', label: 'Monthly' },
+                  { value: 'yearly', label: 'Yearly' },
+                ]}
+              />
+            </div>
           )}
-        </div>
+          <div className="flex min-h-13 flex-col gap-3 px-4 py-2">
+            <div className="flex min-h-9 items-center gap-3">
+              <ImageIcon size={20} strokeWidth={1.75} className="shrink-0 text-muted" aria-hidden />
+              <span className="flex-1 text-body text-fg">Photos</span>
+              <input ref={fileRef} type="file" accept="image/*" multiple className="sr-only" aria-label="Attach receipt photo" onChange={(e) => void onPhoto(e.target.files)} />
+              {photos.length === 0 && (
+                <button type="button" aria-label="Add photo" className="press -my-2 flex min-h-11 items-center gap-0.5 text-body-strong text-link" onClick={() => fileRef.current?.click()}>
+                  Add
+                  <Plus size={16} strokeWidth={2.25} aria-hidden />
+                </button>
+              )}
+            </div>
+            {photos.length > 0 && (
+              <div className="flex flex-wrap gap-2 pb-1 pl-8">
+                {photos.map((blob, i) => (
+                  <PhotoThumb key={i} blob={blob} index={i} onRemove={() => setPhotos((cur) => cur.filter((_, j) => j !== i))} />
+                ))}
+                {photos.length < 10 && (
+                  <button
+                    type="button"
+                    aria-label="Add photo"
+                    className="press flex size-16 items-center justify-center rounded-md border-[1.5px] border-dashed border-[color-mix(in_srgb,var(--text)_24%,transparent)] text-muted"
+                    onClick={() => fileRef.current?.click()}
+                  >
+                    <Plus size={20} strokeWidth={1.75} aria-hidden />
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </ExtrasCard>
         {/* Pinned commit (DESIGN.md §7.13): stays in thumb reach while the long form scrolls. */}
         <div className="sticky-commit">
           <Button type="submit" size="lg" className="w-full">
@@ -1021,5 +1058,66 @@ function DefaultsCard({ fields, category }: { fields: DefaultField[]; category: 
       <div className="mx-4 h-px bg-[color-mix(in_srgb,var(--text)_14%,transparent)]" aria-hidden />
       {category}
     </div>
+  )
+}
+
+const hairline = 'bg-[color-mix(in_srgb,var(--text)_14%,transparent)]'
+
+/** Notes, Repeat and Photos as one inset card of rows (DESIGN.md §7.13). */
+function ExtrasCard({ children }: { children: ReactNode }) {
+  const rows = Children.toArray(children).filter(Boolean)
+  return (
+    <div className="overflow-visible rounded-lg bg-surface-2">
+      {rows.map((row, i) => (
+        <div key={i} className="relative">
+          {i > 0 && <span className={cx('pointer-events-none absolute top-0 right-0 left-12 h-px', hairline)} aria-hidden />}
+          {row}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Borderless textarea that grows with its content (one line when empty). */
+function AutoGrowTextarea({ value, onChange, ...rest }: Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange' | 'value'> & { value: string; onChange: (v: string) => void }) {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [value])
+  return (
+    <textarea
+      ref={ref}
+      rows={1}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      className="min-h-5 w-full flex-1 resize-none overflow-hidden bg-transparent text-body text-fg outline-none placeholder:text-muted"
+      {...rest}
+    />
+  )
+}
+
+/** 64px square photo thumbnail with a remove badge. */
+function PhotoThumb({ blob, index, onRemove }: { blob: Blob; index: number; onRemove: () => void }) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    const u = URL.createObjectURL(blob)
+    setUrl(u)
+    return () => URL.revokeObjectURL(u)
+  }, [blob])
+  return (
+    <span className="relative size-16 shrink-0">
+      {url && <img src={url} alt={`Photo ${index + 1}`} className="size-16 rounded-md object-cover" />}
+      <button
+        type="button"
+        aria-label={`Remove photo ${index + 1}`}
+        onClick={onRemove}
+        className="press absolute -top-1.5 -right-1.5 flex size-6 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--text)_80%,transparent)] text-bg shadow-sm after:absolute after:-inset-2.5 after:content-['']"
+      >
+        <X size={14} strokeWidth={2.5} aria-hidden />
+      </button>
+    </span>
   )
 }

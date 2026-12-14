@@ -1,6 +1,6 @@
-import { Check, ChevronDown, Minus, Plus, ScanLine, X } from 'lucide-react'
+import { Check, Minus, Plus, ScanLine, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { Amount, Avatar, Button, Chip, cx } from '../../components/ui'
+import { Amount, Avatar, Button, Chip, MenuSelect, cx } from '../../components/ui'
 import type { ItemType, SplitMode } from '../../db/types'
 import { minorUnits } from '../../ledger'
 import { userLocale } from '../../lib/locale'
@@ -120,11 +120,11 @@ export function SplitSection<M extends SplitMode>({
         <div className="flex min-w-0 items-baseline gap-1.5">
           <h3 className="text-label text-muted">{title}</h3>
           {modes.length > 1 && (
-            <ModeMenu
-              title={title}
-              modes={modes}
-              mode={mode}
-              onMode={(m) => {
+            <MenuSelect<M>
+              label={`${title} mode`}
+              options={modes.map((m) => ({ value: m, label: MODE_LABEL[m] }))}
+              value={mode}
+              onChange={(m) => {
                                 // Values don't carry across modes: shares start at 1 for everyone included; Exact and Percent start at 0 (typing includes).
                 if (m !== mode && m !== 'even' && m !== 'items') {
                   const next = { ...lines }
@@ -289,74 +289,6 @@ function Stepper({ id, label, name, value, onChange }: { id: string; label: stri
   )
 }
 
-/** "Evenly ⌄" button that opens a small popover menu of split modes. */
-function ModeMenu<M extends SplitMode>({ title, modes, mode, onMode }: { title: string; modes: M[]; mode: M; onMode: (m: M) => void }) {
-  const [open, setOpen] = useState(false)
-  const wrap = useRef<HTMLSpanElement>(null)
-  const menu = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: PointerEvent) => {
-      if (!wrap.current?.contains(e.target as Node)) setOpen(false)
-    }
-    document.addEventListener('pointerdown', onDown, true)
-    menu.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true })
-    return () => document.removeEventListener('pointerdown', onDown, true)
-  }, [open])
-  const pick = (m: M) => {
-    haptic.tap()
-    onMode(m)
-    setOpen(false)
-  }
-  return (
-    <span ref={wrap} className="relative">
-      <button
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`${title} mode: ${MODE_LABEL[mode]}`}
-        onClick={() => setOpen((o) => !o)}
-        className="press -my-2 flex min-h-11 items-center gap-0.5 text-body-strong text-fg"
-      >
-        {MODE_LABEL[mode]}
-        <ChevronDown size={14} strokeWidth={2.25} className={cx('text-muted transition-transform duration-150', open && 'rotate-180')} aria-hidden />
-      </button>
-      {open && (
-        <div
-          ref={menu}
-          role="menu"
-          aria-label={`${title} mode`}
-          className="animate-menu-in absolute top-full left-0 z-20 mt-1 min-w-48 origin-top-left overflow-hidden rounded-lg border border-border bg-surface py-1 shadow-popover"
-          onKeyDown={(e) => {
-            const els = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])]
-            const idx = els.indexOf(document.activeElement as HTMLElement)
-            if (e.key === 'Escape') {
-              e.stopPropagation()
-              setOpen(false)
-            } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-              e.preventDefault()
-              els[(idx + (e.key === 'ArrowDown' ? 1 : els.length - 1)) % els.length]?.focus()
-            }
-          }}
-        >
-          {modes.map((m) => (
-            <button
-              key={m}
-              type="button"
-              role="menuitemradio"
-              aria-checked={m === mode}
-              onClick={() => pick(m)}
-              className="press flex min-h-11 w-full items-center justify-between gap-3 px-4 text-left text-body text-fg focus-visible:bg-surface-2 focus-visible:outline-none"
-            >
-              {MODE_LABEL[m]}
-              {m === mode && <Check size={18} strokeWidth={2.25} className="text-accent" aria-hidden />}
-            </button>
-          ))}
-        </div>
-      )}
-    </span>
-  )
-}
 
 const ADJ: Array<{ type: ItemType; label: string }> = [
   { type: 'tax', label: 'Tax' },

@@ -248,6 +248,23 @@ describe('1-person groups and 1-person expenses', () => {
     expect(within(expanded).getAllByRole('checkbox')).toHaveLength(2)
   })
 
+  it('sets notes and repeat from the extras card in the full editor', async () => {
+    localStorage.clear()
+    render(
+      <ToastProvider>
+        <ExpenseSheet open onClose={vi.fn()} detail={makeDetail([meMember, bobMember])} />
+      </ToastProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'More options' }))
+    fireEvent.change(screen.getByLabelText('Amount (EUR)'), { target: { value: '20' } })
+    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'Split the tip too' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Repeat: Never' }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Monthly' }))
+    expect(screen.getByRole('button', { name: 'Repeat: Monthly' })).toBeTruthy()
+    expect(screen.getByText(/^Next one on /)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add photo' })).toBeTruthy()
+  })
+
   it('keeps the category when the selected tile is tapped again', () => {
     localStorage.clear()
     render(
