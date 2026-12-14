@@ -12,12 +12,15 @@ A mobile-first, local-first PWA for splitting group expenses. It is a Go binary 
 Requirements: Go 1.26+, Node 22+, and [`sqlc`](https://sqlc.dev) if you change SQL.
 
 ```bash
-make install      # npm ci + go mod download
+make install      # npm ci (frontend, e2e) + go mod download
 make dev-api      # Go API on :8080 (emails print to stdout)
 make dev-web      # Vite on :5173, proxies /api to :8080
 make test         # go vet + go test, typecheck + Vitest
 make build        # PWA embedded into a static binary at backend/bin/splittr
+make e2e          # build, then Playwright end-to-end tests (e2e/) on an emulated iPhone
 make sqlc         # regenerate backend/internal/db/dbq after editing SQL
 ```
 
 In development, `/dev/ui` shows a gallery of the design-system components. Configuration is documented in [.env.example](.env.example). For Web Push, generate keys with `backend/bin/splittr vapid-keys`.
+
+The e2e tests need Chromium once: `cd e2e && npx playwright install chromium`. Pass Playwright flags with `make e2e ARGS="--ui"`.
