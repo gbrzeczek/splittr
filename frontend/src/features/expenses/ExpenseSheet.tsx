@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronDown, ChevronRight, Coins, ImagePlus, ScanLine, Tag, Users, Wallet, X } from 'lucide-react'
+import { CalendarDays, ChevronDown, Coins, ImagePlus, ScanLine, Tag, Users, Wallet, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, Chip, SegmentedControl, Sheet, TextField, cx, useToast } from '../../components/ui'
 import { useData } from '../../db/DataProvider'
@@ -581,16 +581,24 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
           category={
             <button
               type="button"
-              className="press flex min-h-13 w-full items-center gap-3 px-4 text-left"
+              className="press flex w-full items-center gap-3 px-4 py-3 text-left"
               onClick={() => setPanel('category')}
               aria-label={`Category ${d.categoryId ? cat.name : 'none'}`}
             >
-              {d.categoryId ? <CategoryTile category={cat} size={28} /> : <Tag size={20} strokeWidth={1.75} className="shrink-0 text-muted" aria-hidden />}
-              <span className="text-body">Category</span>
-              <span className={cx('ml-auto truncate text-body', d.categoryId ? 'font-semibold text-fg' : 'text-muted')}>
-                {d.categoryId ? categoryDisplayName(categories, d.categoryId) : 'Select'}
+              {d.categoryId ? (
+                <CategoryTile category={cat} size={32} />
+              ) : (
+                <span className="flex size-8 shrink-0 items-center justify-center">
+                  <Tag size={22} strokeWidth={1.75} className="text-muted" aria-hidden />
+                </span>
+              )}
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-label text-muted">Category</span>
+                <span className="flex min-w-0 items-center gap-0.5 text-body-strong text-fg">
+                  <span className="truncate">{d.categoryId ? categoryDisplayName(categories, d.categoryId) : 'None'}</span>
+                  <ChevronDown size={13} strokeWidth={2.25} className="shrink-0 text-muted" aria-hidden />
+                </span>
               </span>
-              <ChevronRight size={18} strokeWidth={2} className="-mr-1 shrink-0 text-muted" aria-hidden />
             </button>
           }
         />
