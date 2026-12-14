@@ -1,17 +1,21 @@
-import { Minus, Plus, ScanLine, X } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { Amount, Avatar, Button, Chip, SegmentedControl, cx } from '../../components/ui'
+import { Check, ChevronDown, Minus, Plus, ScanLine, X } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Amount, Avatar, Button, Chip, cx } from '../../components/ui'
 import type { ItemType, SplitMode } from '../../db/types'
 import { minorUnits } from '../../ledger'
 import { userLocale } from '../../lib/locale'
 import { formatAmount } from '../../lib/money'
-import { itemsTotalMinor, newItem, remainderHint, type ItemDraft, type LineDraft } from './draft'
+import { haptic } from '../../lib/platform'
+import { assignedProgress, evenHint, itemsTotalMinor, newItem, remainderHint, type ItemDraft, type LineDraft } from './draft'
 import type { Person } from './rows'
 
 const MODE_LABEL: Record<SplitMode, string> = { even: 'Evenly', exact: 'Exact', percent: 'Percent', shares: 'Shares', items: 'Items' }
 
 const inputCls =
   'h-11 w-20 rounded-md bg-surface-2 px-3 text-right text-input tabular-nums text-fg outline-none placeholder:text-muted focus:ring-2 focus:ring-accent'
+
+const rowInputCls =
+  'h-9 w-24 rounded-full bg-surface px-3 text-right text-body-strong tabular-nums text-fg outline-none placeholder:font-normal placeholder:text-muted focus:ring-2 focus:ring-accent'
 
 export interface SplitQuickAction {
   label: string
@@ -20,8 +24,10 @@ export interface SplitQuickAction {
 }
 
 /**
- * One side of the full split editor (DESIGN.md §7.3): a segmented control
- * for the mode and a row per member with a checkbox or an input.
+ * One side of the full split editor (DESIGN.md §7.13): a header with the
+ * mode menu ("Split · Evenly ⌄") and quick chips, then a row per member.
+ * The whole row toggles the member; included rows show their amount, an
+ * input (Exact/Percent) or a stepper (Shares), excluded rows an empty ring.
  */
 export function SplitSection<M extends SplitMode>({
   title,
@@ -64,15 +70,71 @@ export function SplitSection<M extends SplitMode>({
   onScanReceipt?: () => void
   scanning?: boolean
 }) {
+  const locale = userLocale()
   const set = (id: string, patch: Partial<LineDraft>) => onLines({ ...lines, [id]: { ...(lines[id] ?? { on: false, text: '' }), ...patch } })
-  const hint = remainderHint(lines, mode, total, currency)
+  const toggle = (id: string, on: boolean) => {
+    haptic.tap()
+    if (!on) set(id, { on: false, text: mode === 'even' ? (lines[id]?.text ?? '') : '' })
+    else set(id, { on: true, text: mode === 'shares' && !(Number(lines[id]?.text) > 0) ? '1' : (lines[id]?.text ?? '') })
+  }
+  const verb = title === 'Paid by' ? 'paid' : 'takes part'
   const groupLabel = `${title}: ${MODE_LABEL[mode]}`
+  const onCount = people.filter((p) => lines[p.id]?.on).length
+
+  let summary: ReactNode = null
+  if (error) {
+    summary = (
+      <p className="text-caption text-negative" role="alert">
+        {error}
+      </p>
+    )
+  } else if (mode === 'exact' || mode === 'percent') {
+    const progress = assignedProgress(lines, mode, total, currency)
+    const hint = remainderHint(lines, mode, total, currency)
+    const frac = progress && progress.target > 0 ? Math.min(1, progress.sum / progress.target) : 0
+    const over = !!progress && progress.sum > progress.target
+    summary = (
+      <div className="flex flex-col gap-1.5 px-1">
+        <div className="h-1 overflow-hidden rounded-full bg-surface-2" aria-hidden>
+          <div
+            className={cx('h-full rounded-full transition-[width] duration-200 motion-reduce:transition-none', over ? 'bg-negative' : 'bg-accent')}
+            style={{ width: `${frac * 100}%` }}
+          />
+        </div>
+        <p className={cx('text-caption', over ? 'text-negative' : 'text-muted')}>{hint ?? 'All assigned'}</p>
+      </div>
+    )
+  } else if (mode === 'shares') {
+    const shares = people.reduce((n, p) => n + (lines[p.id]?.on ? Number(lines[p.id]?.text) || 0 : 0), 0)
+    summary = <p className="px-1 text-caption text-muted">{shares === 1 ? '1 share' : `${shares} shares`}</p>
+  } else if (mode === 'even' && onCount > 1) {
+    summary = <p className="px-1 text-caption text-muted">{evenHint(total, onCount, currency, locale)}</p>
+  }
+
   return (
     <section className="flex flex-col gap-2" aria-label={title}>
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-label text-muted">{title}</h3>
+      <div className="flex min-h-9 items-center justify-between gap-2 px-1">
+        <div className="flex min-w-0 items-baseline gap-1.5">
+          <h3 className="text-label text-muted">{title}</h3>
+          {modes.length > 1 && (
+            <ModeMenu
+              title={title}
+              modes={modes}
+              mode={mode}
+              onMode={(m) => {
+                                // Amounts don't carry across modes: shares start at 1, Exact and Percent start empty.
+                if (m !== mode && m !== 'even' && m !== 'items') {
+                  const next = { ...lines }
+                  for (const [id, l] of Object.entries(lines)) next[id] = { ...l, text: m === 'shares' && l.on ? '1' : '' }
+                  onLines(next)
+                }
+                onMode(m)
+              }}
+            />
+          )}
+        </div>
         {quickActions && quickActions.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
             {quickActions.map((a) => (
               <Chip key={a.label} active={a.active} aria-pressed={a.active} onClick={a.onClick}>
                 {a.label}
@@ -81,9 +143,6 @@ export function SplitSection<M extends SplitMode>({
           </div>
         )}
       </div>
-      {modes.length > 1 && (
-        <SegmentedControl<M> label={`${title} mode`} value={mode} onChange={onMode} options={modes.map((m) => ({ value: m, label: MODE_LABEL[m] }))} />
-      )}
       {mode === 'items' && items && onItems ? (
         <ItemsEditor
           items={items}
@@ -98,54 +157,196 @@ export function SplitSection<M extends SplitMode>({
         />
       ) : (
         <div className="overflow-hidden rounded-lg bg-surface-2" role="group" aria-label={groupLabel}>
-          {people.map((p) => {
+          {people.map((p, i) => {
             const l = lines[p.id] ?? { on: false, text: '' }
             const amount = preview?.get(p.id)
+            const cleanName = p.name.replace(/ \(you\)$/, '')
+            const you = cleanName !== p.name
+            const withControl = l.on && mode !== 'even'
+            const kind = mode === 'exact' ? 'amount' : mode === 'percent' ? 'percent' : 'shares'
+            const inputLabel = `${p.name} ${kind} (${title.toLowerCase()})`
             return (
-              <div key={p.id} className="flex min-h-11 items-center gap-3 px-3 py-1.5">
-                <input
-                  type="checkbox"
-                  className="size-5 shrink-0 accent-[var(--accent)]"
-                  checked={l.on}
-                  onChange={(e) => set(p.id, { on: e.target.checked })}
-                  aria-label={`${p.name} ${title === 'Paid by' ? 'paid' : 'takes part'}`}
-                />
-                <Avatar seed={p.seed} name={p.name.replace(/ \(you\)$/, '')} ghost={p.ghost} size={32} />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className={cx('truncate text-body', !l.on && 'text-muted')}>{p.name}</span>
-                  {mode !== 'even' && mode !== 'exact' && l.on && amount !== undefined && (
-                    <Amount minor={amount} currency={currency} className="text-subhead text-muted" />
+              <div key={p.id} className="relative flex min-h-13 items-center">
+                {i > 0 && <span className="pointer-events-none absolute top-0 right-0 left-[60px] h-px bg-[color-mix(in_srgb,var(--text)_10%,transparent)]" aria-hidden />}
+                <button
+                  type="button"
+                  role="checkbox"
+                  aria-checked={l.on}
+                  aria-label={`${p.name} ${verb}`}
+                  onClick={() => toggle(p.id, !l.on)}
+                  className="press flex min-h-13 min-w-0 flex-1 items-center gap-3 self-stretch py-2 pl-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset"
+                >
+                  <Avatar seed={p.seed} name={cleanName} ghost={p.ghost} size={32} />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className={cx('truncate text-body', l.on ? 'text-fg' : 'text-muted')}>
+                      {cleanName}
+                      {you && <span className="text-muted"> (you)</span>}
+                    </span>
+                    {withControl && mode !== 'exact' && amount !== undefined && (
+                      <Amount minor={amount} currency={currency} className="text-subhead text-muted" />
+                    )}
+                  </span>
+                  {mode === 'even' && l.on && amount !== undefined && (
+                    <Amount minor={amount} currency={currency} className="shrink-0 text-body text-muted tabular-nums" />
                   )}
-                </span>
-                {mode !== 'even' && (
-                  <span className="flex shrink-0 items-center gap-1">
+                  {!withControl && <CheckMark on={l.on} />}
+                </button>
+                {withControl && mode === 'shares' && (
+                  <Stepper
+                    label={inputLabel}
+                    name={p.name}
+                    value={l.text}
+                    onChange={(text) => set(p.id, { text })}
+                    onRemove={() => toggle(p.id, false)}
+                  />
+                )}
+                {withControl && mode !== 'shares' && (
+                  <span className="mr-4 flex shrink-0 items-center gap-1">
                     <input
-                      className={inputCls}
-                      inputMode={mode === 'shares' ? 'numeric' : 'decimal'}
+                      className={rowInputCls}
+                      inputMode="decimal"
                       value={l.text}
                       placeholder="0"
-                      aria-label={`${p.name} ${mode === 'exact' ? 'amount' : mode === 'percent' ? 'percent' : 'shares'} (${title.toLowerCase()})`}
-                      onChange={(e) => set(p.id, { text: e.target.value, on: e.target.value.trim() !== '' && e.target.value.trim() !== '0' ? true : l.on })}
+                      aria-label={inputLabel}
+                      onChange={(e) => set(p.id, { text: e.target.value })}
                     />
                     {mode === 'percent' && <span className="text-body text-muted">%</span>}
                   </span>
-                )}
-                {mode === 'even' && l.on && amount !== undefined && (
-                  <Amount minor={amount} currency={currency} className="w-20 shrink-0 text-right text-subhead text-muted" />
                 )}
               </div>
             )
           })}
         </div>
       )}
-      {error ? (
-        <p className="text-caption text-negative" role="alert">
-          {error}
-        </p>
-      ) : hint ? (
-        <p className="text-caption text-muted">{hint}</p>
-      ) : null}
+      {summary}
     </section>
+  )
+}
+
+/** The trailing round check of a member row (DESIGN.md §7.13). */
+function CheckMark({ on }: { on: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={cx(
+        'mr-4 flex size-6 shrink-0 items-center justify-center rounded-full transition-[background-color,box-shadow,transform] duration-150 motion-reduce:transition-none',
+        on ? 'scale-100 bg-accent' : 'shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--text)_32%,transparent)]',
+      )}
+    >
+      {on && <Check size={15} strokeWidth={3} className="text-white" />}
+    </span>
+  )
+}
+
+/** − n + for Shares; going below 1 takes the member out. */
+function Stepper({ label, name, value, onChange, onRemove }: { label: string; name: string; value: string; onChange: (v: string) => void; onRemove: () => void }) {
+  const n = Number(value) || 0
+  const btn = 'press flex size-9 shrink-0 items-center justify-center rounded-full text-accent'
+  return (
+    <span className="mr-3 flex h-9 shrink-0 items-center rounded-full bg-surface">
+      <button
+        type="button"
+        className={btn}
+        aria-label={n <= 1 ? `Remove ${name}` : `One share less for ${name}`}
+        onClick={() => {
+          haptic.tap()
+          if (n <= 1) onRemove()
+          else onChange(String(n - 1))
+        }}
+      >
+        <Minus size={16} strokeWidth={2.25} aria-hidden />
+      </button>
+      <input
+        className="w-7 bg-transparent text-center text-body-strong tabular-nums text-fg outline-none"
+        inputMode="numeric"
+        value={value}
+        aria-label={label}
+        onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 3))}
+        onBlur={() => {
+          if (!(Number(value) > 0)) onRemove()
+        }}
+      />
+      <button
+        type="button"
+        className={btn}
+        aria-label={`One share more for ${name}`}
+        onClick={() => {
+          haptic.tap()
+          onChange(String(Math.min(999, n + 1)))
+        }}
+      >
+        <Plus size={16} strokeWidth={2.25} aria-hidden />
+      </button>
+    </span>
+  )
+}
+
+/** "Evenly ⌄" button that opens a small popover menu of split modes. */
+function ModeMenu<M extends SplitMode>({ title, modes, mode, onMode }: { title: string; modes: M[]; mode: M; onMode: (m: M) => void }) {
+  const [open, setOpen] = useState(false)
+  const wrap = useRef<HTMLSpanElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: PointerEvent) => {
+      if (!wrap.current?.contains(e.target as Node)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', onDown, true)
+    menu.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true })
+    return () => document.removeEventListener('pointerdown', onDown, true)
+  }, [open])
+  const pick = (m: M) => {
+    haptic.tap()
+    onMode(m)
+    setOpen(false)
+  }
+  return (
+    <span ref={wrap} className="relative">
+      <button
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${title} mode: ${MODE_LABEL[mode]}`}
+        onClick={() => setOpen((o) => !o)}
+        className="press -my-2 flex min-h-11 items-center gap-0.5 text-body-strong text-fg"
+      >
+        {MODE_LABEL[mode]}
+        <ChevronDown size={14} strokeWidth={2.25} className={cx('text-muted transition-transform duration-150', open && 'rotate-180')} aria-hidden />
+      </button>
+      {open && (
+        <div
+          ref={menu}
+          role="menu"
+          aria-label={`${title} mode`}
+          className="animate-menu-in absolute top-full left-0 z-20 mt-1 min-w-48 origin-top-left overflow-hidden rounded-lg border border-border bg-surface py-1 shadow-popover"
+          onKeyDown={(e) => {
+            const els = [...(menu.current?.querySelectorAll<HTMLElement>('[role="menuitemradio"]') ?? [])]
+            const idx = els.indexOf(document.activeElement as HTMLElement)
+            if (e.key === 'Escape') {
+              e.stopPropagation()
+              setOpen(false)
+            } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              e.preventDefault()
+              els[(idx + (e.key === 'ArrowDown' ? 1 : els.length - 1)) % els.length]?.focus()
+            }
+          }}
+        >
+          {modes.map((m) => (
+            <button
+              key={m}
+              type="button"
+              role="menuitemradio"
+              aria-checked={m === mode}
+              onClick={() => pick(m)}
+              className="press flex min-h-11 w-full items-center justify-between gap-3 px-4 text-left text-body text-fg focus-visible:bg-surface-2 focus-visible:outline-none"
+            >
+              {MODE_LABEL[m]}
+              {m === mode && <Check size={18} strokeWidth={2.25} className="text-accent" aria-hidden />}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
   )
 }
 

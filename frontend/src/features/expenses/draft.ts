@@ -262,7 +262,8 @@ function message(e: LedgerError, side: 'paid' | 'split' | 'items'): string {
  * What's left to assign in exact/percent modes, e.g. "€3.00 left" or
  * "5% over". null when there's nothing to say.
  */
-export function remainderHint(lines: Record<string, LineDraft>, mode: SplitMode, total: number | null, currency: string, locale?: string): string | null {
+/** How much of an Exact/Percent split is assigned so far (minor units or percent micros), or null when unparseable. */
+export function assignedProgress(lines: Record<string, LineDraft>, mode: SplitMode, total: number | null, currency: string, locale?: string): { sum: number; target: number } | null {
   if (mode !== 'exact' && mode !== 'percent') return null
   let sum = 0
   for (const l of Object.values(lines)) {
@@ -271,7 +272,13 @@ export function remainderHint(lines: Record<string, LineDraft>, mode: SplitMode,
     if (v === null) return null
     sum += v
   }
-  const target = mode === 'exact' ? (total ?? 0) : 1_000_000
+  return { sum, target: mode === 'exact' ? (total ?? 0) : 1_000_000 }
+}
+
+export function remainderHint(lines: Record<string, LineDraft>, mode: SplitMode, total: number | null, currency: string, locale?: string): string | null {
+  const progress = assignedProgress(lines, mode, total, currency, locale)
+  if (!progress) return null
+  const { sum, target } = progress
   const diff = target - sum
   if (diff === 0) return null
   const fmt = (n: number) => (mode === 'exact' ? formatAmount(n, currency, { locale }).text : `${percentInput(n, locale)}%`)

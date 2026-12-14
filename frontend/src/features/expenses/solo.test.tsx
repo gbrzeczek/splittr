@@ -217,7 +217,8 @@ describe('1-person groups and 1-person expenses', () => {
     // Full Editor: switch to Exact, then use "Just me" quick action to collapse back to a clean 1-person split.
     fireEvent.click(screen.getByRole('button', { name: 'More options' }))
     const splitSection = screen.getByRole('region', { name: 'Split' })
-    fireEvent.click(within(splitSection).getByRole('radio', { name: 'Exact' }))
+    fireEvent.click(within(splitSection).getByRole('button', { name: 'Split mode: Evenly' }))
+    fireEvent.click(within(splitSection).getByRole('menuitemradio', { name: 'Exact' }))
     fireEvent.click(within(splitSection).getByRole('button', { name: 'Just me' }))
 
     fireEvent.change(screen.getByLabelText('Amount (EUR)'), { target: { value: '7' } })
