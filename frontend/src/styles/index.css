@@ -183,7 +183,7 @@
   padding-bottom: var(--sheet-bottom);
 }
 /* A sheet's commit pinned to the bottom of the scrolling sheet body
-   (DESIGN.md §7.12). It cancels the body's bottom padding so it sits flush
+   (DESIGN.md §7.11). It cancels the body's bottom padding so it sits flush
    with the sheet edge, and fades the content scrolling underneath it. */
 @utility sticky-commit {
   position: sticky;
@@ -741,7 +741,7 @@ html[data-receded] #root {
   pointer-events: none;
 }
 
-/* Toast exit (DESIGN.md §7.14). */
+/* Toast exit (DESIGN.md §7.13). */
 @keyframes toast-out {
   to {
     opacity: 0;

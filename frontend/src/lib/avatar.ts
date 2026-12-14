@@ -1,7 +1,7 @@
 import { quiltSpec, type QuiltPalette, type QuiltSpec } from './quilt'
 
 /**
- * Stable avatar seed for a person (DESIGN.md §7.10). Joined members are keyed
+ * Stable avatar seed for a person (DESIGN.md §7.9). Joined members are keyed
  * by their account id so they look the same in every group, on Account and in
  * the people picker; placeholders (no account yet) fall back to the member id.
  * Guest views get an opaque `avatar_seed` from the server instead.

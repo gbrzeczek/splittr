@@ -28,7 +28,7 @@ const badge: Record<AvatarSize, { d: number; one: number; two: number }> = {
 }
 
 /**
- * Member avatar (DESIGN.md §7.10): the person's own Splittr Quilt in a
+ * Member avatar (DESIGN.md §7.9): the person's own Splittr Quilt in a
  * circle with their initials on a pale badge. `seed` comes from
  * `avatarSeed()` so a person looks the same in every group. Ghost
  * (placeholder) members get a dashed muted ring instead.
@@ -76,7 +76,7 @@ export function Avatar({ seed, name, size = 40, ghost, className }: {
   )
 }
 
-/** Overlapping avatars with a 2px background ring (DESIGN.md §7.10). */
+/** Overlapping avatars with a 2px background ring (DESIGN.md §7.9). */
 export function AvatarStack({ people, max = 4 }: { people: Array<{ id: string; seed: string; name: string; ghost?: boolean }>; max?: number }) {
   const shown = people.slice(0, max)
   return (

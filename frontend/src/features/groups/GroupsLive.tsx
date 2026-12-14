@@ -79,7 +79,7 @@ function LiveGroupRow({ s }: { s: GroupSummary }) {
           destructive: true,
           onSelect: () => {
             if (hasBalance) {
-              // Non-zero balance must show the warning in More before leaving (DESIGN.md §7.18).
+              // Non-zero balance must show the warning in More before leaving (DESIGN.md §7.17).
               preloadGroupScreen()
               prefetchGroup(db, s.group.id)
               navigate(`/groups/${s.group.id}/more`)

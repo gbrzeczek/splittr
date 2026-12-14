@@ -1,4 +1,4 @@
-// Platform detection for the iOS "Add to Home Screen" helper (DESIGN.md §7.16).
+// Platform detection for the iOS "Add to Home Screen" helper (DESIGN.md §7.15).
 
 export function isStandalone(): boolean {
   return (

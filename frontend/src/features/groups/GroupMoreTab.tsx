@@ -72,7 +72,7 @@ type Open =
   | { kind: 'import' }
   | null
 
-/** More tab (DESIGN.md §6.4): settings, members, invites, guest link. */
+/** More tab (DESIGN.md §6.5): settings, members, invites, guest link. */
 export function GroupMoreTab({ detail, openActivity = false }: { detail: GroupDetail; openActivity?: boolean }) {
   const { db } = useData()
   const { online } = useSyncStatus()

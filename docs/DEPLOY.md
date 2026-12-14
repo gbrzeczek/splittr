@@ -1,6 +1,6 @@
 # Deploying Splittr
 
-Production deployment and backup runbook for running Splittr on a self-hosted server (Core i3, 8 GB RAM) behind Cloudflare Tunnel, following the `HeartfeltMessages` and `sheetsolver` deployment pattern.
+Production deployment and backup runbook for running Splittr on a self-hosted server behind Cloudflare Tunnel.
 
 ## Architecture
 

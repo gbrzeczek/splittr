@@ -40,7 +40,7 @@ interface GroupsLiveModule {
 const liveModule = loadOnce<GroupsLiveModule>(() => import('./GroupsLive'))
 
 /**
- * Floating "+" action button in the lower right on Groups (DESIGN.md §6.4).
+ * Floating "+" action button in the lower right on Groups (DESIGN.md §6.5).
  * Tapping opens a backdrop-dimmed popover menu with "New group" and "Join with link".
  */
 function GroupsActionMenu({
@@ -204,7 +204,7 @@ function SnapshotGroupRow({ s }: { s: GroupSummary }) {
   )
 }
 
-/** Groups root (DESIGN.md §6.4), painted on Frame 1 from snapshot and live-backed by IndexedDB. */
+/** Groups root (DESIGN.md §6.5), painted on Frame 1 from snapshot and live-backed by IndexedDB. */
 export function GroupsScreen() {
   const data = useOptionalData()
   const { me } = useAuth()

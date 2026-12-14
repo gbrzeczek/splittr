@@ -61,7 +61,7 @@ function writeCache(token: string, v: GuestView | null) {
 
 const GUEST_TAB_ORDER = ['expenses', 'balances', 'charts', 'more'] as const
 
-/** Read-only Guest View, /g/:token (DESIGN.md §7.17). No account needed. */
+/** Read-only Guest View, /g/:token (DESIGN.md §7.16). No account needed. */
 export function GuestScreen() {
   const { token = '', '*': splat = '' } = useParams()
   const tabKey = splat.split('/')[0] || 'expenses'

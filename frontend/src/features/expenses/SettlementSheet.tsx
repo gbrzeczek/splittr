@@ -20,7 +20,7 @@ export interface SettlementPrefill {
 }
 
 /**
- * Record or edit a direct payment between two members (DESIGN.md §7.9).
+ * Record or edit a direct payment between two members (DESIGN.md §7.8).
  * A payment settles the balance in one currency; it can be paid in another
  * at an exchange rate (auto-filled from the cached ECB table, editable),
  * which locks the settled amount.

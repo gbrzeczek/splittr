@@ -1,6 +1,6 @@
 /**
  * Deterministic "Splittr Quilt" miniature generator for expense groups
- * (DESIGN.md §7.10). Computes a crisp 2×2 Bauhaus geometric tile purely from
+ * (DESIGN.md §7.9). Computes a crisp 2×2 Bauhaus geometric tile purely from
  * `group.id` so every group — including existing ones — gets a stable, offline
  * visual identity with zero database storage or network requests.
  */

@@ -279,7 +279,7 @@ export function ActivityFeed({ detail, entity = null }: {
   )
 }
 
-/** Activity / audit log sheet opened from More (DESIGN.md §7.9b). */
+/** Activity / audit log sheet opened from More (SPEC §1.5). */
 export function ActivitySheet({ open, onClose, detail, entity = null, onShowAll }: {
   open: boolean
   onClose: () => void

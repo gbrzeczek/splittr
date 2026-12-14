@@ -105,7 +105,7 @@ interface ExitMeta {
 }
 
 /**
- * Bottom sheet (DESIGN.md §7.12): grabber, scrim, medium/large detents.
+ * Bottom sheet (DESIGN.md §7.11): grabber, scrim, medium/large detents.
  * Dismiss by dragging the header/grabber down, pulling down from the top of
  * the sheet body, tapping the scrim, or pressing Escape. Drag tracking updates
  * GPU transforms directly on DOM refs (zero React re-renders per frame) for

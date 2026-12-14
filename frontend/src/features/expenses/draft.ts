@@ -285,7 +285,7 @@ export function remainderHint(lines: Record<string, LineDraft>, mode: SplitMode,
   return diff > 0 ? `${fmt(diff)} left to assign` : `${fmt(-diff)} too much`
 }
 
-/** "4 people · €16.12–€16.13 each" for an even split (DESIGN.md §7.13). */
+/** "4 people · €16.12–€16.13 each" for an even split (DESIGN.md §7.12). */
 export function evenHint(total: number | null, count: number, currency: string, locale?: string, soloLabel?: string): string {
   if (count === 0) return 'Nobody to split with'
   if (count === 1) return soloLabel ?? '1 person'

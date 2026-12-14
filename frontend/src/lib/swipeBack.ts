@@ -3,7 +3,7 @@ import { isAnySheetOpen } from './chrome'
 import { freezeLayer, type FrozenLayer } from './freeze'
 import { isIOS, isStandalone, prefersReducedMotion } from './platform'
 
-// Interactive edge swipe back (DESIGN.md §6.3). In an installed iOS web app
+// Interactive edge swipe back (DESIGN.md §6.4). In an installed iOS web app
 // the system's own back swipe is a screenshot cross-fade, so the nav bar, tab
 // bar and screen can't move independently and the page underneath is a stale
 // picture. Here the real Groups screen sits underneath (kept alive by

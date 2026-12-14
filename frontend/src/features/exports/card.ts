@@ -125,7 +125,7 @@ function initials(name: string): string {
   return ((([...w[0]][0] ?? '') + (w.length > 1 ? ([...w[w.length - 1]][0] ?? '') : '')) as string).toUpperCase()
 }
 
-/** The app's avatar (DESIGN.md §7.10): the person's quilt in a circle, initials on a pale badge. */
+/** The app's avatar (DESIGN.md §7.9): the person's quilt in a circle, initials on a pale badge. */
 function avatar(ctx: CanvasRenderingContext2D, seed: string, name: string, cx: number, cy: number, r: number) {
   const spec = avatarQuilt(seed)
   ctx.save()

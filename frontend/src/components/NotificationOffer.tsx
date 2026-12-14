@@ -6,7 +6,7 @@ import { cx } from './ui/cx'
 import { useToast } from './ui/Toast'
 
 /**
- * Offers notifications on Groups (DESIGN.md §7.16a). The browser's prompt
+ * Offers notifications on Groups (DESIGN.md §7.15). The browser's prompt
  * only appears after "Turn on", so people know what they're allowing.
  * Once allowed, notifications are on by default (opt-out, SPEC §1.5).
  */

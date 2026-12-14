@@ -1,7 +1,7 @@
 import { cx } from './cx'
 
 /**
- * On/off switch for settings rows (DESIGN.md §7.20): a 51×31 capsule,
+ * On/off switch for settings rows (DESIGN.md §7.19): a 51×31 capsule,
  * `--accent` when on and `--surface-2` when off, with a `--surface` thumb.
  * A `role="switch"` button, so it works by keyboard and screen reader.
  */

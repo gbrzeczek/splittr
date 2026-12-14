@@ -35,8 +35,8 @@ A mobile-first, offline-capable, easily installable Progressive Web App (PWA) fo
   - Every expense defaults to the group's default currency, selectable per expense to any ISO-4217 currency.
   - When an expense currency differs from the group default, the exchange rate is auto-filled from cached live rates (fetched several times daily) and remains **manually editable** per expense.
   - The converted amount in the group's base currency (`base_amount_minor`) is locked onto the expense so historical balances never drift unexpectedly, while the UI displays both original and converted amounts.
-  - The group's currency can change at any time. New expenses (and recurring occurrences) are counted in the group's current currency; existing expenses and settlements keep the currency they were counted in, including when edited or restored. Balances are therefore kept **per currency** and never converted into each other (§6). Settings note this when the group already has money in it.
-- **Optional categories & subcategories:** Built-in top-level category set (Food, Groceries, Transport, Lodging, Activities, Utilities, Shopping, Other; fixed ids such as `food`, seeded on the server) plus 16 curated built-in subcategories (one level deep via `parent_id`, such as `transport:flights`, `transport:train`, `transport:taxi`, `transport:fuel`, `food:dining`, `food:coffee`, `food:drinks`) and optional custom group categories or subcategories (a name, an icon from a 25-icon Lucide allowlist, one of the 8 category colors, and an optional top-level `parent_id`). Custom categories can be created either from *More → Categories* or directly inline inside the **Assign category** view while adding/editing an expense. Custom categories from your other active groups are surfaced locally from Dexie (offline-first, ordered with categories from recently used groups on top) for one-tap copying into the current group. Subcategories are opt-in: quick-tapping a category selects it immediately, while holding a category opens a floating reaction-style popover with its subcategories and an inline *Add* action (supporting both hold → release → tap and hold → drag → release). Deleting a custom category is a soft delete; expenses keep showing its name. New expenses (and scanned receipts) auto-suggest a category 100% client-side and offline (`frontend/src/features/expenses/autocategorize.ts`) using a 3-tier cascade—local Dexie expense history (recency-weighted, learning overrides, custom categories, and previously used subcategories), active custom category names, and a multilingual (PL/EN) phrase/stem lexicon (top-level built-ins)—updating live until the user manually picks or clears a category.
+  - The group's currency can change at any time. New expenses (and recurring occurrences) are counted in the group's current currency; existing expenses and settlements keep the currency they were counted in, including when edited or restored. Balances are therefore kept **per currency** and never converted into each other (§5.2). Settings note this when the group already has money in it.
+- **Optional categories & subcategories:** 8 built-in top-level categories (Food, Groceries, Transport, Lodging, Activities, Utilities, Shopping, Other; fixed ids like `food`, seeded on the server) with curated built-in subcategories one level deep (`parent_id`, e.g. `transport:flights`, `food:coffee`). Groups can add custom categories or subcategories (name, icon from a Lucide allowlist, one of the 8 category colors), from *More → Categories* or inline while editing an expense. Custom categories from your other groups can be copied in with one tap. Holding a category opens a popover with its subcategories. Deleting a custom category is a soft delete. New expenses get an offline category suggestion (`frontend/src/features/expenses/autocategorize.ts`) from your expense history, custom category names, then a PL/EN phrase lexicon. It updates live until the user picks or clears a category.
 - **Recurring expenses:** Optional weekly/monthly/yearly templates for household expenses (rent, utilities, subscriptions), set up with *Repeat* when adding an expense (the first repeat falls one period after the expense date). The server creates each occurrence on its date (UTC) in an hourly job, created by no account and dated on the occurrence; occurrence *n* is `start + n` periods (months and years clamp to the month's last day). Missed occurrences while the server was down are caught up (at most 24 per rule per run); a new schedule or a resumed rule starts from today. A rule whose template stops validating (e.g. a member was removed) is paused and the change appears in the activity log. Members can pause, resume or stop rules.
 - **Attachments:** Users can attach compressed receipt/bill photos to any expense (queued in IndexedDB when offline and uploaded automatically when online). At most 10 per expense, 2 MB each; removing one is a soft delete with Undo.
 
@@ -63,7 +63,7 @@ All of these are computed on the device from the local ledger (`frontend/src/fea
 - **Exports (100% client-side, works offline):**
   - **CSV export:** one file (UTF-8 with BOM, CRLF): every live expense with date, title, category (`Parent / Subcategory` for subcategories), original amount/currency, rate, counted amount/currency, payers, split mode, notes and a *paid* and *share* column per member; then a **Payments** table (date, from, to, amount, currency, rate, settled amount and currency, note). Amounts are exact decimals with "." from integer minor units; text cells starting with `= + - @` are prefixed with `'` so spreadsheets don't run them.
   - **PNG summary card:** 1080×1350 image (group header, trip dates, total spend, *spent by me*, simplified settlements with real names, category breakdown rolled up to top-level categories; never the private budget) drawn with the Canvas 2D API, shared with the **Web Share API** (`navigator.share({ files })`) for one-tap sharing to WhatsApp/Signal/iMessage, or downloaded where file sharing isn't available.
-- **Splitwise JSON import (100% client-side, works offline):** Both **account-level** (*Account → Import from Splitwise*, creating one or many groups at once) and **group-level** (*More → Import and export → Import from Splitwise*) read lossless Splitwise JSON exports—either a multi-group bundle (`{ groups: [...] }`) or a raw single-group `/api/v3.0/get_expenses` JSON (`{ expenses: [...] }`)—on the device (`frontend/src/features/imports/splitwise.ts`). Splitwise CSV exports are intentionally not supported because CSV only contains net balances and silently misattributes multi-payer and self-paid expenses. Each expense uses exact `paid_share` and `owed_share` in integer minor units (applying Largest Remainder rounding when Splitwise exports fractional decimals in 0-decimal currencies such as `ISK`); `payment: true` and `creation_method: "debt_consolidation"` rows become settlements, deleted rows are skipped, and categories map to built-ins (unknown → Other). People are matched by Splitwise `current_user` id (to you) and by name (to existing members or known users from your other groups, else placeholders); account-level imports map people once across all selected groups. Group-level re-imports skip rows already in the group, and both previews verify imported totals against Splitwise's `members[].balance` when present. At most 10,000 rows at once. Everything is queued in one local transaction (`quiet: true` so the server sends no Web Push alert per row; still audited).
+- **Splitwise JSON import (client-side, works offline):** from *Account* (one or many groups at once) or a group's *More → Import and export* (`frontend/src/features/imports/splitwise.ts`). It accepts a multi-group bundle (`{ groups: [...] }`) or a single-group `get_expenses` JSON (`{ expenses: [...] }`). CSV is not supported because it only carries net balances. Expenses use the exact `paid_share`/`owed_share` in minor units; payments and debt-consolidation rows become settlements; deleted rows are skipped; unknown categories map to Other. People are matched to you by Splitwise id, otherwise by name to members or known users, otherwise they become placeholders. Re-imports skip existing rows, and the preview checks totals against Splitwise's balances when present. At most 10,000 rows. Everything is queued in one local transaction with `quiet: true` (audited, but no Web Push alerts).
 
 ### 1.5 Audit Log, Soft Delete & Notifications
 - **Audit log / Activity feed:** Immutable history per group recording creates, edits (with before/after diff), soft deletes, and restores.
@@ -81,14 +81,11 @@ All of these are computed on the device from the local ledger (`frontend/src/fea
   - **Resume where you left off:** iOS evicts backgrounded home-screen apps, and a relaunch opens `start_url`. The last app screen (group, tab, scroll) is remembered per device (`splittr.lastRoute`) and a standalone launch at `/` within 6 hours resumes it; the open expense editor is saved on every change (`splittr.expenseDraft`, form only, not photos) and reopens. Deep links, auth, invite and guest screens are never resumed.
   - **Manifest integration:** an *Add expense* shortcut (`/?quick-add=1`, Quick Add in the last group), `launch_handler: navigate-existing`, and an Android **share target**: sharing a photo to Splittr POSTs it to `/share-target`, which the service worker parks in Cache Storage and hands to Quick Add (attached, and scanned when OCR is on) in the last group, or in the next group opened. Nothing reaches the server until the expense is saved.
 
-### 1.6 Receipt Scanning (Extra — Zero Python/FastAPI)
-- Separate flow: snap or select a receipt photo via **Scan receipt** (in the Quick Add header or Items split mode) → OCR extracts merchant title, date, currency, line items + prices + quantities + tax/tip/discount → interactive checklist (`frontend/src/features/expenses/SplitSection.tsx`) where each line item shows member **avatar chips** (tap to toggle participation, hold / right-click / Shift+Enter to open the quantity stepper for `2× Beer`, plus an *All* toggle and live per-person preview).
-- **Tax, tip, and discounts** distribute **proportionally** to each participant's item subtotal (not evenly). European VAT-inclusive breakdown lines printed below `TOTAL` (or when item prices already equal the total) are detected and not double-counted.
-- **Zero-Python, 0 MB idle RAM architecture (`backend/internal/ocr`):**
-  - No Python/FastAPI daemon. The Go backend validates the image header (MIME and pixel dimensions ≤ 8000 px / 20 MP) before acquiring the concurrency-1 semaphore, then inside the semaphore pre-processes the uploaded image (JPEG EXIF auto-orient, bilinear resize to ≤ 1800 px, grayscale + 2nd–98th percentile contrast normalization) and invokes a **standalone native OCR CLI** (`ocrs` pure-Rust CLI with pre-baked ONNX models bundled in `Dockerfile`, or `RapidOcrOnnx` C++ CLI via `SPLITTR_OCR_ENGINE=rapidocr`) as an **on-demand short-lived subprocess** (`exec.CommandContext`) with a strict configurable timeout (`SPLITTR_OCR_TIMEOUT_SECONDS`, default 20 s).
-  - Because the OCR process exits immediately after each scan, **idle RAM stays at 0 MB** while scans complete in ~1–3 seconds on CPU. Without `SPLITTR_OCR_BIN`, `GET /api/ocr/config` answers `{ "enabled": false }` and receipt scanning is cleanly off (manual itemized splits remain available).
-  - Go parses the returned `(x, y)` bounding boxes using **spatial horizontal row clustering** (pairing item descriptions on the left with right-aligned prices using integer minor-unit math only, identifying total/subtotal/tax/tip/discount lines and quantities), and returns editable structured items to the UI via `POST /api/groups/:id/ocr/scan` (rate-limited to 20 scans / 15 min per account; active membership required).
-  - **Offline flow:** When offline, tapping **Scan receipt** still compresses and attaches the receipt photo to the expense immediately; once back online, opening the expense and tapping **Scan items** scans either the cached local blob or the stored attachment (`POST /api/groups/:id/attachments/:attachmentId/scan`) and opens the interactive itemized editor.
+### 1.6 Receipt Scanning
+- **Flow:** *Scan receipt* (Quick Add header or Items mode) → OCR extracts title, date, currency, line items with quantities, and tax/tip/discount → an itemized checklist (`SplitSection.tsx`) where each item has member avatar chips (tap to toggle, hold / right-click / Shift+Enter for a quantity stepper) and a live per-person preview.
+- **Tax, tip and discounts** are distributed in proportion to each participant's item subtotal. VAT breakdown lines printed after the total are recognized and not counted twice.
+- **Server (`backend/internal/ocr`):** no resident OCR process. The server checks the image header (≤ 8000 px / 20 MP), then under a concurrency-1 semaphore preprocesses it (EXIF orientation, resize to ≤ 1800 px, grayscale, contrast stretch) and runs a native OCR CLI as a short-lived subprocess: `ocrs` (default, models bundled in the image) or `RapidOcrOnnx` (`SPLITTR_OCR_ENGINE=rapidocr`), with timeout `SPLITTR_OCR_TIMEOUT_SECONDS` (default 20). Go clusters the returned boxes into rows and pairs descriptions with prices in integer math. Endpoints: `GET /api/ocr/config` (`{ "enabled": false }` without `SPLITTR_OCR_BIN`), `POST /api/groups/:id/ocr/scan`, `POST /api/groups/:id/attachments/:attachmentId/scan`. Rate limit: 20 scans per 15 min per account, active membership required.
+- **Offline:** scanning offline attaches the compressed photo straight away; once online, *Scan items* on the expense scans the cached or stored photo.
 
 ---
 
@@ -105,7 +102,7 @@ All of these are computed on the device from the local ledger (`frontend/src/fea
 | **Email** | **Resend** HTTP API (minimal Go client) | Used for optional magic links, password resets, and explicit email invites; guarded by `MAIL_DAILY_LIMIT` (default `90`) to stay safely within Resend's per-account free tier (100/day, 3,000/mo). |
 | **FX Rates** | **Frankfurter API** (ECB, free, no key) | Polled by a Go background goroutine every 6 hours (`SPLITTR_FX_URL`, `off` disables it), cached in SQLite, synced to clients for offline entry. |
 | **Web Push** | **`webpush-go`** (VAPID) | Pure Go, zero external services. |
-| **Receipt OCR** | On-demand native CLI (`RapidOcrOnnx` / `ocrs`) invoked from Go | 0 MB idle RAM, no Python runtime, ~1–3s CPU scan. |
+| **Receipt OCR** | On-demand native CLI (`ocrs` / `RapidOcrOnnx`) run from Go | No resident process or Python runtime; a scan takes ~1–3 s on CPU. |
 
 ### 2.2 Repository Layout
 ```text
@@ -140,17 +137,10 @@ splittr/
 │   └── package.json
 ├── shared/
 │   └── ledger_vectors.json        # Golden test vectors run by both `go test` and `vitest`
-├── deploy/
-│   └── docker-compose.yml         # Production compose joining external `web` network
-├── .github/workflows/
-│   ├── ci.yml                     # Go tests, TS typecheck/unit tests, ledger parity check
-│   └── docker.yml                 # Build/push GHCR image + Tailscale SSH deploy
-├── Dockerfile                     # Multi-stage: Node build -> Go static build -> slim runtime + OCR CLI
-├── Makefile                       # dev, test, build, sqlc tasks
-├── .env.example                   # Documented server configuration
-├── SPEC.md                        # This document
-├── DESIGN.md                      # Phase 0 design system ("Inset")
-└── AGENTS.md                      # Agent & contributor rules
+├── deploy/                        # Production compose file and backup container
+├── docs/DEPLOY.md                 # Deployment and backup runbook
+├── .github/workflows/             # ci.yml (tests, build) and docker.yml (GHCR push + deploy)
+└── Dockerfile                     # Node build -> static Go build -> slim runtime + OCR CLI
 ```
 
 ---
@@ -248,53 +238,6 @@ Because the server runs behind Cloudflare Tunnel, real client IPs are read from 
 
 ---
 
-## 6. Deployment (Self-Hosted Server + Cloudflare Tunnel)
+## 6. Deployment
 
-Follows the established server pattern from `HeartfeltMessages` and `sheetsolver`:
-- **Image build & registry:** `.github/workflows/docker.yml` builds the multi-stage Docker image and pushes to `ghcr.io/gbrzeczek/splittr` (triggered on `v*` tags / manual dispatch).
-- **Automated deploy:** GitHub Actions joins the private tailnet via `tailscale/github-action@v3` (`tag:ci`), copies `deploy/docker-compose.yml` to `/srv/splittr`, writes runtime secrets from the GitHub `production` environment to `/srv/splittr/.env.app` (mode `600`) over SSH stdin, and runs `docker compose pull && docker compose up -d`.
-- **Web Push keys:** `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` (a `mailto:` or https contact; defaults to `SPLITTR_BASE_URL`) are runtime app secrets in the `production` environment, written to `.env.app`. Generate a pair once with `splittr vapid-keys`; rotating it makes every device subscribe again on its next start. Without them the server runs with push off.
-- **Networking & TLS:**
-  - **No host ports published.** The `splittr` container joins the external Docker network `web` (`external: true`) alongside the server's existing `cloudflared` container, which routes HTTPS traffic from the public domain to `http://splittr:8080`.
-  - Reads visitor IP from `CF-Connecting-IP` (`SPLITTR_CLIENT_IP_HEADER=CF-Connecting-IP`).
-- **Persistence & backups:**
-  - Single named volume (or bind volume) storing the SQLite database (`/var/lib/splittr/db/splittr.db`) and uploaded media (`/var/lib/splittr/media`), owned by non-root UID `10001`.
-  - Scheduled online SQLite backups (`VACUUM INTO`) + media backup (optional encrypted R2 backup container following `HeartfeltMessages/deploy/backup`, configured via server-only `.env`).
-- **Resource limits:** `mem_limit: 512m` (or `1g` with OCR enabled) so a runaway OCR scan can never starve other services on the 8 GB host.
-
----
-
-## 7. Phased Roadmap
-
-### Phase 0 — Design System *(complete)*
-- Establish visual direction, color palette (light & dark mode), typography, spacing, iconography, mobile navigation ergonomics, Quick Add bottom sheet layout, receipt avatar-chip patterns, and PNG summary card styling.
-- **Exit criterion:** Approved `DESIGN.md` committed to the repository.
-
-### Phase 1 — Repo Scaffold, Auth, PWA Shell & Ledger Core *(complete)*
-- Scaffold Go backend (`chi`, `modernc.org/sqlite`, `goose`, `sqlc`) and Vite + React + Tailwind + `vite-plugin-pwa` frontend applying `DESIGN.md`.
-- Implement full Auth: Username/Email + Password (Argon2id + layered brute-force protection), Resend magic links (with dev stdout fallback & daily quota guard), Passkeys (WebAuthn), and session management.
-- Implement mobile shell + dismissible iOS Safari "Add to Home Screen" helper.
-- Implement deterministic ledger engine in Go & TypeScript passing `shared/ledger_vectors.json`.
-
-### Phase 2 — Groups, Ghost Members, Invites & Local-First Sync *(complete)*
-- Group CRUD (kind, trip dates, photo, locale-detected default currency, default split participants).
-- Ghost members, shareable invite links + Resend email invites, ghost-member claiming on join, soft-leave with non-zero balance warning.
-- Dexie.js local store, outbox push, delta pull, SSE live updates, and Read-Only Guest View (`/g/:token`).
-
-### Phase 3 — Expenses, Multi-Payer, FX, Settlements & Audit Log *(complete)*
-- 2-tap Quick Add sheet + full split modes (`even`, `exact`, `percent`, `shares`) for both payers and participants.
-- Frankfurter FX cron + per-expense currency/rate override (offline cached).
-- Categories, settlements, simplified debts (with payee payment info), recurring expenses.
-- Offline-queued compressed photo attachments, Activity/Audit Log, and Soft Delete with Undo toast.
-
-### Phase 4 — Summaries, Trip Intelligence, Charts, Exports & Web Push *(complete)*
-- Summaries (*Spent by me* hero metric, Total, Paid by me, Net balance, Averages), Trip Intelligence (daily burn rate, day-grouped feed, out-of-range warnings), and private personal budget.
-- Recharts visualizations.
-- Offline client-side CSV export & shareable PNG summary card (Web Share API).
-- Offline client-side Splitwise CSV import (column matching, placeholders, balance-exact split rebuild, re-import skips duplicates).
-- Opt-out Web Push notifications (VAPID) for Android & iOS 16.4+ PWAs, with per-device disable and per-group mute controls.
-
-### Phase 5 — Zero-Python Receipt Scanning & Production Deploy *(complete)*
-- Integrated on-demand native OCR CLI (`ocrs` pure-Rust CLI with pre-baked ONNX models bundled in `Dockerfile`, plus `RapidOcrOnnx` adapter) + Go EXIF/resize/contrast pre-processing & spatial horizontal row parser (`backend/internal/ocr`), exposed via authenticated group-scoped `GET /api/ocr/config`, `POST /api/groups/:id/ocr/scan`, and `POST /api/groups/:id/attachments/:attachmentId/scan`.
-- Interactive itemized receipt UI: Quick Add **Scan receipt** header action, offline snap-and-attach + online **Scan items** on existing expense photos, member avatar chips with tap-to-toggle and long-press/keyboard quantity stepper (`2×` badges), *All* toggle, live total reconciliation, and proportional tax/tip/discount preview.
-- Production multi-stage `Dockerfile` (UID 10001, embedded PWA, static Go binary, `ocrs` + ONNX models, native `splittr healthcheck`), `deploy/docker-compose.yml` (external `web` network + Cloudflare Tunnel, `mem_limit: 1g`, optional `backup` profile), `deploy/backup/` (online SQLite `VACUUM INTO` + media encrypted with `restic` to R2), `.github/workflows/ci.yml`, `.github/workflows/docker.yml` (GHCR push + Tailscale SSH deploy writing `.env.app`), and [docs/DEPLOY.md](docs/DEPLOY.md) runbook.
+One Docker image (`ghcr.io/gbrzeczek/splittr`, built by `.github/workflows/docker.yml` on `v*` tags) runs behind Cloudflare Tunnel on the external `web` network with no published host ports, so `CF-Connecting-IP` can be trusted. Data (SQLite database and media) lives in one volume owned by UID `10001`. `mem_limit` caps the container so an OCR scan can't starve the host. An optional `backup` container takes nightly `VACUUM INTO` snapshots plus media to R2 with restic. Setup, secrets, rollback and restore steps are in [docs/DEPLOY.md](docs/DEPLOY.md).

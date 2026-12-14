@@ -1,7 +1,7 @@
 import { minorUnits } from '../ledger/currency'
 
 // Money display built from integer minor units with string operations only
-// (DESIGN.md §11.5, AGENTS.md rule 3): the integer is turned into an exact
+// (DESIGN.md §11, AGENTS.md rule 2): the integer is turned into an exact
 // decimal string, which Intl.NumberFormat formats without going through a
 // floating-point number.
 

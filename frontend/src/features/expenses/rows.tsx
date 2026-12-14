@@ -108,7 +108,7 @@ function rubberBand(raw: number): number {
 let activeSwipeClose: (() => void) | null = null
 
 /**
- * Native-feeling two-sided swipe row (DESIGN.md §7.6):
+ * Native-feeling two-sided swipe row (DESIGN.md §6.4):
  * - Swipe left to reveal Delete; optional swipe right to reveal a leading
  *   action (e.g. Duplicate, Record). Both directions rubber-band past the
  *   reveal width with no full-swipe auto-trigger, requiring a deliberate tap.

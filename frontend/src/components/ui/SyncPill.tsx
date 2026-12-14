@@ -1,6 +1,6 @@
 import { cx } from './cx'
 
-/** Neutral sync/offline indicator (DESIGN.md §7.15). Hidden when synced. */
+/** Neutral sync/offline indicator (DESIGN.md §7.14). Hidden when synced. */
 export function SyncPill({ online, syncing, queued }: { online: boolean; syncing: boolean; queued: number }) {
   if (online && !syncing) return null
   const text = !online ? (queued > 0 ? `Offline · ${queued} queued` : 'Offline') : 'Syncing…'

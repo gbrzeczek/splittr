@@ -5,7 +5,7 @@ import { cx } from './cx'
 
 /**
  * A value with a small chevron ("Evenly ⌄") that opens a popover menu of
- * options (DESIGN.md §7.13): `--surface`, hairline border, `shadow-popover`,
+ * options (DESIGN.md §7.12): `--surface`, hairline border, `shadow-popover`,
  * spring scale-in, a check on the current option. Esc and outside taps close it.
  */
 export function MenuSelect<T extends string>({

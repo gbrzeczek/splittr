@@ -3,7 +3,7 @@ import type { Draft } from './draft'
 // iOS evicts backgrounded home-screen apps without warning: switch to the
 // banking app to check an amount, come back, and the page reloads. The open
 // expense editor is saved on every change and reopened on the next launch
-// (DESIGN.md §7.13). Photos aren't kept (blobs), only the form.
+// (DESIGN.md §7.12). Photos aren't kept (blobs), only the form.
 
 const KEY = 'splittr.expenseDraft'
 /** Older drafts are dropped rather than resurrected days later. */

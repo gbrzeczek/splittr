@@ -1,7 +1,7 @@
 import type { LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 
-/** Centred empty state (DESIGN.md §7.18). */
+/** Centred empty state (DESIGN.md §7.17). */
 export function EmptyState({ icon: Icon, title, subtitle, action }: {
   icon: LucideIcon
   title: string

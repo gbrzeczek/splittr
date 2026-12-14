@@ -14,7 +14,7 @@ const ToastContext = createContext<(t: Omit<ToastData, 'id'>) => void>(() => {})
 const EXIT_MS = 180
 const DISMISS_PX = 48
 
-/** Shows a toast; a new one replaces the current one (DESIGN.md §7.14). */
+/** Shows a toast; a new one replaces the current one (DESIGN.md §7.13). */
 export function useToast() {
   return useContext(ToastContext)
 }

@@ -33,7 +33,7 @@ function QuiltCellShape({ cell }: { cell: QuiltCell }) {
   )
 }
 
-/** The 2×2 Splittr Quilt drawn in a 64×64 viewBox (DESIGN.md §7.10). */
+/** The 2×2 Splittr Quilt drawn in a 64×64 viewBox (DESIGN.md §7.9). */
 export function QuiltCells({ spec }: { spec: QuiltSpec }) {
   return (
     <>

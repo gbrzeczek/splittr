@@ -34,7 +34,7 @@ function unlockScroll() {
   document.body.style.overflow = prevBodyOverflow
 }
 
-// --- Receding screen (DESIGN.md §7.12) ---------------------------------------
+// --- Receding screen (DESIGN.md §7.11) ---------------------------------------
 
 const RECEDE_MS = 360
 const recedeRequests = new Set<string>()

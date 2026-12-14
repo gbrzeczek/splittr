@@ -1,6 +1,6 @@
 // Summaries and Trip Intelligence (SPEC §1.4), computed on the device from
 // the local ledger so they work offline. Integer minor units only
-// (AGENTS.md rule 3): amounts are summed as integers and averages use
+// (AGENTS.md rule 2): amounts are summed as integers and averages use
 // integer division rounded half away from zero. Settlements are payments,
 // never spending, so only expenses count here (the net balance comes from
 // the ledger, where payments do count).

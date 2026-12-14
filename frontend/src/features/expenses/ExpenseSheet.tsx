@@ -47,7 +47,7 @@ function dateChip(d: string): string {
 }
 
 /**
- * Quick Add (DESIGN.md §7.13) and the full split editor in one sheet. New
+ * Quick Add (DESIGN.md §7.12) and the full split editor in one sheet. New
  * expenses start on the keypad; "More options" (or editing) shows the full
  * form. Saving writes to Dexie and the outbox at once and closes.
  */
@@ -860,7 +860,7 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
             )}
           </div>
         </ExtrasCard>
-        {/* Pinned commit (DESIGN.md §7.13): stays in thumb reach while the long form scrolls. */}
+        {/* Pinned commit (DESIGN.md §7.12): stays in thumb reach while the long form scrolls. */}
         <div className="sticky-commit">
           <Button type="submit" size="lg" className="w-full">
             {editing ? 'Save' : 'Add expense'}
@@ -1027,7 +1027,7 @@ function CurrencyPanel({ d, base, fxDate, known, onChange, onDone, doneLabel = '
 type DefaultField = { key: string; icon: typeof Wallet; label: string; value: string; aria: string; onClick: () => void }
 
 /**
- * Quick Add defaults (DESIGN.md §7.13): an inset card with one labelled
+ * Quick Add defaults (DESIGN.md §7.12): an inset card with one labelled
  * column per default (icon, label, value ⌄) and a full-width Category row.
  */
 function DefaultsCard({ fields, category }: { fields: DefaultField[]; category: ReactNode }) {
@@ -1063,7 +1063,7 @@ function DefaultsCard({ fields, category }: { fields: DefaultField[]; category: 
 
 const hairline = 'bg-[color-mix(in_srgb,var(--text)_14%,transparent)]'
 
-/** Notes, Repeat and Photos as one inset card of rows (DESIGN.md §7.13). */
+/** Notes, Repeat and Photos as one inset card of rows (DESIGN.md §7.12). */
 function ExtrasCard({ children }: { children: ReactNode }) {
   const rows = Children.toArray(children).filter(Boolean)
   return (

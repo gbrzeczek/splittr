@@ -15,7 +15,7 @@ function shouldShow(): boolean {
 }
 
 /**
- * iOS Safari "Add to Home Screen" helper (DESIGN.md §7.16). iOS never fires
+ * iOS Safari "Add to Home Screen" helper (DESIGN.md §7.15). iOS never fires
  * beforeinstallprompt, so the steps are shown instead; dismissal is
  * remembered per device.
  */

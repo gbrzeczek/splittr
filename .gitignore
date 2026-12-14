@@ -29,14 +29,8 @@ frontend/.vite/
 *.db-wal
 *.sqlite
 *.sqlite3
-/data/
+data/
 /var/
-
-# Test & build outputs
-playwright-report/
-test-results/
 
 # Frontend build copied in for //go:embed (make build)
 backend/internal/web/dist/
-# Local runtime data (SPLITTR_DB_PATH / SPLITTR_MEDIA_DIR defaults)
-data/

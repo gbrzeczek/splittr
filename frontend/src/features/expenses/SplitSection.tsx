@@ -24,7 +24,7 @@ export interface SplitQuickAction {
 }
 
 /**
- * One side of the full split editor (DESIGN.md §7.13): a header with the
+ * One side of the full split editor (DESIGN.md §7.12): a header with the
  * mode menu ("Split · Evenly ⌄") and quick chips, then a row per member.
  * The whole row toggles the member; included rows show their amount, an
  * input (Exact/Percent) or a stepper (Shares), excluded rows an empty ring.
@@ -232,7 +232,7 @@ export function SplitSection<M extends SplitMode>({
   )
 }
 
-/** The trailing round check of a member row (DESIGN.md §7.13). */
+/** The trailing round check of a member row (DESIGN.md §7.12). */
 function CheckMark({ on }: { on: boolean }) {
   return (
     <span
@@ -297,7 +297,7 @@ const ADJ: Array<{ type: ItemType; label: string }> = [
 ]
 
 /**
- * Interactive receipt checklist (DESIGN.md §7.11, SPEC §1.6):
+ * Interactive receipt checklist (DESIGN.md §7.10, SPEC §1.6):
  * each line item shows member avatar chips (tap to toggle participation,
  * hold/right-click/Shift+Enter to adjust quantities like 2× Beer); tax, tip
  * and discount distribute proportionally to each participant's item subtotal.
@@ -541,7 +541,7 @@ function ItemsEditor({
 const LONG_PRESS_MS = 420
 
 /**
- * Receipt avatar chip (DESIGN.md §7.11): 32px capsule with 24px avatar and
+ * Receipt avatar chip (DESIGN.md §7.10): 32px capsule with 24px avatar and
  * first name. Tap toggles on/off; long-press (or right-click / Shift+Enter /
  * '+' key) opens the quantity stepper.
  */

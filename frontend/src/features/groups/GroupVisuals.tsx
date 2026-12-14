@@ -16,7 +16,7 @@ const imageSizeClass: Record<GroupImageSize, string> = {
   64: 'size-16 rounded-md',
 }
 
-/** Group photo as a rounded square, or its deterministic Splittr Quilt (DESIGN.md §7.10). */
+/** Group photo as a rounded square, or its deterministic Splittr Quilt (DESIGN.md §7.9). */
 export function GroupImage({
   id,
   url,
@@ -61,7 +61,7 @@ export function NetBalancePill({ nets, self = true }: { nets: readonly Net[] | n
   )
 }
 
-/** Neutral offline/sync pill for the nav bar (DESIGN.md §7.15). */
+/** Neutral offline/sync pill for the nav bar (DESIGN.md §7.14). */
 export function SyncIndicator() {
   const s = useSyncStatus()
   // Background pulls stay invisible; "Syncing…" only while our writes go up.
