@@ -101,7 +101,7 @@ Used for category tiles (icon in the color on a 14% tint over `--surface`) and c
 
 - Sizes scale with `--u` so desktop browser zoom and text size work; on iOS they follow Dynamic Type while spacing stays on the 4px grid. Layouts must survive 200% text.
 - Like a native app, the page never pinch- or double-tap-zooms (`user-scalable=no`, iOS gesture events cancelled); larger text comes from the system text size instead.
-- Text inputs are never below 16px (prevents iOS focus zoom); `e2e/tests/input-zoom.spec.ts` checks the expense form.
+- Text inputs are never below 16px (prevents iOS focus zoom). Every e2e journey fails on a focused field under 16px, and `e2e/tests/input-zoom.spec.ts` checks every field of the expense form.
 - Never truncate an amount; truncate the title instead. 0-decimal currencies show no minor part.
 
 ---
@@ -132,6 +132,8 @@ Anything pressable that isn't a list row or a key is a capsule.
 | Bottom sheet | `0 -8px 32px rgba(0,0,0,.18)` |
 | Toast | `0 8px 24px -8px rgba(0,0,0,.35)` |
 | Popover / menu | `0 12px 32px -8px rgba(0,0,0,.25)` + 1px `--border` |
+| Add button (`shadow-add`) / Groups `+` (`shadow-fab`) | 1.5px inset white highlight + a soft `--accent` glow (`shadow-fab` adds a small dark contact shadow) |
+| Pushed screen edge (`--push-shadow`) | `-8px 0 24px rgba(0,0,0,.14)`, over `--backdrop` (`#000`) |
 
 ### 4.4 Safe areas
 
@@ -363,5 +365,6 @@ Drawn on the device with Canvas 2D (`frontend/src/features/exports/card.ts`): 10
 
 ## 11. Implementation notes
 
+- `src/designRules.test.ts` (in `make test`) fails on color literals, made-up type sizes and radii, and inline type styles outside `tokens.css` and a short list of files, each with its reason.
 - Tokens are defined in `tokens.css` for `:root` (light), `prefers-color-scheme: dark` (unless `data-theme="light"`) and `[data-theme="dark"]`, then exposed to Tailwind (`bg-surface`, `text-muted`, `rounded-lg`, …). Type styles are utilities (`text-amount-hero`, `text-label`, …).
 - **`Amount`** takes integer `minor`, `currency` and an optional effect. It builds the string with string operations and `Intl.NumberFormat(...).formatToParts`, never dividing into a float, and gives a full accessible label ("owed to you, 86.40 euros").

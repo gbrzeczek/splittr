@@ -28,6 +28,10 @@
   --glass-hi: rgba(255, 255, 255, 0.95);
   --glass-shadow: rgba(0, 0, 0, 0.18);
 
+  /* Black behind a receding screen; the leading-edge shadow of a pushed screen. */
+  --backdrop: #000;
+  --push-shadow: -8px 0 24px rgba(0, 0, 0, 0.14);
+
 
   --cat-food: #e8590c;
   --cat-groceries: #5c940d;

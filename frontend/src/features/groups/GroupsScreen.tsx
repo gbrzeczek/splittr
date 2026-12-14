@@ -169,7 +169,7 @@ function GroupsActionMenu({
               'transition-[transform,background-color,color,box-shadow] duration-200 ease-out pressed:scale-[0.94] motion-reduce:pressed:scale-100',
               open
                 ? 'border border-border bg-surface text-fg shadow-popover pressed:bg-surface-2'
-                : 'bg-accent text-on-accent shadow-[inset_0_1.5px_0_rgba(255,255,255,.4),0_8px_20px_-6px_color-mix(in_srgb,var(--accent)_70%,transparent),0_2px_6px_-2px_rgba(0,0,0,.18)] pressed:bg-accent-pressed',
+                : 'bg-accent text-on-accent shadow-fab pressed:bg-accent-pressed',
             )}
           >
             <Plus

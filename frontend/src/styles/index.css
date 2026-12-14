@@ -39,6 +39,9 @@
   --shadow-toast: 0 8px 24px -8px rgba(0, 0, 0, 0.35);
   --shadow-popover: 0 12px 32px -8px rgba(0, 0, 0, 0.25);
   --shadow-thumb: 0 1px 3px rgba(0, 0, 0, 0.12);
+  /* Glossy accent buttons: the tab bar's add button and the Groups + button. */
+  --shadow-add: inset 0 1.5px 0 rgba(255, 255, 255, 0.4), 0 6px 14px -6px color-mix(in srgb, var(--accent) 70%, transparent);
+  --shadow-fab: inset 0 1.5px 0 rgba(255, 255, 255, 0.4), 0 8px 20px -6px color-mix(in srgb, var(--accent) 70%, transparent), 0 2px 6px -2px rgba(0, 0, 0, 0.18);
 
   --font-*: initial;
   /* The UI uses the platform font (SF on Apple, Roboto on Android). Inter is
@@ -685,12 +688,12 @@ html[data-vt='push']::view-transition-old(root) {
 }
 html[data-vt='push']::view-transition-new(root) {
   z-index: 2;
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.14);
+  box-shadow: var(--push-shadow);
   animation: vt-push-in 300ms var(--ease-sheet) both;
 }
 html[data-vt='pop']::view-transition-old(root) {
   z-index: 2;
-  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.14);
+  box-shadow: var(--push-shadow);
   animation: vt-pop-out 280ms var(--ease-sheet) both;
 }
 html[data-vt='pop']::view-transition-new(root) {
@@ -722,7 +725,7 @@ html[data-vt='pop']::view-transition-new(root) {
 /* The screen behind a full-height sheet recedes (lib/chrome.ts). */
 html[data-receded],
 html[data-receded] body {
-  background: #000;
+  background: var(--backdrop);
 }
 html[data-receded] #root {
   background: var(--bg);

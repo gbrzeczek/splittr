@@ -92,7 +92,7 @@ export function useSwipeBack(opts: SwipeBackOptions): { finishCommit: () => void
       // reveal and freeze the one underneath at its own scroll position.
       const top = freezeLayer(topEl)
       topEl.style.zIndex = '2'
-      topEl.style.boxShadow = '-10px 0 28px rgba(0, 0, 0, 0.16)'
+      topEl.style.boxShadow = 'var(--push-shadow)'
       topEl.style.background = 'var(--bg)'
       topEl.style.willChange = 'transform'
       o.setUnderVisible(true)
@@ -108,7 +108,7 @@ export function useSwipeBack(opts: SwipeBackOptions): { finishCommit: () => void
       underEl.style.willChange = 'transform'
       const dim = document.createElement('div')
       dim.setAttribute('aria-hidden', 'true')
-      Object.assign(dim.style, { position: 'fixed', inset: '0', background: '#000', zIndex: '1', pointerEvents: 'none', opacity: String(MAX_DIM) })
+      Object.assign(dim.style, { position: 'fixed', inset: '0', background: 'var(--backdrop)', zIndex: '1', pointerEvents: 'none', opacity: String(MAX_DIM) })
       document.body.appendChild(dim)
       const a: Active = { top, under, dim, topEl, underEl, width }
       place(a, 0)

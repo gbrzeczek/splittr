@@ -46,6 +46,33 @@ export async function signUpViaApi(context: BrowserContext, name: string): Promi
   return { name, username, context, page }
 }
 
+/**
+ * Records every text field focused in `context` whose font size is under 16px:
+ * iOS Safari zooms the page in on those (DESIGN.md §3). Every journey that
+ * fills in a form checks its fields this way.
+ */
+async function watchSmallFields(context: BrowserContext, found: string[]) {
+  await context.exposeBinding('__e2eSmallField', ({ page }, field: string) => {
+    found.push(`${new URL(page.url()).pathname}: ${field}`)
+  })
+  await context.addInitScript(() => {
+    const skip = new Set(['checkbox', 'radio', 'range', 'file', 'hidden', 'button', 'submit', 'reset', 'color'])
+    document.addEventListener(
+      'focusin',
+      (e) => {
+        const el = e.target
+        if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement)) return
+        if (el instanceof HTMLInputElement && skip.has(el.type)) return
+        const size = parseFloat(getComputedStyle(el).fontSize)
+        if (size >= 16) return
+        const name = el.getAttribute('aria-label') ?? (el.labels?.[0]?.textContent?.trim() || el.name || el.tagName.toLowerCase())
+        void (window as unknown as { __e2eSmallField: (f: string) => Promise<void> }).__e2eSmallField(`"${name}" is ${size}px`)
+      },
+      true,
+    )
+  })
+}
+
 type Fixtures = {
   /** Creates another signed-up user in a separate browser context. */
   newUser: (name: string) => Promise<User>
@@ -53,6 +80,8 @@ type Fixtures = {
   freshContext: () => Promise<BrowserContext>
   /** Uncaught page errors; any makes the test fail. */
   pageErrors: string[]
+  /** Focused fields under 16px; any makes the test fail. */
+  smallFields: string[]
 }
 
 export const test = base.extend<Fixtures>({
@@ -68,15 +97,25 @@ export const test = base.extend<Fixtures>({
     },
     { auto: true },
   ],
-  context: async ({ context, pageErrors }, use) => {
+  smallFields: [
+    async ({}, use) => {
+      const found: string[] = []
+      await use(found)
+      expect(found, 'focused fields under 16px (iOS zooms in on them)').toEqual([])
+    },
+    { auto: true },
+  ],
+  context: async ({ context, pageErrors, smallFields }, use) => {
     watchErrors(context, pageErrors)
+    await watchSmallFields(context, smallFields)
     await use(context)
   },
-  freshContext: async ({ browser, contextOptions, viewport, userAgent, isMobile, hasTouch, deviceScaleFactor, pageErrors }, use) => {
+  freshContext: async ({ browser, contextOptions, viewport, userAgent, isMobile, hasTouch, deviceScaleFactor, pageErrors, smallFields }, use) => {
     const made: BrowserContext[] = []
     await use(async () => {
       const c = await newContext(browser, { ...contextOptions, viewport, userAgent, isMobile, hasTouch, deviceScaleFactor })
       watchErrors(c, pageErrors)
+      await watchSmallFields(c, smallFields)
       made.push(c)
       return c
     })

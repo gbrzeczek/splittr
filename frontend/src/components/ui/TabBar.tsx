@@ -151,7 +151,7 @@ export function AddButton({ onClick, onPrefetch }: { onClick: () => void; onPref
         aria-label="Add expense"
         className={cx(
           'flex size-11 items-center justify-center rounded-full bg-accent text-on-accent',
-          'shadow-[inset_0_1.5px_0_rgba(255,255,255,.4),0_6px_14px_-6px_color-mix(in_srgb,var(--accent)_70%,transparent)]',
+          'shadow-add',
           'transition-transform duration-[120ms] ease-out pressed:scale-[0.94] pressed:bg-accent-pressed motion-reduce:pressed:scale-100',
         )}
       >
