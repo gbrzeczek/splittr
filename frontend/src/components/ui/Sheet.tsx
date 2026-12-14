@@ -93,18 +93,37 @@ function useKeyboardViewport(active: boolean): { top: number; height: number } |
 const FOCUS_MARGIN = 16
 
 /**
+ * The part of `body` that content can be seen in: its own box minus any
+ * sticky bars pinned to its top or bottom edge (e.g. the expense form's
+ * "Add expense" bar), which cover whatever scrolls beneath them.
+ */
+function visibleBand(body: HTMLElement, focused: HTMLElement): { top: number; bottom: number } {
+  const b = body.getBoundingClientRect()
+  let top = b.top
+  let bottom = b.bottom
+  for (const el of body.querySelectorAll<HTMLElement>('*')) {
+    if (el.contains(focused) || getComputedStyle(el).position !== 'sticky') continue
+    const r = el.getBoundingClientRect()
+    if (r.height === 0) continue
+    if (r.bottom >= b.bottom - 1 && r.top > b.top) bottom = Math.min(bottom, r.top)
+    else if (r.top <= b.top + 1 && r.bottom < b.bottom) top = Math.max(top, r.bottom)
+  }
+  return { top, bottom }
+}
+
+/**
  * Scrolls `body` (and only it, never the page or the visual viewport) so the
- * focused field inside it is fully visible. A field taller than the body keeps
- * its top in view.
+ * focused field inside it is fully visible and clear of sticky bars. A field
+ * taller than the space keeps its top in view.
  */
 function revealFocused(body: HTMLElement) {
   const el = document.activeElement
   if (!(el instanceof HTMLElement) || el === body || !body.contains(el)) return
-  const b = body.getBoundingClientRect()
+  const band = visibleBand(body, el)
   const r = el.getBoundingClientRect()
   let delta = 0
-  if (r.bottom > b.bottom - FOCUS_MARGIN) delta = r.bottom - (b.bottom - FOCUS_MARGIN)
-  if (r.top - delta < b.top + FOCUS_MARGIN) delta = r.top - (b.top + FOCUS_MARGIN)
+  if (r.bottom > band.bottom - FOCUS_MARGIN) delta = r.bottom - (band.bottom - FOCUS_MARGIN)
+  if (r.top - delta < band.top + FOCUS_MARGIN) delta = r.top - (band.top + FOCUS_MARGIN)
   if (Math.abs(delta) >= 1) body.scrollTop += delta
 }
 

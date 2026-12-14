@@ -170,12 +170,32 @@ describe('Sheet', () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('scrolls the focused field back into view when the keyboard shrinks the sheet', () => {
+  function withKeyboard(run: (openKeyboard: (height: number) => void) => void) {
     const vv = Object.assign(new EventTarget(), { scale: 1, height: 800, offsetTop: 0 })
     const prevVV = Object.getOwnPropertyDescriptor(window, 'visualViewport')
     Object.defineProperty(window, 'visualViewport', { configurable: true, value: vv })
     const clientHeight = vi.spyOn(document.documentElement, 'clientHeight', 'get').mockReturnValue(800)
     try {
+      run((height) => {
+        vv.height = height
+        act(() => {
+          vv.dispatchEvent(new Event('resize'))
+        })
+      })
+    } finally {
+      clientHeight.mockRestore()
+      if (prevVV) Object.defineProperty(window, 'visualViewport', prevVV)
+      else delete (window as { visualViewport?: unknown }).visualViewport
+    }
+  }
+
+  /** Lays out a node at `y` (document coordinates) inside the scrolled body. */
+  function place(el: Element, body: HTMLElement, y: number, height: number, pinned = false) {
+    el.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: pinned ? y : y - body.scrollTop, width: 300, height })
+  }
+
+  it('scrolls the focused field back into view when the keyboard shrinks the sheet', () => {
+    withKeyboard((openKeyboard) => {
       render(
         <Sheet open onClose={() => {}} title="New expense">
           <textarea aria-label="Notes" />
@@ -184,20 +204,36 @@ describe('Sheet', () => {
       const notes = screen.getByRole('textbox', { name: 'Notes' })
       const body = notes.closest('.overflow-y-auto') as HTMLElement
       // Body visible from 100 to 400 once the keyboard is up; Notes sits at 600.
-      body.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 100, width: 300, height: 300 })
-      notes.getBoundingClientRect = () => DOMRect.fromRect({ x: 0, y: 600 - body.scrollTop, width: 300, height: 40 })
+      place(body, body, 100, 300, true)
+      place(notes, body, 600, 40)
       notes.focus()
-      vv.height = 400
-      act(() => {
-        vv.dispatchEvent(new Event('resize'))
-      })
-      // 640 bottom must end at 400 - 16.
+      openKeyboard(400)
+      // Notes' bottom (640) must end 16px above the body's bottom (400).
       expect(body.scrollTop).toBe(256)
-    } finally {
-      clientHeight.mockRestore()
-      if (prevVV) Object.defineProperty(window, 'visualViewport', prevVV)
-      else delete (window as { visualViewport?: unknown }).visualViewport
-    }
+    })
+  })
+
+  it('keeps the focused field clear of a sticky bar pinned to the bottom', () => {
+    withKeyboard((openKeyboard) => {
+      render(
+        <Sheet open onClose={() => {}} title="New expense">
+          <input aria-label="Share" />
+          <div data-testid="commit" style={{ position: 'sticky', bottom: 0 }}>
+            <button type="submit">Add expense</button>
+          </div>
+        </Sheet>,
+      )
+      const field = screen.getByRole('textbox', { name: 'Share' })
+      const body = field.closest('.overflow-y-auto') as HTMLElement
+      // Body visible from 100 to 400; the pinned bar covers 340–400.
+      place(body, body, 100, 300, true)
+      place(screen.getByTestId('commit'), body, 340, 60, true)
+      place(field, body, 330, 40)
+      field.focus()
+      openKeyboard(400)
+      // The field's bottom (370) must end 16px above the bar's top (340).
+      expect(body.scrollTop).toBe(46)
+    })
   })
 
   it('plays an exit animation after open becomes false, removes dialog role immediately, and unmounts cleanly', () => {
