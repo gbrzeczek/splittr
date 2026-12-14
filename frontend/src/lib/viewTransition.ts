@@ -1,5 +1,5 @@
 import { flushSync } from 'react-dom'
-import { isIOS, isStandalone, prefersReducedMotion } from './platform'
+import { isIOS, prefersReducedMotion } from './platform'
 
 interface ViewTransitionLike {
   finished: Promise<void>
@@ -22,28 +22,33 @@ export function routeTransitionKind(fromPath: string, toPath: string): RouteTran
 }
 
 let inViewTransition = false
+let inLiveTransition = false
+
+/** Marks a live-DOM route push (used on iOS instead of root View Transitions). */
+export function setLiveRouteTransition(active: boolean): void {
+  inLiveTransition = active
+}
 
 /**
- * True synchronously during the React commit of a View Transition so newly
- * mounted screens skip their fallback CSS mount animations (preventing a
- * double animation or post-transition jump when the transition finishes).
+ * True synchronously during the React commit of a route transition (either a
+ * View Transition or the live-DOM iOS push slide) so newly mounted screens
+ * skip their fallback CSS mount animations.
  */
 export function isInViewTransition(): boolean {
-  return inViewTransition
+  return inViewTransition || inLiveTransition
 }
 
 /**
  * Progressive-enhancement View Transitions API push/pop between Groups and
- * nested screens (Group, Account). Falls back cleanly to CSS mount animations
- * when unsupported or under `prefers-reduced-motion`.
+ * nested screens (Group, Account). Falls back cleanly to a live-DOM push slide
+ * on iOS (where WebKit's root View Transition snapshot drops `backdrop-filter`
+ * on the floating glass tab bar and clips behind Safari's toolbar,
+ * webkit.org/b/285400) and to CSS mount animations when unsupported or under
+ * `prefers-reduced-motion`.
  */
 export function runRouteViewTransition(fromPath: string, toPath: string, commit: () => void): boolean {
   if (typeof document === 'undefined' || prefersReducedMotion()) return false
-  // In an iOS Safari tab the page runs behind Safari's bottom toolbar, but
-  // WebKit snapshots only the area above it (no snapshot containing block,
-  // webkit.org/b/285400): the tab bar region goes blank until the transition
-  // ends. Installed (standalone) has no toolbar, so it keeps the transition.
-  if (isIOS() && !isStandalone()) return false
+  if (isIOS()) return false
   const doc = document as DocumentWithVT
   if (typeof doc.startViewTransition !== 'function') return false
   const kind = routeTransitionKind(fromPath, toPath)
