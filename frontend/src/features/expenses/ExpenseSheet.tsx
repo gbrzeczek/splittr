@@ -1,6 +1,6 @@
-import { ImagePlus, ScanLine, X } from 'lucide-react'
+import { CalendarDays, ChevronDown, ChevronRight, Coins, ImagePlus, ScanLine, Tag, Users, Wallet, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Button, Chip, ChipRow, SegmentedControl, Sheet, TextField, cx, useToast } from '../../components/ui'
+import { Button, Chip, SegmentedControl, Sheet, TextField, cx, useToast } from '../../components/ui'
 import { useData } from '../../db/DataProvider'
 import { computeAmounts, templateOf } from '../../db/expense'
 import { addAttachment, createCategory, createExpense, createRecurring, updateExpense } from '../../db/mutations'
@@ -311,6 +311,12 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
     d.shareMode === 'even'
       ? (soloShareLabel ?? `Evenly · ${sharesOn.length}`)
       : { exact: 'Exact amounts', percent: 'By percent', shares: 'By shares', items: 'By items' }[d.shareMode]
+  const payerShort =
+    d.payerMode !== 'even' || payersOn.length > 1 ? `${payersOn.length} people` : payersOn[0] === me.id ? 'Me' : personName(payersOn[0])
+  const splitShort =
+    d.shareMode === 'even'
+      ? (soloShareLabel ?? `Equal · ${sharesOn.length}`)
+      : { exact: 'Exact', percent: 'Percent', shares: 'Shares', items: 'Items' }[d.shareMode]
   const justMePaid = d.payerMode === 'even' && payersOn.length === 1 && payersOn[0] === me.id
   const justMeSplit = d.shareMode === 'even' && sharesOn.length === 1 && sharesOn[0] === me.id
   const everyoneSplit = d.shareMode === 'even' && sharesOn.length === order.length
@@ -563,27 +569,31 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
             {shown.rate ?? shown.payers ?? shown.shares}
           </p>
         )}
-        <ChipRow>
-          {!isSoloGroup && (
-            <Chip active onClick={() => setPanel('payer')}>
-              {payerChip}
-            </Chip>
-          )}
-          {(!isSoloGroup || d.shareMode === 'items') && (
-            <Chip active onClick={() => (d.shareMode === 'even' ? setPanel('people') : setFull(true))}>
-              {splitChip}
-            </Chip>
-          )}
-          <Chip active onClick={() => setPanel('currency')} aria-label={`Currency ${d.currency}`}>
-            {d.currency}
-          </Chip>
-          <Chip active onClick={() => setPanel('date')} aria-label={`Date ${dateChip(d.date)}`}>
-            {dateChip(d.date)}
-          </Chip>
-          <Chip active={d.categoryId !== null} onClick={() => setPanel('category')} aria-label={`Category ${d.categoryId ? cat.name : 'none'}`}>
-            {d.categoryId ? cat.name : 'Category'}
-          </Chip>
-        </ChipRow>
+        <DefaultsCard
+          fields={[
+            ...(!isSoloGroup ? [{ key: 'payer', icon: Wallet, label: 'Paid by', value: payerShort, aria: payerChip, onClick: () => setPanel('payer') }] : []),
+            ...(!isSoloGroup || d.shareMode === 'items'
+              ? [{ key: 'split', icon: Users, label: 'Split', value: splitShort, aria: splitChip, onClick: () => (d.shareMode === 'even' ? setPanel('people') : setFull(true)) }]
+              : []),
+            { key: 'currency', icon: Coins, label: 'Currency', value: d.currency, aria: `Currency ${d.currency}`, onClick: () => setPanel('currency') },
+            { key: 'date', icon: CalendarDays, label: 'Date', value: dateChip(d.date), aria: `Date ${dateChip(d.date)}`, onClick: () => setPanel('date') },
+          ]}
+          category={
+            <button
+              type="button"
+              className="press flex min-h-13 w-full items-center gap-3 px-4 text-left"
+              onClick={() => setPanel('category')}
+              aria-label={`Category ${d.categoryId ? cat.name : 'none'}`}
+            >
+              {d.categoryId ? <CategoryTile category={cat} size={28} /> : <Tag size={20} strokeWidth={1.75} className="shrink-0 text-muted" aria-hidden />}
+              <span className="text-body">Category</span>
+              <span className={cx('ml-auto truncate text-body', d.categoryId ? 'font-semibold text-fg' : 'text-muted')}>
+                {d.categoryId ? categoryDisplayName(categories, d.categoryId) : 'Select'}
+              </span>
+              <ChevronRight size={18} strokeWidth={2} className="-mr-1 shrink-0 text-muted" aria-hidden />
+            </button>
+          }
+        />
         <div className="flex items-center justify-between">
           <Button variant="ghost" size="sm" onClick={() => setFull(true)}>
             More options
@@ -921,6 +931,43 @@ function CurrencyPanel({ d, base, fxDate, known, onChange, onDone, doneLabel = '
           </button>
         ))}
       </div>
+    </div>
+  )
+}
+
+type DefaultField = { key: string; icon: typeof Wallet; label: string; value: string; aria: string; onClick: () => void }
+
+/**
+ * Quick Add defaults (DESIGN.md §7.13): an inset card with one labelled
+ * column per default (icon, label, value ⌄) and a full-width Category row.
+ */
+function DefaultsCard({ fields, category }: { fields: DefaultField[]; category: ReactNode }) {
+  return (
+    <div className="overflow-hidden rounded-lg bg-surface-2">
+      <div className="grid" style={{ gridTemplateColumns: `repeat(${fields.length}, minmax(0, 1fr))` }}>
+        {fields.map((f, i) => {
+          const Icon = f.icon
+          return (
+            <button
+              key={f.key}
+              type="button"
+              aria-label={f.aria}
+              onClick={f.onClick}
+              className="press relative flex min-w-0 flex-col items-center gap-1 px-0.5 pt-3.5 pb-3"
+            >
+              {i > 0 && <span className="absolute top-4 bottom-4 left-0 w-px bg-[color-mix(in_srgb,var(--text)_14%,transparent)]" aria-hidden />}
+              <Icon size={22} strokeWidth={1.75} className="text-muted" aria-hidden />
+              <span className="text-label text-muted">{f.label}</span>
+              <span className="flex max-w-full items-center gap-0.5 text-body-strong text-fg">
+                <span className="truncate">{f.value}</span>
+                <ChevronDown size={13} strokeWidth={2.25} className="shrink-0 text-muted" aria-hidden />
+              </span>
+            </button>
+          )
+        })}
+      </div>
+      <div className="mx-4 h-px bg-[color-mix(in_srgb,var(--text)_14%,transparent)]" aria-hidden />
+      {category}
     </div>
   )
 }
