@@ -584,7 +584,7 @@ function ReceiptAvatarChip({
         startPos.current = { x: e.clientX, y: e.clientY }
         timer.current = window.setTimeout(() => {
           firedLong.current = true
-          if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate?.(10)
+          haptic.longPress()
           onLongPress()
         }, LONG_PRESS_MS)
       }}

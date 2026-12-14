@@ -376,7 +376,7 @@ export function CategoryPicker({
                   holdTimerRef.current = window.setTimeout(() => {
                     clearTimers()
                     ignoreNextClickRef.current = true
-                    haptic.snap()
+                    haptic.longPress()
                     openPopover(c, el, true, false)
                   }, LONG_PRESS_MS)
                 }}

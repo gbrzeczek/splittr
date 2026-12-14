@@ -29,8 +29,14 @@ export function isIOS(ua = navigator.userAgent, maxTouchPoints = navigator.maxTo
  * a detached label for one does that without showing anything. It needs a user
  * gesture, so it fires on taps and releases (not mid-drag on every version).
  */
+let lastIosTick = -Infinity
 function iosTick() {
   if (typeof document === 'undefined') return
+  // A long press's release tick and a menu item's selection tick can land in
+  // the same lift; play them as one.
+  const now = performance.now()
+  if (now - lastIosTick < 50) return
+  lastIosTick = now
   try {
     const label = document.createElement('label')
     label.ariaHidden = 'true'
@@ -79,6 +85,30 @@ export function vibrate(pattern: number | number[] = 5) {
   })
 }
 
+/**
+ * A hold timer runs outside any user gesture, where iOS will not play the
+ * switch haptic, so on iOS the tick waits for the finger to lift (a release is
+ * a gesture). Elsewhere it vibrates straight away.
+ */
+function vibrateOnHold(ms: number) {
+  if (typeof navigator === 'undefined') return
+  if (typeof navigator.vibrate === 'function') {
+    navigator.vibrate(ms)
+    return
+  }
+  if (!iosHaptics()) return
+  const done = () => {
+    window.removeEventListener('touchend', fire, true)
+    window.removeEventListener('touchcancel', done, true)
+  }
+  const fire = () => {
+    done()
+    iosTick()
+  }
+  window.addEventListener('touchend', fire, true)
+  window.addEventListener('touchcancel', done, true)
+}
+
 /** Semantic tactile feedback patterns (Vibration API, or the iOS switch haptic). */
 export const haptic = {
   /** Subtle keystroke / tap tick (keypad digit, chip). */
@@ -87,6 +117,8 @@ export const haptic = {
   tick: () => vibrate(8),
   /** Firm detent snap (crossing full-swipe commit threshold). */
   snap: () => vibrate(14),
+  /** Long press that opens a context menu or popover (Android's long-press buzz is ~20ms). */
+  longPress: () => vibrateOnHold(20),
   /** Positive confirmation (expense saved, duplicated, payment recorded). */
   success: () => vibrate([10, 90, 14]),
   /** Destructive / clear pulse. */

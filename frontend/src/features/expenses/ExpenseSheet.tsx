@@ -202,6 +202,17 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
 
   const set = (patch: Partial<Draft>) => setD((cur) => ({ ...cur, ...patch }))
   const onKey = (k: string) => set({ amount: k === 'clear' ? '' : keypadInput(d.amount, k, d.currency) })
+  // The amount before the last keypad press, so a press that turns into a swipe can be taken back.
+  const amountBeforePad = useRef<string | null>(null)
+  const onPadKey = (k: string) => {
+    amountBeforePad.current = d.amount
+    onKey(k)
+  }
+  const onPadRevert = () => {
+    const before = amountBeforePad.current
+    amountBeforePad.current = null
+    if (before !== null) set({ amount: before })
+  }
 
   const save = async () => {
     setTried(true)
@@ -617,7 +628,7 @@ export function ExpenseSheet({ open, onClose, onSaved, detail, editing, initialS
           </Button>
           {photoButton}
         </div>
-        <Keypad currency={d.currency} onKey={onKey} />
+        <Keypad currency={d.currency} onKey={onPadKey} onRevert={onPadRevert} />
         <Button size="lg" onClick={save} disabled={!total || total <= 0}>
           Add expense
         </Button>

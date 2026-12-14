@@ -38,3 +38,49 @@ it('uses the iOS switch haptic when the Vibration API is missing', async () => {
     Object.defineProperty(navigator, 'vibrate', { value: savedVibrate, configurable: true })
   }
 })
+
+it('plays the iOS long-press haptic when the finger lifts, and on Android right away', async () => {
+  const { vi } = await import('vitest')
+  vi.resetModules()
+  const nav = navigator as Navigator & { vibrate?: unknown }
+  const savedVibrate = nav.vibrate
+  const savedUA = navigator.userAgent
+  const savedMatch = window.matchMedia
+  Object.defineProperty(navigator, 'vibrate', { value: undefined, configurable: true })
+  Object.defineProperty(navigator, 'userAgent', { value: iphoneSafari, configurable: true })
+  window.matchMedia = ((q: string) => ({ matches: q.includes('coarse'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia
+  let clicks = 0
+  const spy = vi.spyOn(HTMLLabelElement.prototype, 'click').mockImplementation(() => {
+    clicks++
+  })
+  try {
+    const { haptic } = await import('./platform')
+    haptic.longPress()
+    expect(clicks).toBe(0)
+    window.dispatchEvent(new Event('touchend'))
+    expect(clicks).toBe(1)
+    window.dispatchEvent(new Event('touchend'))
+    expect(clicks).toBe(1)
+
+    // A cancelled touch drops it.
+    haptic.longPress()
+    window.dispatchEvent(new Event('touchcancel'))
+    window.dispatchEvent(new Event('touchend'))
+    expect(clicks).toBe(1)
+  } finally {
+    spy.mockRestore()
+    window.matchMedia = savedMatch
+    Object.defineProperty(navigator, 'userAgent', { value: savedUA, configurable: true })
+  }
+
+  vi.resetModules()
+  const vibrate = vi.fn()
+  Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  try {
+    const { haptic } = await import('./platform')
+    haptic.longPress()
+    expect(vibrate).toHaveBeenCalledWith(20)
+  } finally {
+    Object.defineProperty(navigator, 'vibrate', { value: savedVibrate, configurable: true })
+  }
+})

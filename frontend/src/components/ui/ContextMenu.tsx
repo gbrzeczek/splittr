@@ -365,7 +365,7 @@ export function ContextMenuTrigger({
       holdTimerRef.current = null
       suppressClickRef.current = true
       clearAnticipation()
-      haptic.snap()
+      haptic.longPress()
       openMenu(true, false)
     }, HOLD_MS)
   }

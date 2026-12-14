@@ -170,7 +170,7 @@ A 44px `--accent` circle in the centre slot, 22px plus in `--on-accent`, soft ac
 - **Back swipe (installed iOS):** a 20px left-edge zone drives Splittr's own interactive pop (commit past 40% or on a flick). Disabled while a sheet or menu is open.
 - **Android Back / Esc** closes the topmost sheet, panel or menu first (`CloseWatcher`).
 - **Pull-to-sync** on Groups and Group: rubber-band pull, a glass sync pill, a haptic detent, then "Up to date" or "Offline".
-- **Context menus:** long-press, right-click or `Shift+F10` on group, expense, payment and member rows. The screen blurs behind the scrim, a lifted copy of the row scales to 1.03, and a popover menu blooms beside it. Supports hold → release → tap and hold → drag → release.
+- **Context menus:** long-press, right-click or `Shift+F10` on group, expense, payment and member rows. The screen blurs behind the scrim, a lifted copy of the row scales to 1.03, and a popover menu blooms beside it. Supports hold → release → tap and hold → drag → release. Opening buzzes (about 20ms on Android). iOS only plays web haptics inside a tap or release, so there the tick comes when the finger lifts.
 - **Row swipes:** left reveals Delete; right reveals Duplicate (expenses) or Record (settle-up suggestions). No full-swipe auto-trigger. Touches within 40px of either edge are ignored, only one row is open at a time, and scrolling closes it.
 
 ### 6.5 App structure
@@ -272,7 +272,7 @@ Quick Add opens at the large detent so the keypad and commit are fully visible:
 3. The amount in `amount-entry`, driven by the keypad; swiping across it deletes a digit.
 4. A `caption` split hint with the exact allocation ("4 people · €16.12–€16.13 each").
 5. **Defaults card** (`--surface-2`, `--r-lg`): columns for Paid by, Split, Currency and Date (icon, `label` caption, `body-strong` value + small chevron), then a full-width Category row. Each opens a picker panel. Solo groups drop Paid by and Split. Dividers are `--text` at 14% (`--border` vanishes on `--surface-2` in dark mode).
-6. **Keypad:** a 4×3 grid of 52px `--surface-2` keys, 8px gaps, 24px / 500. Keys fire on `pointerdown` with haptics. The decimal key follows the locale and the currency's minor units. A long press on backspace clears.
+6. **Keypad:** a 4×3 grid of 52px `--surface-2` keys, 8px gaps, 24px / 500. Keys fire on `pointerdown` with haptics. If that touch then moves more than 10px or is cancelled (a sheet swipe or scroll), the key is taken back. The decimal key follows the locale and the currency's minor units. A long press on backspace clears.
 7. An `lg` primary "Add expense", disabled at 0. The sheet closes at once and the row animates in.
 
 The form is saved on every change and reopens after iOS evicts the app.

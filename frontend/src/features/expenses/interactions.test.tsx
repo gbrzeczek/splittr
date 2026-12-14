@@ -167,6 +167,46 @@ describe('Keypad', () => {
     expect(onKey).toHaveBeenLastCalledWith('7')
   })
 
+  it('takes a digit back when its touch turns into a swipe, so dismissing the sheet leaves the amount alone', () => {
+    const onKey = vi.fn()
+    const onRevert = vi.fn()
+    render(<Keypad currency="EUR" onKey={onKey} onRevert={onRevert} />)
+
+    const key5 = screen.getByRole('button', { name: '5' })
+    fireEvent.pointerDown(key5, { pointerId: 1, pointerType: 'touch', button: 0, clientX: 50, clientY: 50 })
+    fireEvent.pointerMove(key5, { pointerId: 1, pointerType: 'touch', clientX: 51, clientY: 54 })
+    expect(onRevert).not.toHaveBeenCalled()
+    fireEvent.pointerMove(key5, { pointerId: 1, pointerType: 'touch', clientX: 52, clientY: 90 })
+    fireEvent.pointerMove(key5, { pointerId: 1, pointerType: 'touch', clientX: 52, clientY: 160 })
+    fireEvent.pointerUp(key5, { pointerId: 1, pointerType: 'touch', clientX: 52, clientY: 160 })
+    expect(onKey).toHaveBeenCalledTimes(1)
+    expect(onRevert).toHaveBeenCalledTimes(1)
+
+    // A press the browser cancels (it became a scroll) is taken back too.
+    fireEvent.pointerDown(key5, { pointerId: 2, pointerType: 'touch', button: 0, clientX: 50, clientY: 50 })
+    fireEvent.pointerCancel(key5, { pointerId: 2, pointerType: 'touch' })
+    expect(onRevert).toHaveBeenCalledTimes(2)
+
+    // A plain tap stays.
+    fireEvent.pointerDown(key5, { pointerId: 3, pointerType: 'touch', button: 0, clientX: 50, clientY: 50 })
+    fireEvent.pointerUp(key5, { pointerId: 3, pointerType: 'touch', clientX: 50, clientY: 50 })
+    expect(onKey).toHaveBeenCalledTimes(3)
+    expect(onRevert).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not delete or clear when a swipe starts on backspace', () => {
+    vi.useFakeTimers()
+    const onKey = vi.fn()
+    render(<Keypad currency="EUR" onKey={onKey} />)
+
+    const back = screen.getByRole('button', { name: 'Delete digit (hold to clear)' })
+    fireEvent.pointerDown(back, { pointerId: 1, pointerType: 'touch', button: 0, clientX: 50, clientY: 50 })
+    fireEvent.pointerMove(back, { pointerId: 1, pointerType: 'touch', clientX: 50, clientY: 120 })
+    vi.advanceTimersByTime(600)
+    fireEvent.pointerUp(back, { pointerId: 1, pointerType: 'touch', clientX: 50, clientY: 120 })
+    expect(onKey).not.toHaveBeenCalled()
+  })
+
   it('clears on backspace long-press without firing back on release', () => {
     vi.useFakeTimers()
     const onKey = vi.fn()
