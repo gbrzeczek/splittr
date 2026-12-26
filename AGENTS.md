@@ -11,7 +11,7 @@ Rules for anyone changing **Splittr**. Read [SPEC.md](SPEC.md) for behavior and 
 5. **Authorize every request.** Check the session and active group membership in SQLite. The exceptions are the public auth endpoints and token-validated guest/invite reads. Never serve media as public static files.
 6. **Token hygiene.** Store tokens only as SHA-256 hashes, hash passwords with Argon2id, keep lockouts in SQLite and redact bearer tokens from logs.
 7. **Stay light.** The app runs as one Go binary with SQLite (WAL) on a small shared host. Don't add daemons, Python or headless browsers. OCR is an on-demand CLI subprocess with concurrency 1.
-8. **No secrets in Git or images.** Runtime secrets come from the GitHub `production` environment, written to `.env.app` at deploy.
+8. **No secrets in Git or images.** Runtime secrets come from the GitHub `production` environment, written to `.env` on the server at deploy.
 9. **Design tokens only.** Use only the colors, radii and type styles in DESIGN.md. Every flow must work one-handed on a phone, by keyboard, and with reduced motion.
 
 ## Verification

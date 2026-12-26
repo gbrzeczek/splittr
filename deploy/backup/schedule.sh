@@ -1,6 +1,7 @@
 #!/bin/sh
 # Runs backup.sh every day at BACKUP_AT (HH:MM, UTC; default 02:30).
 set -eu
+date -u +%s > /tmp/started # read by the healthcheck in docker-compose.yml
 at="${BACKUP_AT:-02:30}"
 target=$(( ${at%%:*} * 3600 + ${at##*:} * 60 ))
 while true; do
