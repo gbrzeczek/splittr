@@ -32,5 +32,8 @@ jobs:
     needs: image
     uses: gbrzeczek/homelab-actions/.github/workflows/deploy.yml@v1
     permissions: { contents: read, packages: read, id-token: write }
+    # Makes the production environment's secrets (RESEND_API_KEY,
+    # VAPID_PRIVATE_KEY) reach the shared deploy job.
+    secrets: inherit
     with:
       app: splittr
