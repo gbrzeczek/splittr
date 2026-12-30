@@ -173,11 +173,3 @@ jobs:
           tags: splittr:ci
           cache-from: type=gha,scope=splittr
           cache-to: type=gha,mode=max,scope=splittr
-      - name: Build backup image
-        uses: docker/build-push-action@v6
-        with:
-          context: deploy/backup
-          push: false
-          tags: splittr-backup:ci
-          cache-from: type=gha,scope=splittr-backup
-          cache-to: type=gha,mode=max,scope=splittr-backup

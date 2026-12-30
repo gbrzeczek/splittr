@@ -68,7 +68,7 @@ All of these are computed **on the device**, so they work offline, and always pe
 backend/    Go server (cmd/splittr, internal/: api, auth, db, groups, ledger, ocr, push, …)
 frontend/   React PWA (src/: db, ledger, features, components/ui, lib, sw.ts)
 shared/     ledger_vectors.json, run by both test suites
-deploy/     Production compose file and backup container
+deploy/     Production compose file
 docs/       DEPLOY.md
 ```
 
@@ -132,4 +132,4 @@ Online-only actions are those that mint or check a secret (invite and guest link
 
 ## 6. Deployment
 
-One Docker image (`ghcr.io/gbrzeczek/splittr`, built and deployed by `.github/workflows/docker.yml` on `v*` tags, using the shared `gbrzeczek/homelab-actions` workflows) runs behind Cloudflare Tunnel on the external `web` network with no published host ports, so `CF-Connecting-IP` can be trusted. Data (SQLite database and media) lives in one volume owned by UID `10001`. `mem_limit` caps the container so an OCR scan can't starve the host. An optional `backup` container takes nightly `VACUUM INTO` snapshots plus media to R2 with restic. Setup, secrets, rollback and restore steps are in [docs/DEPLOY.md](docs/DEPLOY.md).
+One Docker image (`ghcr.io/gbrzeczek/splittr`, built and deployed by `.github/workflows/docker.yml` on `v*` tags, using the shared `gbrzeczek/homelab-actions` workflows) runs behind Cloudflare Tunnel on the external `web` network with no published host ports, so `CF-Connecting-IP` can be trusted. Data (SQLite database and media) lives in one volume owned by UID `10001`. `mem_limit` caps the container so an OCR scan can't starve the host. The server's `homelab-backup` service backs up the database and media nightly and before each deploy. Setup, secrets, rollback and restore steps are in [docs/DEPLOY.md](docs/DEPLOY.md).
