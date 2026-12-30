@@ -42,6 +42,11 @@ services:
       VAPID_SUBJECT:
     volumes:
       - splittr-data:/var/lib/splittr
+    # Nightly backup by homelab-backup (gbrzeczek/homelab, backup/README.md).
+    labels:
+      homelab.backup.sqlite: /var/lib/splittr/db/splittr.db
+      homelab.backup.paths: /var/lib/splittr/media
+      homelab.backup.exclude: /var/lib/splittr/media/**/.upload-*
     networks:
       web:
         aliases: [splittr]
