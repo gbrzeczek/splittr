@@ -1,8 +1,7 @@
 name: Docker
 
-# Builds the Splittr app image (Dockerfile) and backup image (deploy/backup),
-# pushes them to ghcr.io/gbrzeczek/splittr[-backup]:<commit>, and deploys
-# deploy/ to the home server with the shared workflows in
+# Builds the Splittr image, pushes it to ghcr.io/gbrzeczek/splittr:<commit>, and
+# deploys deploy/ to the home server with the shared workflows in
 # gbrzeczek/homelab-actions. No deploy secrets. Runbook: docs/DEPLOY.md.
 
 on:
@@ -15,16 +14,8 @@ permissions:
 
 jobs:
   image:
-    strategy:
-      matrix:
-        include:
-          - { name: splittr, context: . }
-          - { name: splittr-backup, context: deploy/backup }
     uses: gbrzeczek/homelab-actions/.github/workflows/build.yml@v1
     permissions: { contents: read, packages: write }
-    with:
-      image: ${{ matrix.name }}
-      context: ${{ matrix.context }}
 
   # `app` is also the compose project, so it names the data volume
   # (splittr_splittr-data). Changing it would start the app with an empty one.

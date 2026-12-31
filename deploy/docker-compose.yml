@@ -30,8 +30,7 @@ services:
       # Trusted only because no host port is published and all traffic arrives
       # through Cloudflare Tunnel on the `web` network.
       SPLITTR_CLIENT_IP_HEADER: "CF-Connecting-IP"
-      # From .env. Listed one by one so the backup credentials stay out of this
-      # container; names without a value are passed only when they are set.
+      # From .env; names without a value are passed only when they are set.
       SPLITTR_BASE_URL: "${SPLITTR_BASE_URL:?set in the production environment}"
       SPLITTR_REGISTRATION_MODE:
       RESEND_API_KEY:
@@ -42,7 +41,8 @@ services:
       VAPID_SUBJECT:
     volumes:
       - splittr-data:/var/lib/splittr
-    # Nightly backup by homelab-backup (gbrzeczek/homelab, backup/README.md).
+    # Backed up nightly and before each deploy by homelab-backup
+    # (gbrzeczek/homelab, backup/README.md).
     labels:
       homelab.backup.sqlite: /var/lib/splittr/db/splittr.db
       homelab.backup.paths: /var/lib/splittr/media
@@ -62,54 +62,10 @@ services:
     mem_limit: 1g
     logging: *logging
 
-  # Optional nightly encrypted backup (SQLite online VACUUM INTO + media) to
-  # Cloudflare R2 via restic. Enable by setting COMPOSE_PROFILES=backup and the
-  # R2/restic credentials in the `production` environment (see docs/DEPLOY.md).
-  backup:
-    image: ghcr.io/gbrzeczek/splittr-backup:${IMAGE_TAG:?set by the deploy}
-    profiles: ["backup"]
-    restart: unless-stopped
-    init: true
-    user: "10001:10001"
-    environment:
-      BACKUP_AT: "${BACKUP_AT:-02:30}"
-      BACKUP_PING_URL: "${BACKUP_PING_URL:-}"
-      SPLITTR_DB_PATH: "/var/lib/splittr/db/splittr.db"
-      SPLITTR_MEDIA_DIR: "/var/lib/splittr/media"
-      STATE_DIR: "/state"
-      RESTIC_REPOSITORY: "${RESTIC_REPOSITORY:-}"
-      RESTIC_PASSWORD: "${RESTIC_PASSWORD:-}"
-      AWS_ACCESS_KEY_ID: "${R2_ACCESS_KEY_ID:-}"
-      AWS_SECRET_ACCESS_KEY: "${R2_SECRET_ACCESS_KEY:-}"
-    volumes:
-      # Shared with splittr so online VACUUM INTO can read WAL/SHM cleanly
-      # without mutating the live database.
-      - { type: volume, source: splittr-data, target: /var/lib/splittr, volume: { nocopy: true } }
-      - backup-state:/state
-    depends_on:
-      splittr: { condition: service_started }
-    networks: [egress]
-    healthcheck:
-      # Healthy for 48 h after the last success or the container's start. The
-      # deploy waits for healthy, so a new container can't wait for its first
-      # nightly run, and the interval must stay well under the deploy's 180 s.
-      test:
-        - CMD-SHELL
-        - >-
-          for f in /state/last-success /tmp/started; do
-          [ -f $$f ] && [ $$(( $$(date +%s) - $$(cat $$f) )) -lt 172800 ] && exit 0;
-          done; exit 1
-      interval: 1m
-      timeout: 5s
-    mem_limit: 512m
-    logging: *logging
-
 networks:
   web:
     external: true
     name: "${TUNNEL_NETWORK:-web}"
-  egress: {}
 
 volumes:
   splittr-data:
-  backup-state:
