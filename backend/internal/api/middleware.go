@@ -93,14 +93,15 @@ func (w *statusWriter) Flush() {
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // requestLog logs API requests with bearer tokens redacted from the URL.
-// Static asset requests are not logged.
+// Static assets and the health check are only logged when they fail.
 func requestLog(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			sw := &statusWriter{ResponseWriter: w}
 			next.ServeHTTP(sw, r)
-			if !strings.HasPrefix(r.URL.Path, "/api/") && sw.status < 400 {
+			// The health check comes every few seconds and would bury the rest.
+			if (!strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api/health") && sw.status < 400 {
 				return
 			}
 			log.InfoContext(r.Context(), "http",
