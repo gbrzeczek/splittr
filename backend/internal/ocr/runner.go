@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/gbrzeczek/splittr/backend/internal/telemetry"
 )
 
 const (
@@ -141,13 +143,15 @@ func (s *Scanner) Scan(ctx context.Context, imgData []byte, hintCurrency string)
 	cmd.Stderr = &stderr
 
 	start := time.Now()
+	done := telemetry.Step(ctx, "ocr "+s.engine)
 	err = cmd.Run()
+	done(err)
 	if err != nil {
 		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
 			return Receipt{}, fmt.Errorf("ocr timed out after %s", s.timeout)
 		}
 		if s.log != nil {
-			s.log.Warn("ocr subprocess failed", "engine", s.engine, "ms", time.Since(start).Milliseconds(), "err", err, "stderr", strings.TrimSpace(stderr.String()))
+			s.log.WarnContext(ctx, "ocr subprocess failed", "engine", s.engine, "ms", time.Since(start).Milliseconds(), "err", err, "stderr", strings.TrimSpace(stderr.String()))
 		}
 		return Receipt{}, fmt.Errorf("ocr subprocess failed: %w", err)
 	}
@@ -165,7 +169,7 @@ func (s *Scanner) Scan(ctx context.Context, imgData []byte, hintCurrency string)
 
 	receipt := ParseBoxes(boxes, hintCurrency)
 	if s.log != nil {
-		s.log.Info("ocr scan complete", "engine", s.engine, "ms", time.Since(start).Milliseconds(), "boxes", len(boxes), "items", len(receipt.Items))
+		s.log.InfoContext(ctx, "ocr scan complete", "engine", s.engine, "ms", time.Since(start).Milliseconds(), "boxes", len(boxes), "items", len(receipt.Items))
 	}
 	return receipt, nil
 }

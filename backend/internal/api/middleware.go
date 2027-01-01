@@ -11,7 +11,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/gbrzeczek/splittr/backend/internal/logx"
+	"github.com/gbrzeczek/splittr/backend/internal/telemetry"
 )
 
 type ctxKey int
@@ -100,7 +103,7 @@ func requestLog(log *slog.Logger) func(http.Handler) http.Handler {
 			if !strings.HasPrefix(r.URL.Path, "/api/") && sw.status < 400 {
 				return
 			}
-			log.Info("http",
+			log.InfoContext(r.Context(), "http",
 				"method", r.Method,
 				"path", logx.RedactURL(r.URL.Path, r.URL.RawQuery),
 				"status", sw.status,
@@ -110,12 +113,31 @@ func requestLog(log *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
+// traced records API requests, except the event stream and the health check.
+func traced(next http.Handler) http.Handler {
+	skip := func(r *http.Request) bool {
+		return !strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api/events" || r.URL.Path == "/api/health"
+	}
+	wrap := func(w http.ResponseWriter) http.ResponseWriter { return &statusWriter{ResponseWriter: w} }
+	return telemetry.Server(next, skip, wrap, func(w http.ResponseWriter, r *http.Request) telemetry.Request {
+		req := telemetry.Request{Path: logx.RedactURL(r.URL.Path, ""), ClientIP: ipFrom(r), Status: http.StatusOK}
+		if sw, ok := w.(*statusWriter); ok && sw.status != 0 {
+			req.Status = sw.status
+		}
+		// A pattern that ends in a wildcard is a group of routes: none of them matched.
+		if rc := chi.RouteContext(r.Context()); rc != nil && !strings.HasSuffix(rc.RoutePattern(), "*") {
+			req.Route = rc.RoutePattern()
+		}
+		return req
+	})
+}
+
 func recoverer(log *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			defer func() {
 				if v := recover(); v != nil && v != http.ErrAbortHandler {
-					log.Error("panic", "value", v, "path", logx.RedactURL(r.URL.Path, ""), "stack", string(debug.Stack()))
+					log.ErrorContext(r.Context(), "panic", "value", v, "path", logx.RedactURL(r.URL.Path, ""), "stack", string(debug.Stack()))
 					writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
 				}
 			}()

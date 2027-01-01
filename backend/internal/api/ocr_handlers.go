@@ -33,7 +33,7 @@ func (s *Server) handleOCRScan(w http.ResponseWriter, r *http.Request) {
 	groupID := chi.URLParam(r, "groupID")
 	g, _, err := s.groups.RequireMember(r.Context(), groupID, user.ID)
 	if err != nil {
-		s.groupFailure(w, err)
+		s.groupFailure(w, r, err)
 		return
 	}
 	if ok, _ := s.ocrLimiter.allow(user.ID); !ok {
@@ -65,7 +65,7 @@ func (s *Server) handleOCRScanAttachment(w http.ResponseWriter, r *http.Request)
 	attachmentID := chi.URLParam(r, "attachmentID")
 	g, _, err := s.groups.RequireMember(r.Context(), groupID, user.ID)
 	if err != nil {
-		s.groupFailure(w, err)
+		s.groupFailure(w, r, err)
 		return
 	}
 	if ok, _ := s.ocrLimiter.allow(user.ID); !ok {
@@ -74,14 +74,14 @@ func (s *Server) handleOCRScanAttachment(w http.ResponseWriter, r *http.Request)
 	}
 	p, err := s.groups.OpenAttachment(r.Context(), user, groupID, attachmentID)
 	if err != nil {
-		s.groupFailure(w, err)
+		s.groupFailure(w, r, err)
 		return
 	}
 	defer p.Body.Close()
 
 	data, err := io.ReadAll(io.LimitReader(p.Body, ocr.MaxImageBytes+1))
 	if err != nil {
-		s.internal(w, err)
+		s.internal(w, r, err)
 		return
 	}
 	if len(data) > ocr.MaxImageBytes {
@@ -106,7 +106,7 @@ func (s *Server) runOCR(w http.ResponseWriter, r *http.Request, data []byte, hin
 		case errors.Is(err, ocr.ErrBusy):
 			writeError(w, http.StatusServiceUnavailable, "ocr_busy", "Another receipt is being scanned. Try again in a moment.")
 		default:
-			s.log.Warn("ocr scan failed", "err", err)
+			s.log.WarnContext(r.Context(), "ocr scan failed", "err", err)
 			writeError(w, http.StatusUnprocessableEntity, "ocr_failed", "Could not read this receipt. Enter the items by hand.")
 		}
 		return

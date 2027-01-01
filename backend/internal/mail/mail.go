@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
+	"github.com/gbrzeczek/splittr/backend/internal/telemetry"
 )
 
 // ErrQuotaExceeded is returned when MAIL_DAILY_LIMIT has been reached today.
@@ -44,7 +45,7 @@ type Mailer struct {
 func New(q *dbq.Queries, apiKey, from string, dailyLimit int, log *slog.Logger) *Mailer {
 	var t Sender = &logTransport{log: log}
 	if apiKey != "" && from != "" {
-		t = &resendTransport{apiKey: apiKey, from: from, client: &http.Client{Timeout: 15 * time.Second}}
+		t = &resendTransport{apiKey: apiKey, from: from, client: &http.Client{Timeout: 15 * time.Second, Transport: telemetry.Client(nil)}}
 	}
 	return &Mailer{q: q, limit: dailyLimit, transport: t, Now: time.Now}
 }

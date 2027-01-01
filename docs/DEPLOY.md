@@ -60,6 +60,7 @@ In **GitHub → Settings → Environments → `production`** (restrict deploymen
 | Variable | `VAPID_PUBLIC_KEY` | From `docker run --rm ghcr.io/gbrzeczek/splittr vapid-keys` |
 | Secret | `VAPID_PRIVATE_KEY` | Matching VAPID private key (leave both unset to disable Web Push) |
 | Variable | `VAPID_SUBJECT` | Contact `mailto:you@example.com` or `https://...` |
+| Variable | `OTEL_EXPORTER_OTLP_ENDPOINT` | Optional: OpenTelemetry Collector for logs, traces and metrics, such as `http://collector:4318` |
 | Variable | `TUNNEL_NETWORK` | Optional: external Docker network shared with `cloudflared` (default `web`) |
 
 Changes to these take effect on the next deploy.

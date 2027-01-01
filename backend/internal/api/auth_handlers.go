@@ -82,7 +82,7 @@ func (s *Server) requireSession(next http.Handler) http.Handler {
 			return
 		}
 		if err != nil {
-			s.internal(w, err)
+			s.internal(w, r, err)
 			return
 		}
 		if touched {
@@ -98,13 +98,13 @@ func current(r *http.Request) *sessionInfo {
 	return si
 }
 
-func (s *Server) internal(w http.ResponseWriter, err error) {
-	s.log.Error("internal error", "err", err)
+func (s *Server) internal(w http.ResponseWriter, r *http.Request, err error) {
+	s.log.ErrorContext(r.Context(), "internal error", "err", err)
 	writeError(w, http.StatusInternalServerError, "internal", "Something went wrong.")
 }
 
 // authFailure maps service errors to responses.
-func (s *Server) authFailure(w http.ResponseWriter, err error) {
+func (s *Server) authFailure(w http.ResponseWriter, r *http.Request, err error) {
 	var fe *auth.FieldError
 	var le *auth.LockedError
 	switch {
@@ -130,7 +130,7 @@ func (s *Server) authFailure(w http.ResponseWriter, err error) {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		writeError(w, http.StatusServiceUnavailable, "busy", "Server is busy. Try again in a moment.")
 	default:
-		s.internal(w, err)
+		s.internal(w, r, err)
 	}
 }
 
@@ -179,7 +179,7 @@ func (s *Server) startSessionResponse(w http.ResponseWriter, r *http.Request, re
 	}
 	token, err := s.auth.CreateSession(r.Context(), resp.ID, r.UserAgent())
 	if err != nil {
-		s.internal(w, err)
+		s.internal(w, r, err)
 		return
 	}
 	s.setSessionCookie(w, token)
@@ -189,7 +189,7 @@ func (s *Server) startSessionResponse(w http.ResponseWriter, r *http.Request, re
 func (s *Server) handleAuthConfig(w http.ResponseWriter, r *http.Request) {
 	mode, err := s.auth.EffectiveRegistrationMode(r.Context())
 	if err != nil {
-		s.internal(w, err)
+		s.internal(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -215,7 +215,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		Name: in.Name, DefaultCurrency: in.DefaultCurrency, InviteToken: in.InviteToken,
 	})
 	if err != nil {
-		s.authFailure(w, err)
+		s.authFailure(w, r, err)
 		return
 	}
 	resp := toMe(u)
@@ -233,7 +233,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := s.auth.Login(r.Context(), in.Identifier, in.Password)
 	if err != nil {
-		s.authFailure(w, err)
+		s.authFailure(w, r, err)
 		return
 	}
 	s.startSession(w, r, u)
@@ -243,7 +243,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if tok := s.sessionToken(r); tok != "" {
 		if sess, _, _, err := s.auth.Authenticate(r.Context(), tok); err == nil {
 			if err := s.auth.Logout(r.Context(), sess.ID); err != nil {
-				s.internal(w, err)
+				s.internal(w, r, err)
 				return
 			}
 		}
@@ -254,7 +254,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleLogoutAll(w http.ResponseWriter, r *http.Request) {
 	if err := s.auth.LogoutAll(r.Context(), current(r).user.ID); err != nil {
-		s.internal(w, err)
+		s.internal(w, r, err)
 		return
 	}
 	s.clearCookie(w, s.sessionCookieName(), "/")
@@ -275,7 +275,7 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := s.auth.UpdateProfile(r.Context(), current(r).user.ID, in.Name, in.DefaultCurrency)
 	if err != nil {
-		s.authFailure(w, err)
+		s.authFailure(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toMe(u))
@@ -291,17 +291,17 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	si := current(r)
 	if err := s.auth.ChangePassword(r.Context(), si.user, si.session.ID, in.CurrentPassword, in.NewPassword); err != nil {
-		s.authFailure(w, err)
+		s.authFailure(w, r, err)
 		return
 	}
 	// Rotate the current session too.
 	if err := s.auth.Logout(r.Context(), si.session.ID); err != nil {
-		s.internal(w, err)
+		s.internal(w, r, err)
 		return
 	}
 	token, err := s.auth.CreateSession(r.Context(), si.user.ID, r.UserAgent())
 	if err != nil {
-		s.internal(w, err)
+		s.internal(w, r, err)
 		return
 	}
 	s.setSessionCookie(w, token)
@@ -328,7 +328,7 @@ func (s *Server) handleMagicLinkVerify(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := s.auth.ConsumeMagicLink(r.Context(), in.Token)
 	if err != nil {
-		s.authFailure(w, err)
+		s.authFailure(w, r, err)
 		return
 	}
 	s.startSession(w, r, u)
@@ -355,7 +355,7 @@ func (s *Server) handleResetConfirm(w http.ResponseWriter, r *http.Request) {
 	}
 	u, err := s.auth.ResetPassword(r.Context(), in.Token, in.Password)
 	if err != nil {
-		s.authFailure(w, err)
+		s.authFailure(w, r, err)
 		return
 	}
 	s.startSession(w, r, u)
@@ -380,7 +380,7 @@ func (s *Server) ceremonyToken(w http.ResponseWriter, r *http.Request) string {
 func (s *Server) handlePasskeyLoginBegin(w http.ResponseWriter, r *http.Request) {
 	opts, token, err := s.auth.BeginPasskeyLogin(r.Context())
 	if err != nil {
-		s.internal(w, err)
+		s.internal(w, r, err)
 		return
 	}
 	s.setCeremonyCookie(w, token)
@@ -391,7 +391,7 @@ func (s *Server) handlePasskeyLoginFinish(w http.ResponseWriter, r *http.Request
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	u, err := s.auth.FinishPasskeyLogin(r.Context(), s.ceremonyToken(w, r), r)
 	if err != nil {
-		s.authFailure(w, err)
+		s.authFailure(w, r, err)
 		return
 	}
 	s.startSession(w, r, u)
@@ -416,7 +416,7 @@ func toPasskey(p dbq.Passkey) passkeyResponse {
 func (s *Server) handlePasskeyList(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.auth.ListPasskeys(r.Context(), current(r).user.ID)
 	if err != nil {
-		s.internal(w, err)
+		s.internal(w, r, err)
 		return
 	}
 	out := make([]passkeyResponse, len(rows))
@@ -429,7 +429,7 @@ func (s *Server) handlePasskeyList(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handlePasskeyRegisterBegin(w http.ResponseWriter, r *http.Request) {
 	opts, token, err := s.auth.BeginPasskeyRegistration(r.Context(), current(r).user)
 	if err != nil {
-		s.internal(w, err)
+		s.internal(w, r, err)
 		return
 	}
 	s.setCeremonyCookie(w, token)
@@ -440,7 +440,7 @@ func (s *Server) handlePasskeyRegisterFinish(w http.ResponseWriter, r *http.Requ
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 	p, err := s.auth.FinishPasskeyRegistration(r.Context(), current(r).user, s.ceremonyToken(w, r), r.URL.Query().Get("name"), r)
 	if err != nil {
-		s.authFailure(w, err)
+		s.authFailure(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, toPasskey(p))
@@ -448,7 +448,7 @@ func (s *Server) handlePasskeyRegisterFinish(w http.ResponseWriter, r *http.Requ
 
 func (s *Server) handlePasskeyDelete(w http.ResponseWriter, r *http.Request) {
 	if err := s.auth.DeletePasskey(r.Context(), current(r).user, chi.URLParam(r, "id")); err != nil {
-		s.authFailure(w, err)
+		s.authFailure(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -473,7 +473,7 @@ func (s *Server) handleCreateAppInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.auth.CreateAppInvite(r.Context(), user, in.Email)
 	if err != nil {
-		s.authFailure(w, err)
+		s.authFailure(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -482,7 +482,7 @@ func (s *Server) handleCreateAppInvite(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleListAppInvites(w http.ResponseWriter, r *http.Request) {
 	out, err := s.auth.ListAppInvites(r.Context(), current(r).user.ID)
 	if err != nil {
-		s.internal(w, err)
+		s.internal(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -490,7 +490,7 @@ func (s *Server) handleListAppInvites(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRevokeAppInvite(w http.ResponseWriter, r *http.Request) {
 	if err := s.auth.RevokeAppInvite(r.Context(), current(r).user.ID, chi.URLParam(r, "inviteID")); err != nil {
-		s.authFailure(w, err)
+		s.authFailure(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

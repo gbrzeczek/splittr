@@ -35,7 +35,7 @@ func (s *Server) handlePushSubscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		s.internal(w, err)
+		s.internal(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -52,7 +52,7 @@ func (s *Server) handlePushUnsubscribe(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.push != nil {
 		if err := s.push.Unsubscribe(r.Context(), current(r).user.ID, body.Endpoint); err != nil {
-			s.internal(w, err)
+			s.internal(w, r, err)
 			return
 		}
 	}

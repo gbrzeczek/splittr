@@ -39,6 +39,9 @@ services:
       VAPID_PUBLIC_KEY:
       VAPID_PRIVATE_KEY:
       VAPID_SUBJECT:
+      # Logs, traces and metrics go to the OpenTelemetry Collector at this address; none if unset.
+      OTEL_EXPORTER_OTLP_ENDPOINT:
+      OTEL_RESOURCE_ATTRIBUTES: "service.version=${IMAGE_TAG}"
     volumes:
       - splittr-data:/var/lib/splittr
     # Backed up nightly and before each deploy by homelab-backup

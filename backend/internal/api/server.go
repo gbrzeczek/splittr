@@ -69,7 +69,7 @@ func New(cfg config.Config, a *auth.Service, g *groups.Service, p *push.Dispatch
 	}
 
 	r := chi.NewRouter()
-	r.Use(recoverer(log), requestLog(log), compressResponse, securityHeaders(cfg.CookieSecure()), s.clientIP)
+	r.Use(s.clientIP, traced, recoverer(log), requestLog(log), compressResponse, securityHeaders(cfg.CookieSecure()))
 
 	r.Route("/api", func(r chi.Router) {
 		r.Use(noStore, s.sameOrigin)
