@@ -24,6 +24,7 @@ import (
 	"github.com/gbrzeczek/splittr/backend/internal/ocr"
 	"github.com/gbrzeczek/splittr/backend/internal/push"
 	"github.com/gbrzeczek/splittr/backend/internal/storage"
+	"github.com/gbrzeczek/splittr/backend/internal/telemetry"
 	"github.com/gbrzeczek/splittr/backend/internal/web"
 )
 
@@ -48,9 +49,18 @@ func main() {
 			return
 		}
 	}
-	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
-	if err := run(log); err != nil {
+	log, stop, err := telemetry.Start(context.Background(), slog.NewJSONHandler(os.Stdout, nil))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "telemetry:", err)
+		os.Exit(1)
+	}
+	err = run(log)
+	if err != nil {
 		log.Error("fatal", "err", err)
+	}
+	// An unreachable Collector is no reason to fail.
+	_ = stop(context.Background())
+	if err != nil {
 		os.Exit(1)
 	}
 }

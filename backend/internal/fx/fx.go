@@ -18,6 +18,7 @@ import (
 
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
 	"github.com/gbrzeczek/splittr/backend/internal/ledger"
+	"github.com/gbrzeczek/splittr/backend/internal/telemetry"
 )
 
 // Base is the currency every cached rate is quoted against.
@@ -114,7 +115,7 @@ type Fetcher struct {
 func NewFetcher(db *sql.DB, baseURL string, log *slog.Logger) *Fetcher {
 	return &Fetcher{
 		db: db, q: dbq.New(db), url: strings.TrimRight(baseURL, "/"),
-		client: &http.Client{Timeout: 20 * time.Second}, log: log, Now: time.Now,
+		client: &http.Client{Timeout: 20 * time.Second, Transport: telemetry.Client(nil)}, log: log, Now: time.Now,
 	}
 }
 

@@ -14,7 +14,7 @@ import (
 )
 
 // groupFailure maps group-service errors to responses.
-func (s *Server) groupFailure(w http.ResponseWriter, err error) {
+func (s *Server) groupFailure(w http.ResponseWriter, r *http.Request, err error) {
 	var ge *groups.Error
 	if errors.As(err, &ge) {
 		if ge.Field != "" {
@@ -24,7 +24,7 @@ func (s *Server) groupFailure(w http.ResponseWriter, err error) {
 		writeError(w, ge.Status, ge.Code, ge.Message)
 		return
 	}
-	s.internal(w, err)
+	s.internal(w, r, err)
 }
 
 // optionalSession attaches the session when the request has a valid one,
@@ -65,7 +65,7 @@ func (s *Server) handlePull(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.groups.Pull(r.Context(), current(r).user.ID, since)
 	if err != nil {
-		s.internal(w, err)
+		s.internal(w, r, err)
 		return
 	}
 	// Cached exchange rates ride along whenever the client's copy is older.
@@ -88,7 +88,7 @@ func (s *Server) handlePush(w http.ResponseWriter, r *http.Request) {
 	}
 	results, err := s.groups.Push(r.Context(), current(r).user, in.Mutations)
 	if err != nil {
-		s.internal(w, err)
+		s.internal(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"results": results})
@@ -130,7 +130,7 @@ func (s *Server) handleSetPhoto(w http.ResponseWriter, r *http.Request) {
 	}
 	g, err := s.groups.SetPhoto(r.Context(), current(r).user, chi.URLParam(r, "groupID"), data)
 	if err != nil {
-		s.groupFailure(w, err)
+		s.groupFailure(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, g)
@@ -139,7 +139,7 @@ func (s *Server) handleSetPhoto(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeletePhoto(w http.ResponseWriter, r *http.Request) {
 	g, err := s.groups.RemovePhoto(r.Context(), current(r).user, chi.URLParam(r, "groupID"))
 	if err != nil {
-		s.groupFailure(w, err)
+		s.groupFailure(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, g)
@@ -157,7 +157,7 @@ func servePhoto(w http.ResponseWriter, r *http.Request, p groups.Photo) {
 func (s *Server) handleGetPhoto(w http.ResponseWriter, r *http.Request) {
 	p, err := s.groups.OpenPhoto(r.Context(), current(r).user, chi.URLParam(r, "groupID"))
 	if err != nil {
-		s.groupFailure(w, err)
+		s.groupFailure(w, r, err)
 		return
 	}
 	servePhoto(w, r, p)
@@ -183,7 +183,7 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := s.groups.CreateInvite(r.Context(), user, chi.URLParam(r, "groupID"), groups.InviteInput{Email: in.Email, ClaimMemberID: in.ClaimMemberID})
 	if err != nil {
-		s.groupFailure(w, err)
+		s.groupFailure(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -192,7 +192,7 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleListInvites(w http.ResponseWriter, r *http.Request) {
 	out, err := s.groups.ListInvites(r.Context(), current(r).user, chi.URLParam(r, "groupID"))
 	if err != nil {
-		s.groupFailure(w, err)
+		s.groupFailure(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -200,7 +200,7 @@ func (s *Server) handleListInvites(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRevokeInvite(w http.ResponseWriter, r *http.Request) {
 	if err := s.groups.RevokeInvite(r.Context(), current(r).user, chi.URLParam(r, "groupID"), chi.URLParam(r, "inviteID")); err != nil {
-		s.groupFailure(w, err)
+		s.groupFailure(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -224,7 +224,7 @@ func (s *Server) handleInvitePreview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.groupFailure(w, err)
+	s.groupFailure(w, r, err)
 }
 
 func (s *Server) handleInviteAccept(w http.ResponseWriter, r *http.Request) {
@@ -238,7 +238,7 @@ func (s *Server) handleInviteAccept(w http.ResponseWriter, r *http.Request) {
 	}
 	groupID, err := s.groups.AcceptInvite(r.Context(), current(r).user, chi.URLParam(r, "token"), in.ClaimMemberID)
 	if err != nil {
-		s.groupFailure(w, err)
+		s.groupFailure(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"group_id": groupID})
@@ -249,7 +249,7 @@ func (s *Server) handleInviteAccept(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleRotateGuestLink(w http.ResponseWriter, r *http.Request) {
 	out, err := s.groups.RotateGuestLink(r.Context(), current(r).user, chi.URLParam(r, "groupID"))
 	if err != nil {
-		s.groupFailure(w, err)
+		s.groupFailure(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -257,7 +257,7 @@ func (s *Server) handleRotateGuestLink(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRevokeGuestLink(w http.ResponseWriter, r *http.Request) {
 	if err := s.groups.RevokeGuestLink(r.Context(), current(r).user, chi.URLParam(r, "groupID")); err != nil {
-		s.groupFailure(w, err)
+		s.groupFailure(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -266,7 +266,7 @@ func (s *Server) handleRevokeGuestLink(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleGuestView(w http.ResponseWriter, r *http.Request) {
 	out, err := s.groups.GuestSnapshot(r.Context(), chi.URLParam(r, "token"))
 	if err != nil {
-		s.groupFailure(w, err)
+		s.groupFailure(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -275,7 +275,7 @@ func (s *Server) handleGuestView(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleGuestPhoto(w http.ResponseWriter, r *http.Request) {
 	p, err := s.groups.OpenGuestPhoto(r.Context(), chi.URLParam(r, "token"))
 	if err != nil {
-		s.groupFailure(w, err)
+		s.groupFailure(w, r, err)
 		return
 	}
 	servePhoto(w, r, p)
@@ -295,7 +295,7 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 	}
 	a, err := s.groups.AddAttachment(r.Context(), current(r).user, chi.URLParam(r, "groupID"), chi.URLParam(r, "expenseID"), chi.URLParam(r, "attachmentID"), data)
 	if err != nil {
-		s.groupFailure(w, err)
+		s.groupFailure(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, a)
@@ -304,7 +304,7 @@ func (s *Server) handleUploadAttachment(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleGetAttachment(w http.ResponseWriter, r *http.Request) {
 	p, err := s.groups.OpenAttachment(r.Context(), current(r).user, chi.URLParam(r, "groupID"), chi.URLParam(r, "attachmentID"))
 	if err != nil {
-		s.groupFailure(w, err)
+		s.groupFailure(w, r, err)
 		return
 	}
 	servePhoto(w, r, p)
@@ -317,7 +317,7 @@ func (s *Server) handleActivity(w http.ResponseWriter, r *http.Request) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	out, err := s.groups.Activity(r.Context(), current(r).user, chi.URLParam(r, "groupID"), before, limit)
 	if err != nil {
-		s.groupFailure(w, err)
+		s.groupFailure(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -334,12 +334,12 @@ func (s *Server) handleSetPaymentInfo(w http.ResponseWriter, r *http.Request) {
 	}
 	user := current(r).user
 	if _, err := s.groups.SetPaymentInfo(r.Context(), user.ID, in.PaymentInfo); err != nil {
-		s.groupFailure(w, err)
+		s.groupFailure(w, r, err)
 		return
 	}
 	u, err := s.auth.User(r.Context(), user.ID)
 	if err != nil {
-		s.internal(w, err)
+		s.internal(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toMe(u))

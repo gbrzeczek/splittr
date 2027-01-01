@@ -24,6 +24,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/gbrzeczek/splittr/backend/internal/db/dbq"
+	"github.com/gbrzeczek/splittr/backend/internal/telemetry"
 )
 
 // Event kinds.
@@ -111,7 +112,7 @@ func New(db *sql.DB, cfg Config, log *slog.Logger) *Dispatcher {
 	return &Dispatcher{
 		cfg: cfg, q: dbq.New(db), log: log,
 		ch:         make(chan Event, 64),
-		HTTPClient: &http.Client{Timeout: 15 * time.Second},
+		HTTPClient: &http.Client{Timeout: 15 * time.Second, Transport: telemetry.Client(nil)},
 		Now:        time.Now,
 		AllowHost:  AllowedHost,
 	}

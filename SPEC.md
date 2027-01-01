@@ -59,6 +59,7 @@ All of these are computed **on the device**, so they work offline, and always pe
 | **Local store** | Dexie (IndexedDB) | The device's source of truth: data, outbox, FX rates, photo blobs |
 | **Charts & PNG** | Recharts (lazy-loaded) + Canvas 2D | Work offline, with no server-side rendering |
 | **Email** | Resend, capped by `MAIL_DAILY_LIMIT` | Optional: password sign-in and invite links work without email |
+| **Telemetry** | OpenTelemetry over OTLP (`backend/internal/telemetry`) | Optional: logs, one trace per API request with its queries, and response times. Logs always go to stdout too |
 | **FX rates** | Frankfurter (ECB), polled every 6 h and cached in SQLite | Synced to clients for offline rate auto-fill |
 | **Web Push** | `webpush-go` (VAPID) | No external push service to run |
 | **Receipt OCR** | Native CLI run as a subprocess | No resident process |
@@ -88,7 +89,7 @@ docs/       DEPLOY.md
 - Failed logins lock the account out progressively, and the lockout is stored in SQLite. Unknown usernames lock out the same way. Login errors are generic, timing is equalized, and magic-link requests always answer `202`, so nothing reveals which accounts exist.
 - Cross-site requests are refused: `SameSite=Lax`, plus an `Origin` / `Sec-Fetch-Site` check and JSON bodies on writes. Responses carry a strict CSP.
 - Group photos and receipts are served only by endpoints that check membership (or a guest token). Non-members get the same `404` as for a group that doesn't exist.
-- Every bearer token (session, invite, guest, magic link) is 256-bit random, stored only as a SHA-256 hash, revocable and redacted from logs.
+- Every bearer token (session, invite, guest, magic link) is 256-bit random, stored only as a SHA-256 hash, revocable and redacted from logs and traces. Traces hold the matched route, the client IP and the browser, but no query strings, query values or Web Push addresses.
 
 ---
 
